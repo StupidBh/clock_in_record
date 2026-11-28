@@ -12,22 +12,6 @@ AttendanceApp 是一款 Windows x64 桌面考勤工具，用月历记录每日�
 | Qt Widgets | 构建月历、统计面板和日期编辑对话框 |
 | Qt Network | 通过本地进程通信激活已运行的窗口 |
 
-## 构建与安装
-
-在 CLion 的 CMake Profile 中选择 Visual Studio 2026 的 x64 工具链（MSVC 19.50 或更高版本），并将 `Qt6_DIR` 指向 Qt 安装目录中的 `lib/cmake/Qt6`。使用命令行时，在 PowerShell 中设置同名环境变量，再从项目根目录运行以下命令。
-
-```powershell
-cmake -S . -B build/windows-x64 -G "Visual Studio 18 2026" -A x64 "-DQt6_DIR=$env:Qt6_DIR"
-cmake --build build/windows-x64 --config Debug
-ctest --test-dir build/windows-x64 -C Debug --output-on-failure
-cmake --build build/windows-x64 --config Release
-cmake --install build/windows-x64 --config Release --prefix "$PWD/build/package"
-```
-
-开发版程序位于 `build/windows-x64/bin/Debug/`，安装后的发布程序位于 `build/package/bin/`。
-
-各测试模块的覆盖范围、源码入口和单模块运行命令见[测试模块索引](tests/Readme.md)。
-
 ## 主要功能
 
 - 在月历中新增、编辑或删除打卡记录，查看每天的到达和离开时间。
@@ -46,3 +30,19 @@ cmake --install build/windows-x64 --config Release --prefix "$PWD/build/package"
 | `Core/Calendar/` | `CustomCalendarWidget` 在日期格绘制打卡时间和目标统计标记，处理日期选择与右键删除入口。 |
 | `Core/Settings/` | `TimeSettingDialog` 编辑单日记录并展示计算结果。`AttendanceSettings` 读写记录和全局设置，迁移旧数据并在活动存储槽损坏时尝试恢复。 |
 | `Core/Widgets/` | `CollapsibleGroupBox` 为全局设置和日期作息详情提供展开、收起控件。 |
+
+## 构建与安装
+
+在 CLion 的 CMake Profile 中选择 Visual Studio 2026 的 x64 工具链（MSVC 19.50 或更高版本），并将 `Qt6_DIR` 指向 Qt 安装目录中的 `lib/cmake/Qt6`。使用命令行时，在 PowerShell 中设置同名环境变量，再从项目根目录运行以下命令。
+
+```powershell
+cmake -S . -B build/windows-x64 -G "Visual Studio 18 2026" -A x64 "-DQt6_DIR=$env:Qt6_DIR"
+cmake --build build/windows-x64 --config Debug
+ctest --test-dir build/windows-x64 -C Debug --output-on-failure
+cmake --build build/windows-x64 --config Release
+cmake --install build/windows-x64 --config Release --prefix "$PWD/build/package"
+```
+
+开发版程序位于 `build/windows-x64/bin/Debug/`，安装后的发布程序位于 `build/package/bin/`。
+
+各测试模块的覆盖范围、源码入口和单模块运行命令见[测试模块索引](tests/Readme.md)。
