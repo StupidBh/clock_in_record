@@ -369,6 +369,10 @@ namespace {
             expectTrue("dialog save stores record", AttendanceSettings::hasRecord(settings, date));
         }
 
+        AttendanceSettings::GlobalSettings changedRules;
+        changedRules.schedule.workStartTime = QTime(8, 0);
+        changedRules.schedule.lunchBreakStart = QTime(12, 0);
+        expectTrue("change defaults after recording", AttendanceSettings::saveGlobalSettings(settings, changedRules));
         TimeSettingDialog existingRecordDialog(date);
         auto* const existingRecordDeleteButton = existingRecordDialog.findChild<QPushButton*>(u"deleteRecordButton"_s);
         expectTrue("existing record delete button exists", existingRecordDeleteButton != nullptr);
@@ -396,6 +400,23 @@ namespace {
         if (existingRecordDeleteButton) {
             existingRecordDialog.show();
             QApplication::processEvents();
+            auto* details = existingRecordDialog.findChild<QWidget*>(u"scheduleDetails"_s);
+            auto* toggle = details ? details->findChild<QToolButton*>() : nullptr;
+            expectTrue("record shows saved standard hours", toggle && toggle->text().contains(u"09:00–18:00"));
+            if (toggle) {
+                const auto breaks = details->findChildren<QLabel*>();
+                expectTrue("break details start collapsed", breaks.size() == 2 && !breaks.first()->isVisible());
+                toggle->click();
+                QStringList visibleBreaks;
+                for (const auto* label : breaks) {
+                    if (label->isVisible()) {
+                        visibleBreaks.append(label->text().simplified());
+                    }
+                }
+                expectTrue("break details use saved ranges",
+                           visibleBreaks.contains(u"午休 12:30–13:30"_s) &&
+                               visibleBreaks.contains(u"晚休 18:00–18:30"_s));
+            }
             if (cancelButton && existingSaveButton) {
                 expectTrue("delete action stays left of cancel", existingRecordDeleteButton->x() < cancelButton->x());
                 expectTrue("save action stays rightmost", cancelButton->x() < existingSaveButton->x());
@@ -531,6 +552,7 @@ namespace {
             expectTrue("committed unreadable record is corrupt",
                        !record && record.error() == AttendanceSettings::RecordReadError::Corrupt);
             TimeSettingDialog dialog(date);
+            expectTrue("unreadable record has no invented schedule", !dialog.findChild<QWidget*>(u"scheduleDetails"_s));
             auto* const save = dialog.findChild<QPushButton*>(u"primaryButton"_s);
             auto* const warning = dialog.findChild<QLabel*>(u"calculationResultLabel"_s);
             expectTrue("corrupt record warns and blocks save",

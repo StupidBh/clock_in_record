@@ -8,6 +8,7 @@ class QCheckBox;
 class QLabel;
 class QPushButton;
 class QTimeEdit;
+class QVBoxLayout;
 
 // 时间设置对话框
 class TimeSettingDialog final : public QDialog {
@@ -25,7 +26,7 @@ private slots:
 
 private:
     void setupUi();
-    void loadRecord();
+    void loadRecord(QVBoxLayout& resultLayout);
     [[nodiscard]] bool saveRecord() const;
 
     QDate m_date;

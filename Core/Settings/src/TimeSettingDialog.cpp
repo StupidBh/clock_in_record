@@ -2,6 +2,7 @@
 #include "Attendance/AttendanceFormatter.h"
 #include "Attendance/WorkTimeCalculator.h"
 #include "Settings/AttendanceSettings.h"
+#include "Widgets/CollapsibleGroupBox.h"
 
 #include <QCheckBox>
 #include <QGridLayout>
@@ -24,6 +25,23 @@
 using namespace Qt::StringLiterals;
 
 namespace {
+    QWidget* createScheduleDetails(const AttendanceRecord& schedule)
+    {
+        const auto timeRange = [](QTime start, QTime end) {
+            return u"%1–%2"_s.arg(start.toString(u"HH:mm"_s), end.toString(u"HH:mm"_s));
+        };
+        auto* const group =
+            new CollapsibleGroupBox(u"本日标准时段　%1"_s.arg(timeRange(schedule.workStartTime, schedule.workEndTime)));
+        group->setObjectName(u"scheduleDetails"_s);
+        auto* const details = new QVBoxLayout();
+        details->setContentsMargins(8, 0, 0, 0);
+        details->addWidget(new QLabel(u"午休　%1"_s.arg(timeRange(schedule.lunchBreakStart, schedule.lunchBreakEnd))));
+        details->addWidget(
+            new QLabel(u"晚休　%1"_s.arg(timeRange(schedule.dinnerBreakStart, schedule.dinnerBreakEnd))));
+        group->setContentLayout(details);
+        return group;
+    }
+
     QLabel* addResultMetric(QGridLayout& layout, const QStringView label, const int row, const int pair)
     {
         const int firstColumn = pair * 2;
@@ -69,7 +87,6 @@ TimeSettingDialog::TimeSettingDialog(const QDate& date,
     resize(480, 450);
 
     setupUi();
-    loadRecord();
 }
 
 AttendanceRecord TimeSettingDialog::record() const
@@ -199,6 +216,7 @@ void TimeSettingDialog::deleteAndClose()
 void TimeSettingDialog::setupUi()
 {
     auto* const mainLayout = new QVBoxLayout(this);
+    mainLayout->setSizeConstraints(QLayout::SetDefaultConstraint, QLayout::SetMinimumSize);
     mainLayout->setContentsMargins(18, 16, 18, 16);
     mainLayout->setSpacing(12);
 
@@ -285,9 +303,11 @@ void TimeSettingDialog::setupUi()
     connect(m_arrivalTimeEdit, &QTimeEdit::timeChanged, this, &TimeSettingDialog::calculateWorkTime);
     connect(m_departureTimeEdit, &QTimeEdit::timeChanged, this, &TimeSettingDialog::calculateWorkTime);
     connect(m_needAverageCalCheckBox, &QCheckBox::toggled, this, &TimeSettingDialog::calculateWorkTime);
+
+    loadRecord(*resultLayout);
 }
 
-void TimeSettingDialog::loadRecord()
+void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
 {
     QSettings settings;
     const auto storedRecord = AttendanceSettings::loadRecord(settings, m_date, m_globalDefaults);
@@ -306,6 +326,7 @@ void TimeSettingDialog::loadRecord()
     m_deleteButton->setVisible(storedRecord.has_value());
     AttendanceRecord loadedRecord = storedRecord.value_or(AttendanceSettings::createRecord(m_date, m_globalDefaults));
     m_globalDefaults = loadedRecord;
+    resultLayout.addWidget(createScheduleDetails(loadedRecord));
 
     if (!storedRecord && m_date == QDate::currentDate()) {
         const QTime now = QTime::currentTime();
