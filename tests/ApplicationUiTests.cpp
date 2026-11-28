@@ -573,6 +573,28 @@ namespace {
             settings.clear();
         }
     }
+
+    void testIncompleteMonth()
+    {
+        QSettings settings;
+        settings.clear();
+        const QDate date = QDate::currentDate();
+        const QDate first(date.year(), date.month(), 1);
+        settings.setValue(first.toString(Qt::ISODate) + u"/activeSlot", 0);
+        AttendanceRecord valid;
+        valid.departureTime = QTime(21, 0);
+        expectTrue("save readable neighbor", AttendanceSettings::saveRecord(settings, first.addDays(1), valid));
+        AttendanceMainWindow window;
+        auto* warning = window.findChild<QLabel*>(u"unreadableDatesLabel"_s);
+        auto* meal = window.findChild<QLabel*>(u"statsMealValueLabel"_s);
+        expectTrue("partial month lists affected date",
+                   warning && !warning->isHidden() && warning->text().contains(first.toString(Qt::ISODate)));
+        expectTrue("partial month still counts readable records", meal && meal->text() == u"1次");
+        auto* calendar = window.findChild<CustomCalendarWidget*>();
+        calendar->showNextMonth();
+        QApplication::processEvents();
+        expectTrue("other month has no warning", warning && warning->isHidden());
+    }
 } // namespace
 
 int main(int argc, char* argv[])
@@ -594,6 +616,7 @@ int main(int argc, char* argv[])
     testRecordActions();
     testPendingScheduleSnapshot();
     testCorruptRecordDialog();
+    testIncompleteMonth();
 
     return failures == 0 ? 0 : 1;
 }

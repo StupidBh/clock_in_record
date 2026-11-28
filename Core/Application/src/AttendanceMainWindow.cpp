@@ -378,6 +378,14 @@ void AttendanceMainWindow::setupUi()
     m_statsMealValueLabel = mealRow.value;
     m_statsMealValueLabel->setObjectName(u"statsMealValueLabel"_s);
     rightLayout->addWidget(statisticsWidget);
+    m_unreadableDatesLabel = new QLabel();
+    m_unreadableDatesLabel->setObjectName(u"unreadableDatesLabel"_s);
+    m_unreadableDatesLabel->setWordWrap(true);
+    m_unreadableDatesLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    rightLayout->addWidget(m_unreadableDatesLabel);
+    connect(m_unreadableDatesLabel, &QLabel::linkActivated, this, [this](const QString& isoDate) {
+        onDateClicked(QDate::fromString(isoDate, Qt::ISODate));
+    });
 
     auto* const separator = new QFrame();
     separator->setObjectName(u"inspectorSeparator"_s);
@@ -644,12 +652,21 @@ void AttendanceMainWindow::reloadMonthData()
     QSettings settings;
     const WorkSchedule schedule = currentSchedule();
     QMap<QDate, AttendanceRecord> visibleRecords;
+    QStringList unreadableDates;
     for (QDate date = dates->first; date <= dates->last; date = date.addDays(1)) {
         if (const auto record = AttendanceSettings::loadRecord(settings, date, schedule)) {
             visibleRecords.insert(date, *record);
         }
+        else if (record.error() == AttendanceSettings::RecordReadError::Corrupt &&
+                 date.year() == m_calendar->yearShown() && date.month() == m_calendar->monthShown()) {
+            unreadableDates.append(u"<a href=\"%1\">%1</a>"_s.arg(date.toString(Qt::ISODate)));
+        }
     }
 
+    m_unreadableDatesLabel->setText(
+        u"本月有 %1 条记录无法读取，统计仅包含可读记录。<br>%2"_s.arg(unreadableDates.size())
+            .arg(unreadableDates.join(u"、")));
+    m_unreadableDatesLabel->setVisible(!unreadableDates.isEmpty());
     m_visibleRecords = std::move(visibleRecords);
     m_statisticsRefreshPending = false;
     updateCalendarAppearance();

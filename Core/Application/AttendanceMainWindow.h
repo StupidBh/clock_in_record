@@ -50,6 +50,7 @@ private:
 
     CustomCalendarWidget* m_calendar = nullptr;
     QLabel* m_statsPeriodLabel = nullptr;
+    QLabel* m_unreadableDatesLabel = nullptr;
     QLabel* m_statsOvertimeLabel = nullptr;
     QLabel* m_statsOvertimeValueLabel = nullptr;
     QLabel* m_statsTargetLabel = nullptr;
