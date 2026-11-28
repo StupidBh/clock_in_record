@@ -392,42 +392,33 @@ void AttendanceMainWindow::setupUi()
     globalDetailsLayout->setContentsMargins(0, 0, 0, 0);
     globalDetailsLayout->setSpacing(10);
 
-    const SettingsSection standardSection = createSettingsSection(u"标准工时"_s);
-    m_globalWorkStartEdit = addTimeEditor(*standardSection.layout, u"上班时间"_s, 1);
+    const SettingsSection schedule = createSettingsSection(u"新记录的默认作息"_s);
+    m_globalWorkStartEdit = addTimeEditor(*schedule.layout, u"上班时间"_s, 1);
     m_globalWorkStartEdit->setObjectName(u"globalWorkStartEdit"_s);
-    m_globalWorkEndEdit = addTimeEditor(*standardSection.layout, u"下班时间"_s, 2);
-    globalDetailsLayout->addWidget(standardSection.widget);
+    m_globalWorkEndEdit = addTimeEditor(*schedule.layout, u"下班时间"_s, 2);
+    m_globalLunchStartEdit = addTimeEditor(*schedule.layout, u"午餐开始"_s, 3);
+    m_globalLunchEndEdit = addTimeEditor(*schedule.layout, u"午餐结束"_s, 4);
+    m_globalDinnerStartEdit = addTimeEditor(*schedule.layout, u"晚餐开始"_s, 5);
+    m_globalDinnerEndEdit = addTimeEditor(*schedule.layout, u"晚餐结束"_s, 6);
+    m_globalMealSubsidyTimeEdit = addTimeEditor(*schedule.layout, u"餐补起算时间"_s, 7);
+    globalDetailsLayout->addWidget(schedule.widget);
 
-    const SettingsSection breakSection = createSettingsSection(u"休息时间"_s);
-    m_globalLunchStartEdit = addTimeEditor(*breakSection.layout, u"午餐开始"_s, 1);
-    m_globalLunchEndEdit = addTimeEditor(*breakSection.layout, u"午餐结束"_s, 2);
-    m_globalDinnerStartEdit = addTimeEditor(*breakSection.layout, u"晚餐开始"_s, 3);
-    m_globalDinnerEndEdit = addTimeEditor(*breakSection.layout, u"晚餐结束"_s, 4);
-    globalDetailsLayout->addWidget(breakSection.widget);
-
-    const SettingsSection mealSubsidySection = createSettingsSection(u"餐补"_s);
+    const SettingsSection rules = createSettingsSection(u"适用于历史记录的统计规则"_s);
     m_mealSubsidyEnabledCheckBox = new QCheckBox(u"启用餐补统计"_s);
-    mealSubsidySection.layout->addWidget(m_mealSubsidyEnabledCheckBox, 1, 0, 1, 2);
-    m_globalMealSubsidyTimeEdit = addTimeEditor(*mealSubsidySection.layout, u"起算时间"_s, 2);
-    globalDetailsLayout->addWidget(mealSubsidySection.widget);
-
-    const SettingsSection overtimeSection = createSettingsSection(u"加班"_s);
-    overtimeSection.layout->addWidget(new QLabel(u"日均目标"_s), 1, 0);
+    rules.layout->addWidget(m_mealSubsidyEnabledCheckBox, 1, 0, 1, 2);
+    rules.layout->addWidget(new QLabel(u"日均加班目标"_s), 2, 0);
     m_targetOvertimeHoursSpinBox = new FocusWheelDoubleSpinBox();
     m_targetOvertimeHoursSpinBox->setObjectName(u"targetOvertimeHoursSpinBox"_s);
     m_targetOvertimeHoursSpinBox->setRange(0.0, 24.0);
     m_targetOvertimeHoursSpinBox->setDecimals(1);
     m_targetOvertimeHoursSpinBox->setSingleStep(0.5);
     m_targetOvertimeHoursSpinBox->setSuffix(u" 小时"_s);
-    overtimeSection.layout->addWidget(m_targetOvertimeHoursSpinBox, 1, 1);
+    rules.layout->addWidget(m_targetOvertimeHoursSpinBox, 2, 1);
     m_overtimeOffsetsMissingWorkCheckBox = new QCheckBox(u"加班抵扣缺少的标准工时"_s);
     m_overtimeOffsetsMissingWorkCheckBox->setObjectName(u"overtimeOffsetsMissingWorkCheckBox"_s);
-    overtimeSection.layout->addWidget(m_overtimeOffsetsMissingWorkCheckBox, 2, 0, 1, 2);
-    globalDetailsLayout->addWidget(overtimeSection.widget);
+    rules.layout->addWidget(m_overtimeOffsetsMissingWorkCheckBox, 3, 0, 1, 2);
+    globalDetailsLayout->addWidget(rules.widget);
 
-    auto* const scopeLabel = new QLabel(u"作息时间随新记录保存。餐补开关、加班目标和加班抵扣也适用于历史记录。"_s);
-    scopeLabel->setWordWrap(true);
-    globalDetailsLayout->addWidget(scopeLabel);
     m_globalSettingsStatusLabel = new QLabel(u"设置自动保存"_s);
     m_globalSettingsStatusLabel->setObjectName(u"settingsStatusLabel"_s);
     globalDetailsLayout->addWidget(m_globalSettingsStatusLabel);
