@@ -19,6 +19,7 @@ using namespace Qt::StringLiterals;
 CustomCalendarWidget::CustomCalendarWidget(QWidget* parent) :
     QCalendarWidget(parent)
 {
+    setDateRange(QDate(1, 1, 1), QDate(9999, 12, 31));
     setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
 
     m_tableView = findChild<QTableView*>();

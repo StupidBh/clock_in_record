@@ -342,6 +342,60 @@ namespace {
 
         settings.clear();
     }
+
+    void testUnsupportedDatesPreserveStorage()
+    {
+        QSettings settings;
+        settings.clear();
+        const QDate validDate(2026, 6, 1);
+        expectTrue("save sentinel record", AttendanceSettings::saveRecord(settings, validDate, { }));
+        settings.setValue(u"sentinel"_s, 42);
+        const auto keys = settings.allKeys();
+        for (const QDate date : { QDate(), QDate(-1, 1, 1), QDate(10000, 1, 1) }) {
+            const auto result = AttendanceSettings::loadRecord(settings, date, { });
+            expectTrue("unsupported date read",
+                       !result && result.error() == AttendanceSettings::RecordReadError::UnsupportedDate);
+            expectFalse("unsupported date save", AttendanceSettings::saveRecord(settings, date, { }));
+            expectFalse("unsupported date delete", AttendanceSettings::removeRecord(settings, date));
+        }
+        expectTrue("unsupported dates preserve keys", settings.allKeys() == keys);
+        expectEqual("root sentinel survives", settings.value(u"sentinel"_s).toInt(), 42);
+        expectTrue("sentinel record survives", AttendanceSettings::hasRecord(settings, validDate));
+        settings.clear();
+    }
+
+    void testStrictBooleanRecovery()
+    {
+        QSettings settings;
+        settings.clear();
+        const QDate date(2026, 6, 1);
+        AttendanceRecord first;
+        first.needAverageCal = false;
+        expectTrue("save excluded snapshot", AttendanceSettings::saveRecord(settings, date, first));
+        expectTrue("save included snapshot", AttendanceSettings::saveRecord(settings, date, { }));
+        const QString active = activeSlotGroup(settings, date.toString(Qt::ISODate));
+        for (const QString& field : { u"/complete"_s, u"/needAverageCal"_s }) {
+            settings.setValue(active + field, u"invalid"_s);
+            const auto recovered = AttendanceSettings::loadRecord(settings, date, { });
+            expectTrue("invalid boolean recovers excluded snapshot", recovered && !recovered->needAverageCal);
+            settings.setValue(active + field, true);
+        }
+
+        AttendanceSettings::GlobalSettings globals;
+        expectTrue("save first rules", AttendanceSettings::saveGlobalSettings(settings, globals));
+        globals.targetOvertimeMinutes = 60;
+        expectTrue("save changed rules", AttendanceSettings::saveGlobalSettings(settings, globals));
+        const QString activeGlobal = activeSlotGroup(settings, u"settings"_s);
+        for (const QString& field : { u"/complete"_s, u"/mealSubsidyEnabled"_s, u"/overtimeOffsetsMissingWork"_s }) {
+            const QVariant original = settings.value(activeGlobal + field);
+            settings.setValue(activeGlobal + field, u"invalid"_s);
+            const auto recovered = AttendanceSettings::loadGlobalSettings(settings);
+            expectTrue("invalid rule recovers previous slot",
+                       recovered.requiresRepair && recovered.targetOvertimeMinutes == 150);
+            settings.setValue(activeGlobal + field, original);
+        }
+        settings.clear();
+    }
 } // namespace
 
 int main(int argc, char* argv[])
@@ -361,6 +415,8 @@ int main(int argc, char* argv[])
     testSettingsStorage();
     testVersionedRecoveryAndStrictSnapshots();
     testIncompleteAndInvalidRecords();
+    testUnsupportedDatesPreserveStorage();
+    testStrictBooleanRecovery();
 
     {
         AttendanceMainWindow window;

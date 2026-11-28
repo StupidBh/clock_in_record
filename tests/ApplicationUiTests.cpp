@@ -447,6 +447,8 @@ namespace {
             auto* const calendar = window.findChild<CustomCalendarWidget*>();
             expectTrue("calendar snapshot widget exists", calendar != nullptr);
             if (calendar) {
+                expectTrue("calendar only selects ISO dates",
+                           calendar->minimumDate() == QDate(1, 1, 1) && maximumDate == QDate(9999, 12, 31));
                 expectFalse("current month record has a date format", calendar->dateTextFormat(currentMonth).isEmpty());
                 expectFalse("visible adjacent record has a date format",
                             calendar->dateTextFormat(adjacentDate).isEmpty());
@@ -467,6 +469,28 @@ namespace {
 
         settings.clear();
     }
+
+    void testCorruptRecordDialog()
+    {
+        QSettings settings;
+        settings.clear();
+        const QDate date(2026, 6, 3);
+        const QString group = date.toString(Qt::ISODate);
+        for (const QString& marker : { u"/activeSlot"_s, u"/complete"_s }) {
+            settings.setValue(group + marker, marker == u"/activeSlot" ? QVariant(0) : QVariant(true));
+            const auto record = AttendanceSettings::loadRecord(settings, date, { });
+            expectTrue("committed unreadable record is corrupt",
+                       !record && record.error() == AttendanceSettings::RecordReadError::Corrupt);
+            TimeSettingDialog dialog(date);
+            auto* const save = dialog.findChild<QPushButton*>(u"primaryButton"_s);
+            auto* const warning = dialog.findChild<QLabel*>(u"calculationResultLabel"_s);
+            expectTrue("corrupt record warns and blocks save",
+                       warning && warning->text().contains(u"损坏") && save && !save->isEnabled());
+            expectFalse("storage refuses corrupt overwrite", AttendanceSettings::saveRecord(settings, date, { }));
+            expectTrue("corrupt record remains intact", settings.contains(group + marker));
+            settings.clear();
+        }
+    }
 } // namespace
 
 int main(int argc, char* argv[])
@@ -486,6 +510,7 @@ int main(int argc, char* argv[])
     testMainWindowStructure();
     testCalendarPresentationSnapshot();
     testRecordActions();
+    testCorruptRecordDialog();
 
     return failures == 0 ? 0 : 1;
 }

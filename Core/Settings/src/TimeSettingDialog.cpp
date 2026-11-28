@@ -268,13 +268,13 @@ void TimeSettingDialog::setupUi()
     auto* const cancelButton = new QPushButton(u"取消"_s);
     cancelButton->setObjectName(u"cancelButton"_s);
     actionLayout->addWidget(cancelButton);
-    auto* const saveButton = new QPushButton(u"保存"_s);
-    saveButton->setObjectName(u"primaryButton"_s);
-    saveButton->setDefault(true);
-    actionLayout->addWidget(saveButton);
+    m_saveButton = new QPushButton(u"保存"_s);
+    m_saveButton->setObjectName(u"primaryButton"_s);
+    m_saveButton->setDefault(true);
+    actionLayout->addWidget(m_saveButton);
 
     connect(m_deleteButton, &QPushButton::clicked, this, &TimeSettingDialog::deleteAndClose);
-    connect(saveButton, &QPushButton::clicked, this, &TimeSettingDialog::saveAndClose);
+    connect(m_saveButton, &QPushButton::clicked, this, &TimeSettingDialog::saveAndClose);
     connect(cancelButton, &QPushButton::clicked, this, &QDialog::reject);
     mainLayout->addLayout(actionLayout);
 
@@ -287,6 +287,18 @@ void TimeSettingDialog::loadRecord()
 {
     QSettings settings;
     const auto storedRecord = AttendanceSettings::loadRecord(settings, m_date, m_globalDefaults);
+    if (!storedRecord && storedRecord.error() != AttendanceSettings::RecordReadError::Missing) {
+        const bool corrupt = storedRecord.error() == AttendanceSettings::RecordReadError::Corrupt;
+        m_resultLabel->setText(corrupt ? u"考勤记录已损坏"_s : u"日期超出支持范围"_s);
+        setTone(*m_resultLabel, u"warning");
+        m_resultDetailLabel->setText(corrupt ? u"请先备份数据，再恢复或删除这条记录。"_s : QString());
+        m_arrivalTimeEdit->setEnabled(false);
+        m_departureTimeEdit->setEnabled(false);
+        m_needAverageCalCheckBox->setEnabled(false);
+        m_saveButton->setEnabled(false);
+        m_deleteButton->setVisible(corrupt);
+        return;
+    }
     m_deleteButton->setVisible(storedRecord.has_value());
     AttendanceRecord loadedRecord = storedRecord.value_or(AttendanceSettings::createRecord(m_date, m_globalDefaults));
     m_globalDefaults = loadedRecord;

@@ -4,6 +4,7 @@
 #include <QLatin1StringView>
 
 #include <array>
+#include <optional>
 #include <vector>
 
 using namespace Qt::StringLiterals;
@@ -64,6 +65,18 @@ namespace {
     {
         settings.sync();
         return settings.status() == QSettings::NoError;
+    }
+
+    std::optional<bool> parseBool(const QVariant& value)
+    {
+        const QString text = value.toString();
+        if (text == u"true" || text == u"1") {
+            return true;
+        }
+        if (text == u"false" || text == u"0") {
+            return false;
+        }
+        return std::nullopt;
     }
 
     QTime parseTime(const QVariant& value)
@@ -134,13 +147,10 @@ namespace {
         saveSchedule(settings, group, record);
     }
 
-    std::optional<AttendanceRecord> loadRecordSlot(const QSettings& settings, const QString& group, const int slot)
+    std::optional<AttendanceRecord> loadCommittedRecord(const QSettings& settings, const QString& storedGroup)
     {
-        const QString storedGroup = slotGroup(group, slot);
-        if (!settings.value(completionKey(storedGroup), false).toBool() ||
-            !settings.contains(groupKey(storedGroup, "needAverageCal"_L1)) ||
-            !settings.contains(groupKey(storedGroup, "arrival"_L1)) ||
-            !settings.contains(groupKey(storedGroup, "departure"_L1))) {
+        const auto included = parseBool(settings.value(groupKey(storedGroup, "needAverageCal"_L1)));
+        if (parseBool(settings.value(completionKey(storedGroup))) != true || !included) {
             return std::nullopt;
         }
 
@@ -149,13 +159,18 @@ namespace {
             return std::nullopt;
         }
 
-        record.needAverageCal = settings.value(groupKey(storedGroup, "needAverageCal"_L1)).toBool();
+        record.needAverageCal = *included;
         record.arrivalTime = parseTime(settings.value(groupKey(storedGroup, "arrival"_L1)));
         record.departureTime = parseTime(settings.value(groupKey(storedGroup, "departure"_L1)));
         if (!WorkTimeCalculator::hasValidAttendanceRange(record)) {
             return std::nullopt;
         }
         return record;
+    }
+
+    std::optional<AttendanceRecord> loadRecordSlot(const QSettings& settings, const QString& group, const int slot)
+    {
+        return loadCommittedRecord(settings, slotGroup(group, slot));
     }
 
     std::optional<AttendanceRecord> loadBestRecordSlot(const QSettings& settings, const QString& group)
@@ -200,10 +215,9 @@ namespace {
         loadGlobalSlot(const QSettings& settings, const QString& group, const int slot)
     {
         const QString storedGroup = slotGroup(group, slot);
-        if (!settings.value(completionKey(storedGroup), false).toBool() ||
-            !settings.contains(groupKey(storedGroup, "mealSubsidyEnabled"_L1)) ||
-            !settings.contains(groupKey(storedGroup, "overtimeOffsetsMissingWork"_L1)) ||
-            !settings.contains(groupKey(storedGroup, "targetOvertimeMinutes"_L1))) {
+        const auto meal = parseBool(settings.value(groupKey(storedGroup, "mealSubsidyEnabled"_L1)));
+        const auto offset = parseBool(settings.value(groupKey(storedGroup, "overtimeOffsetsMissingWork"_L1)));
+        if (parseBool(settings.value(completionKey(storedGroup))) != true || !meal || !offset) {
             return std::nullopt;
         }
 
@@ -212,9 +226,8 @@ namespace {
             return std::nullopt;
         }
 
-        globalSettings.mealSubsidyEnabled = settings.value(groupKey(storedGroup, "mealSubsidyEnabled"_L1)).toBool();
-        globalSettings.overtimeOffsetsMissingWork =
-            settings.value(groupKey(storedGroup, "overtimeOffsetsMissingWork"_L1)).toBool();
+        globalSettings.mealSubsidyEnabled = *meal;
+        globalSettings.overtimeOffsetsMissingWork = *offset;
 
         bool targetOk = false;
         globalSettings.targetOvertimeMinutes =
@@ -283,7 +296,8 @@ namespace AttendanceSettings {
         }
 
         GlobalSettings globalSettings;
-        if (settings.contains(completionKey(settingsGroup)) && !settings.value(completionKey(settingsGroup)).toBool()) {
+        if (settings.contains(completionKey(settingsGroup)) &&
+            parseBool(settings.value(completionKey(settingsGroup))) != true) {
             globalSettings.requiresRepair = true;
             return globalSettings;
         }
@@ -322,10 +336,11 @@ namespace AttendanceSettings {
         globalSettings.schedule = legacySchedule;
         globalSettings.requiresRepair = hasMissingOrInvalidField;
 
-        globalSettings.mealSubsidyEnabled =
-            settings.value(groupKey(settingsGroup, "mealSubsidyEnabled"_L1), true).toBool();
-        globalSettings.overtimeOffsetsMissingWork =
-            settings.value(groupKey(settingsGroup, "overtimeOffsetsMissingWork"_L1), false).toBool();
+        const auto meal = parseBool(settings.value(groupKey(settingsGroup, "mealSubsidyEnabled"_L1), true));
+        const auto offset = parseBool(settings.value(groupKey(settingsGroup, "overtimeOffsetsMissingWork"_L1), false));
+        globalSettings.mealSubsidyEnabled = meal.value_or(true);
+        globalSettings.overtimeOffsetsMissingWork = offset.value_or(false);
+        globalSettings.requiresRepair |= !meal || !offset;
 
         bool targetOk = false;
         globalSettings.targetOvertimeMinutes =
@@ -364,27 +379,7 @@ namespace AttendanceSettings {
 
     bool hasRecord(const QSettings& settings, const QDate& date)
     {
-        if (!date.isValid()) {
-            return false;
-        }
-
-        const QString group = recordGroup(date);
-        if (settings.contains(activeSlotKey(group))) {
-            return loadBestRecordSlot(settings, group).has_value();
-        }
-        if (settings.contains(completionKey(group)) && !settings.value(completionKey(group)).toBool()) {
-            return false;
-        }
-
-        const QString arrivalKey = groupKey(group, "arrival"_L1);
-        const QString departureKey = groupKey(group, "departure"_L1);
-        if (!settings.contains(arrivalKey) || !settings.contains(departureKey)) {
-            return false;
-        }
-
-        const QTime arrival = parseTime(settings.value(arrivalKey));
-        const QTime departure = parseTime(settings.value(departureKey));
-        return arrival.isValid() && departure.isValid() && arrival < departure;
+        return loadRecord(settings, date, AttendanceRecord { }).has_value();
     }
 
     AttendanceRecord createRecord(const QDate& date, const AttendanceRecord& schedule)
@@ -397,48 +392,50 @@ namespace AttendanceSettings {
         return record;
     }
 
-    std::optional<AttendanceRecord>
-        loadRecord(const QSettings& settings, const QDate& date, const AttendanceRecord& scheduleFallback)
+    RecordReadResult loadRecord(const QSettings& settings, const QDate& date, const AttendanceRecord& scheduleFallback)
     {
-        if (!date.isValid()) {
-            return std::nullopt;
-        }
-
         const QString group = recordGroup(date);
+        if (group.isEmpty()) {
+            return std::unexpected(RecordReadError::UnsupportedDate);
+        }
         if (settings.contains(activeSlotKey(group))) {
-            return loadBestRecordSlot(settings, group);
-        }
-        if (!hasRecord(settings, date)) {
-            return std::nullopt;
-        }
-
-        AttendanceRecord record;
-        const bool explicitlyComplete = settings.contains(completionKey(group));
-        if (explicitlyComplete) {
-            if (!settings.value(completionKey(group)).toBool() ||
-                !settings.contains(groupKey(group, "needAverageCal"_L1)) ||
-                !loadScheduleStrict(settings, group, record)) {
-                return std::nullopt;
+            if (const auto record = loadBestRecordSlot(settings, group)) {
+                return *record;
             }
+            return std::unexpected(RecordReadError::Corrupt);
         }
-        else {
-            record = loadLegacySchedule(settings, group, scheduleFallback);
+        if (settings.contains(completionKey(group))) {
+            if (parseBool(settings.value(completionKey(group))) == false) {
+                return std::unexpected(RecordReadError::Missing);
+            }
+            if (const auto record = loadCommittedRecord(settings, group)) {
+                return *record;
+            }
+            return std::unexpected(RecordReadError::Corrupt);
         }
 
-        const AttendanceRecord defaults = createRecord(date, scheduleFallback);
-        record.needAverageCal = settings.value(groupKey(group, "needAverageCal"_L1), defaults.needAverageCal).toBool();
-        record.arrivalTime = parseTime(settings.value(groupKey(group, "arrival"_L1)));
-        record.departureTime = parseTime(settings.value(groupKey(group, "departure"_L1)));
-        if (!WorkTimeCalculator::hasValidAttendanceRange(record) || !WorkTimeCalculator::hasValidSchedule(record)) {
-            return std::nullopt;
+        const QTime arrival = parseTime(settings.value(groupKey(group, "arrival"_L1)));
+        const QTime departure = parseTime(settings.value(groupKey(group, "departure"_L1)));
+        if (!arrival.isValid() || !departure.isValid() || arrival >= departure) {
+            return std::unexpected(RecordReadError::Missing);
         }
+        AttendanceRecord record = loadLegacySchedule(settings, group, scheduleFallback);
+        const auto included = parseBool(
+            settings.value(groupKey(group, "needAverageCal"_L1), createRecord(date, scheduleFallback).needAverageCal));
+        if (!included || !WorkTimeCalculator::hasValidSchedule(record)) {
+            return std::unexpected(RecordReadError::Corrupt);
+        }
+        record.needAverageCal = *included;
+        record.arrivalTime = arrival;
+        record.departureTime = departure;
         return record;
     }
 
     bool saveRecord(QSettings& settings, const QDate& date, const AttendanceRecord& record)
     {
-        if (!date.isValid() || !WorkTimeCalculator::hasValidAttendanceRange(record) ||
-            !WorkTimeCalculator::hasValidSchedule(record)) {
+        const auto existing = loadRecord(settings, date, record);
+        if ((!existing && existing.error() != RecordReadError::Missing) ||
+            !WorkTimeCalculator::hasValidAttendanceRange(record) || !WorkTimeCalculator::hasValidSchedule(record)) {
             return false;
         }
 
@@ -454,11 +451,12 @@ namespace AttendanceSettings {
 
     bool removeRecord(QSettings& settings, const QDate& date)
     {
-        if (!date.isValid()) {
+        const QString group = recordGroup(date);
+        if (group.isEmpty()) {
             return false;
         }
 
-        settings.remove(recordGroup(date));
+        settings.remove(group);
         return syncSuccessfully(settings);
     }
 
@@ -484,44 +482,34 @@ namespace AttendanceSettings {
         std::vector<StagedRecord> stagedRecords;
         for (const QString& group : settings.childGroups()) {
             const QDate date = QDate::fromString(group, Qt::ISODate);
-            if (!date.isValid() || settings.contains(activeSlotKey(group)) ||
-                !settings.contains(groupKey(group, "arrival"_L1)) ||
-                !settings.contains(groupKey(group, "departure"_L1))) {
+            if (!date.isValid() || recordGroup(date) != group || settings.contains(activeSlotKey(group))) {
                 continue;
             }
 
-            AttendanceRecord record;
-            const bool hasCompletionMarker = settings.contains(completionKey(group));
-            const bool markedComplete = settings.value(completionKey(group), false).toBool();
-            if (hasCompletionMarker && markedComplete) {
-                if (!settings.contains(groupKey(group, "needAverageCal"_L1)) ||
-                    !loadScheduleStrict(settings, group, record)) {
+            auto record = loadRecord(settings, date, currentSchedule);
+            if (!record && parseBool(settings.value(completionKey(group))) == false) {
+                // An interrupted legacy write can still have a complete attendance range.
+                AttendanceRecord recovered = createRecord(date, currentSchedule);
+                recovered.arrivalTime = parseTime(settings.value(groupKey(group, "arrival"_L1)));
+                recovered.departureTime = parseTime(settings.value(groupKey(group, "departure"_L1)));
+                const auto included =
+                    parseBool(settings.value(groupKey(group, "needAverageCal"_L1), recovered.needAverageCal));
+                if (!included) {
                     success = false;
-                    continue;
+                }
+                else if (WorkTimeCalculator::hasValidAttendanceRange(recovered)) {
+                    recovered.needAverageCal = *included;
+                    record = recovered;
                 }
             }
-            else if (hasCompletionMarker) {
-                record = currentSchedule;
-            }
-            else {
-                record = loadLegacySchedule(settings, group, currentSchedule);
-            }
-
-            const AttendanceRecord defaults = createRecord(date, currentSchedule);
-            record.needAverageCal =
-                settings.value(groupKey(group, "needAverageCal"_L1), defaults.needAverageCal).toBool();
-            record.arrivalTime = parseTime(settings.value(groupKey(group, "arrival"_L1)));
-            record.departureTime = parseTime(settings.value(groupKey(group, "departure"_L1)));
-            if (!WorkTimeCalculator::hasValidAttendanceRange(record)) {
+            if (!record) {
+                if (record.error() == RecordReadError::Corrupt) {
+                    success = false;
+                }
                 continue;
             }
 
-            if (!WorkTimeCalculator::hasValidSchedule(record)) {
-                success = false;
-                continue;
-            }
-
-            stagedRecords.push_back({ .group = group, .slot = stageRecord(settings, group, record) });
+            stagedRecords.push_back({ .group = group, .slot = stageRecord(settings, group, *record) });
         }
 
         if (!stagedRecords.empty()) {
