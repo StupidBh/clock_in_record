@@ -167,6 +167,8 @@ namespace {
         auto* const todayButton = window.findChild<QPushButton*>(u"todayButton"_s);
         expectTrue("today button exists", todayButton != nullptr);
         if (calendar && todayButton) {
+            expectTrue("today button sits in navigation bar",
+                       todayButton->parentWidget() == calendar->findChild<QWidget*>(u"qt_calendar_navigationbar"_s));
             const QDate today = QDate::currentDate();
             const QDate previousMonth = today.addMonths(-1);
             calendar->setCurrentPage(previousMonth.year(), previousMonth.month());

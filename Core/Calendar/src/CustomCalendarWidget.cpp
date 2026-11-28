@@ -3,9 +3,11 @@
 #include "Settings/AttendanceSettings.h"
 
 #include <QFontMetrics>
+#include <QHBoxLayout>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainterStateGuard>
+#include <QPushButton>
 #include <QSettings>
 #include <QTableView>
 #include <QTextCharFormat>
@@ -38,6 +40,19 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent) :
         nextButton->setArrowType(Qt::NoArrow);
         nextButton->setText(u"›"_s);
         nextButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    }
+    if (auto* const navigation = findChild<QWidget*>(u"qt_calendar_navigationbar"_s)) {
+        if (auto* const layout = qobject_cast<QHBoxLayout*>(navigation->layout())) {
+            auto* const today = new QPushButton(u"今天"_s, navigation);
+            today->setObjectName(u"todayButton"_s);
+            today->setToolTip(u"返回并选中今天"_s);
+            auto* const year = navigation->findChild<QToolButton*>(u"qt_calendar_yearbutton"_s);
+            layout->insertWidget(layout->indexOf(year) + 1, today);
+            connect(today, &QPushButton::clicked, this, [this]() {
+                setSelectionMode(QCalendarWidget::SingleSelection);
+                setSelectedDate(QDate::currentDate());
+            });
+        }
     }
     updateThemeFormats();
 

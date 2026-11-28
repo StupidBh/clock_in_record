@@ -315,19 +315,11 @@ void AttendanceMainWindow::setupUi()
     mainLayout->setContentsMargins(16, 14, 16, 16);
     mainLayout->setSpacing(12);
 
-    auto* const titleLayout = new QHBoxLayout();
-    titleLayout->setContentsMargins(0, 0, 0, 0);
     auto* const titleLabel = new QLabel(u"考勤日历"_s);
     titleLabel->setObjectName(u"pageTitleLabel"_s);
     titleLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    titleLayout->addWidget(titleLabel);
-    titleLayout->addStretch();
-    auto* const todayButton = new QPushButton(u"今天"_s);
-    todayButton->setObjectName(u"todayButton"_s);
-    todayButton->setToolTip(u"返回并选中今天"_s);
-    titleLayout->addWidget(todayButton);
-    mainLayout->addLayout(titleLayout);
+    mainLayout->addWidget(titleLabel);
 
     auto* const splitter = new QSplitter(Qt::Horizontal);
     splitter->setChildrenCollapsible(false);
@@ -484,10 +476,6 @@ void AttendanceMainWindow::setupUi()
     connect(m_calendar, &QCalendarWidget::clicked, this, &AttendanceMainWindow::onDateClicked);
     connect(m_calendar, &QCalendarWidget::currentPageChanged, this, &AttendanceMainWindow::onMonthChanged);
     connect(m_calendar, &CustomCalendarWidget::deleteRequested, this, &AttendanceMainWindow::onDeleteRequested);
-    connect(todayButton, &QPushButton::clicked, this, [this]() {
-        m_calendar->setSelectionMode(QCalendarWidget::SingleSelection);
-        m_calendar->setSelectedDate(QDate::currentDate());
-    });
 
     m_globalSettingsSaveTimer = new QTimer(this);
     m_globalSettingsSaveTimer->setObjectName(u"globalSettingsSaveTimer"_s);
