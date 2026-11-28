@@ -117,15 +117,11 @@ namespace {
             return std::nullopt;
         }
 
-        const int leadingDays = (monthDates->first.dayOfWeek() - static_cast<int>(firstDayOfWeek) + 7) % 7;
-        const QDate displayFirst = monthDates->first.addDays(-leadingDays);
-        const QDate first = displayFirst < minimumDate ? minimumDate : displayFirst;
-        if (first > maximumDate) {
-            return std::nullopt;
-        }
-
-        const QDate last = first.daysTo(maximumDate) >= 41 ? first.addDays(41) : maximumDate;
-        return MonthRange { .first = first, .last = last };
+        const int weekdayOffset = (monthDates->first.dayOfWeek() - static_cast<int>(firstDayOfWeek) + 7) % 7;
+        // QCalendarWidget shows the preceding week when the month starts in column zero.
+        const QDate displayFirst = monthDates->first.addDays(weekdayOffset == 0 ? -7 : -weekdayOffset);
+        return MonthRange { .first = qMax(displayFirst, minimumDate),
+                            .last = qMin(displayFirst.addDays(41), maximumDate) };
     }
 
     [[nodiscard]] std::optional<QDate>

@@ -427,10 +427,8 @@ namespace {
         settings.clear();
 
         CustomCalendarWidget calendarProbe;
-        const QDate currentMonth(QDate::currentDate().year(), QDate::currentDate().month(), 1);
-        const int leadingDays = (currentMonth.dayOfWeek() - static_cast<int>(calendarProbe.firstDayOfWeek()) + 7) % 7;
-        const QDate adjacentDate =
-            leadingDays > 0 ? currentMonth.addDays(-1) : currentMonth.addDays(currentMonth.daysInMonth());
+        const QDate currentMonth(2026, 6, 1); // Monday: Qt displays a full week of May.
+        const QDate adjacentDate(2026, 5, 25);
         const QDate distantDate = currentMonth.addMonths(3);
         const QDate maximumDate = calendarProbe.maximumDate();
 
@@ -449,6 +447,8 @@ namespace {
             if (calendar) {
                 expectTrue("calendar only selects ISO dates",
                            calendar->minimumDate() == QDate(1, 1, 1) && maximumDate == QDate(9999, 12, 31));
+                calendar->setCurrentPage(currentMonth.year(), currentMonth.month());
+                QApplication::processEvents();
                 expectFalse("current month record has a date format", calendar->dateTextFormat(currentMonth).isEmpty());
                 expectFalse("visible adjacent record has a date format",
                             calendar->dateTextFormat(adjacentDate).isEmpty());
