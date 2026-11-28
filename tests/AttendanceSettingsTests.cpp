@@ -429,6 +429,8 @@ int main(int argc, char* argv[])
             checkBox->setChecked(true);
             expectTrue("global settings save is deferred", saveTimer && saveTimer->isActive());
 
+            auto* status = window.findChild<QLabel*>(u"settingsStatusLabel"_s);
+            expectTrue("pending global rule status", status && status->text() == u"等待保存"_s);
             QSettings immediateSettings;
             expectFalse("deferred setting is not persisted immediately",
                         AttendanceSettings::loadGlobalSettings(immediateSettings).overtimeOffsetsMissingWork);
@@ -436,6 +438,7 @@ int main(int argc, char* argv[])
             QEventLoop saveWait;
             QTimer::singleShot(400, &saveWait, &QEventLoop::quit);
             saveWait.exec();
+            expectTrue("saved global rule status", status && status->text() == u"已保存"_s);
             QSettings savedSettings;
             expectTrue("debounced setting is persisted after timeout",
                        AttendanceSettings::loadGlobalSettings(savedSettings).overtimeOffsetsMissingWork);

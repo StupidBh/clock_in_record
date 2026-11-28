@@ -435,7 +435,10 @@ void AttendanceMainWindow::setupUi()
     overtimeSection.layout->addWidget(m_overtimeOffsetsMissingWorkCheckBox, 2, 0, 1, 2);
     globalDetailsLayout->addWidget(overtimeSection.widget);
 
-    m_globalSettingsStatusLabel = new QLabel(u"更改仅影响新记录"_s);
+    auto* const scopeLabel = new QLabel(u"作息时间随新记录保存。餐补开关、加班目标和加班抵扣也适用于历史记录。"_s);
+    scopeLabel->setWordWrap(true);
+    globalDetailsLayout->addWidget(scopeLabel);
+    m_globalSettingsStatusLabel = new QLabel(u"设置自动保存"_s);
     m_globalSettingsStatusLabel->setObjectName(u"settingsStatusLabel"_s);
     globalDetailsLayout->addWidget(m_globalSettingsStatusLabel);
 
@@ -603,7 +606,7 @@ void AttendanceMainWindow::onGlobalSettingsChanged()
     }
 
     m_globalSettingsErrorLabel->clear();
-    m_globalSettingsStatusLabel->setText(u"等待保存 · 仅影响新记录"_s);
+    m_globalSettingsStatusLabel->setText(u"等待保存"_s);
     m_globalSettingsSaveTimer->start();
     scheduleMonthlyStatisticsUpdate();
 }
@@ -617,7 +620,7 @@ void AttendanceMainWindow::persistGlobalSettings()
         return;
     }
 
-    m_globalSettingsStatusLabel->setText(u"已保存 · 仅影响新记录"_s);
+    m_globalSettingsStatusLabel->setText(u"已保存"_s);
 }
 
 void AttendanceMainWindow::flushPendingGlobalSettings()
