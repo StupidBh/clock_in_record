@@ -6,6 +6,8 @@
 #include <QElapsedTimer>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QLockFile>
+#include <QThread>
 #include <QStandardPaths>
 #include <QTimer>
 
@@ -60,6 +62,31 @@ namespace AttendanceSingleInstance {
         return u"%1.%2.SingleInstance.%3"_s.arg(QCoreApplication::organizationName(),
                                                 QCoreApplication::applicationName(),
                                                 QString::fromLatin1(scopeHash));
+    }
+
+    StartupResult start(QLockFile& lock, QLocalServer& server, const QString& name)
+    {
+        // Keep the election independent of Windows' non-exclusive named pipes.
+        lock.setStaleLockTime(0);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        do {
+            if (lock.tryLock()) {
+                // An older release may already own the activation endpoint.
+                if (notifyRunningInstance(name)) {
+                    return StartupResult::Activated;
+                }
+                return listen(server, name) ? StartupResult::Primary : StartupResult::Failed;
+            }
+            if (lock.error() != QLockFile::LockFailedError) {
+                return StartupResult::Failed;
+            }
+            if (notifyRunningInstance(name)) {
+                return StartupResult::Activated;
+            }
+            QThread::msleep(50);
+        } while (elapsed.elapsed() < 5000);
+        return StartupResult::Failed;
     }
 
     bool listen(QLocalServer& server, const QString& name)

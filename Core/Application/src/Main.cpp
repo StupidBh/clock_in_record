@@ -6,6 +6,9 @@
 #include <QFont>
 #include <QIcon>
 #include <QLocalServer>
+#include <QLockFile>
+#include <QDir>
+#include <QMessageBox>
 #include <QStyleFactory>
 #include <QStyleHints>
 
@@ -33,22 +36,15 @@ int main(int argc, char* argv[])
                      [&app](const Qt::ColorScheme colorScheme) { AttendanceTheme::apply(app, colorScheme); });
 
     const QString serverName = AttendanceSingleInstance::serverName();
-
-    if (AttendanceSingleInstance::notifyRunningInstance(serverName)) {
+    QLockFile lock(QDir::temp().filePath(serverName + u".lock"));
+    QLocalServer localServer;
+    const auto startup = AttendanceSingleInstance::start(lock, localServer, serverName);
+    if (startup == AttendanceSingleInstance::StartupResult::Activated) {
         return 0;
     }
-
-    QLocalServer localServer;
-    if (!AttendanceSingleInstance::listen(localServer, serverName)) {
-        // Another instance can win the race between the initial connection attempt and listen().
-        if (AttendanceSingleInstance::notifyRunningInstance(serverName)) {
-            return 0;
-        }
-
-        QLocalServer::removeServer(serverName);
-        if (!AttendanceSingleInstance::listen(localServer, serverName)) {
-            qFatal("Failed to start single-instance server");
-        }
+    if (startup == AttendanceSingleInstance::StartupResult::Failed) {
+        QMessageBox::warning(nullptr, u"启动失败"_s, u"无法取得实例锁或激活已有窗口，请稍后重试。"_s);
+        return 1;
     }
 
     AttendanceMainWindow window;

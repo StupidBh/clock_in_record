@@ -4,6 +4,10 @@
 #include <QElapsedTimer>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QDir>
+#include <QLockFile>
+#include <QProcess>
+#include <QTimer>
 #include <QThread>
 #include <QUuid>
 
@@ -87,6 +91,35 @@ namespace {
         expectTrue("unrecognized server response completes", processEventsUntilReady(notification, 3000));
         expectTrue("unrecognized server is rejected", !notification.get());
     }
+
+    int runContender(const QString& name)
+    {
+        QLockFile lock(QDir::temp().filePath(name + u".lock"));
+        QLocalServer server;
+        const auto result = AttendanceSingleInstance::start(lock, server, name);
+        if (result != AttendanceSingleInstance::StartupResult::Primary) {
+            return result == AttendanceSingleInstance::StartupResult::Activated ? 11 : 1;
+        }
+        QObject::connect(&server, &QLocalServer::newConnection, &server, [&server]() {
+            AttendanceSingleInstance::acceptPendingConnections(server, []() { QCoreApplication::exit(10); });
+        });
+        QTimer::singleShot(7000, &server, []() { QCoreApplication::exit(1); });
+        QThread::msleep(200); // Exercise activation during primary initialization.
+        return QCoreApplication::exec();
+    }
+
+    void testConcurrentStartup()
+    {
+        const QStringList args { uniqueServerName(u"election"_s) };
+        QProcess first;
+        QProcess second;
+        first.start(QCoreApplication::applicationFilePath(), args);
+        second.start(QCoreApplication::applicationFilePath(), args);
+        const bool finished = first.waitForFinished(10000) && second.waitForFinished(10000);
+        expectTrue("one primary acknowledges the other process",
+                   finished && ((first.exitCode() == 10 && second.exitCode() == 11) ||
+                                (first.exitCode() == 11 && second.exitCode() == 10)));
+    }
 } // namespace
 
 int main(int argc, char* argv[])
@@ -95,6 +128,10 @@ int main(int argc, char* argv[])
     QCoreApplication::setOrganizationName(u"AttendanceAppTests"_s);
     QCoreApplication::setApplicationName(u"SingleInstanceTests"_s);
 
+    if (application.arguments().size() == 2) {
+        return runContender(application.arguments().at(1));
+    }
+    testConcurrentStartup();
     expectTrue("server name is scoped", AttendanceSingleInstance::serverName().contains(u"AttendanceAppTests"_s));
     testActivationHandshake();
     testUnrecognizedServerIsRejected();
