@@ -7,6 +7,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QDoubleSpinBox>
+#include <QElapsedTimer>
 #include <QGroupBox>
 #include <QHelpEvent>
 #include <QLabel>
@@ -332,7 +333,16 @@ namespace {
                     expectTrue("unfocused overtime editor ignores wheel",
                                overtimeTarget->value() == originalOvertimeTarget);
 
+                    settingsScrollArea->ensureWidgetVisible(workStartEdit);
+                    window.raiseAndActivate();
                     workStartEdit->setFocus();
+                    QElapsedTimer wait;
+                    wait.start();
+                    while (!workStartEdit->hasFocus() && wait.elapsed() < 2000) {
+                        QApplication::processEvents(QEventLoop::AllEvents, 20);
+                    }
+                    expectTrue("focused wheel test acquired editor focus",
+                               window.isActiveWindow() && workStartEdit->hasFocus());
                     workStartEdit->setCurrentSection(QDateTimeEdit::MinuteSection);
                     sendWheelEvent(*workStartEdit, 120);
                     expectTrue("focused time editor accepts wheel", workStartEdit->time() != originalWorkStart);
