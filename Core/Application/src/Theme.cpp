@@ -297,7 +297,7 @@ QCalendarWidget {
     background-color: @SURFACE@;
     border: 1px solid @BORDER@;
 }
-QCalendarWidget QWidget#qt_calendar_navigationbar {
+QCalendarWidget QWidget[calendarNavigationBar="true"] {
     background-color: @RAISED_SURFACE@;
     border-bottom: 1px solid @BORDER@;
 }
@@ -315,8 +315,7 @@ QCalendarWidget QToolButton:hover {
 QCalendarWidget QToolButton:pressed {
     background-color: @BORDER@;
 }
-QCalendarWidget QToolButton#qt_calendar_prevmonth,
-QCalendarWidget QToolButton#qt_calendar_nextmonth {
+QCalendarWidget QToolButton[calendarMonthArrow="true"] {
     min-width: 34px;
     font-size: 18px;
     font-weight: 400;

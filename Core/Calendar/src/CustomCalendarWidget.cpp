@@ -1,6 +1,5 @@
 #include "Calendar/CustomCalendarWidget.h"
 #include "Application/Theme.h"
-#include "Settings/AttendanceSettings.h"
 
 #include <QFontMetrics>
 #include <QHBoxLayout>
@@ -9,7 +8,6 @@
 #include <QMouseEvent>
 #include <QPainterStateGuard>
 #include <QPushButton>
-#include <QSettings>
 #include <QTableView>
 #include <QTextCharFormat>
 #include <QToolButton>
@@ -31,19 +29,20 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent) :
         m_tableView->viewport()->installEventFilter(this);
     }
 
-    if (auto* const previousButton = findChild<QToolButton*>(u"qt_calendar_prevmonth"_s)) {
-        previousButton->setIcon({ });
-        previousButton->setArrowType(Qt::NoArrow);
-        previousButton->setText(u"‹"_s);
-        previousButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    }
-    if (auto* const nextButton = findChild<QToolButton*>(u"qt_calendar_nextmonth"_s)) {
-        nextButton->setIcon({ });
-        nextButton->setArrowType(Qt::NoArrow);
-        nextButton->setText(u"›"_s);
-        nextButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    }
+    // Qt exposes these navigation controls only through its internal object names.
+    const auto configureMonthButton = [this](const QString& name, const QString& text) {
+        if (auto* const button = findChild<QToolButton*>(name)) {
+            button->setProperty("calendarMonthArrow", true);
+            button->setIcon({ });
+            button->setArrowType(Qt::NoArrow);
+            button->setText(text);
+            button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        }
+    };
+    configureMonthButton(u"qt_calendar_prevmonth"_s, u"‹"_s);
+    configureMonthButton(u"qt_calendar_nextmonth"_s, u"›"_s);
     if (auto* const navigation = findChild<QWidget*>(u"qt_calendar_navigationbar"_s)) {
+        navigation->setProperty("calendarNavigationBar", true);
         if (auto* const layout = qobject_cast<QHBoxLayout*>(navigation->layout())) {
             auto* const today = new QPushButton(u"今天"_s, navigation);
             today->setObjectName(u"todayButton"_s);
@@ -246,12 +245,7 @@ void CustomCalendarWidget::clearDateSelection()
 void CustomCalendarWidget::showContextMenu(const QPoint& pos)
 {
     const QDate clickedDate = dateFromPosition(pos);
-    if (!clickedDate.isValid()) {
-        return;
-    }
-
-    QSettings settings;
-    if (!AttendanceSettings::hasRecord(settings, clickedDate)) {
+    if (!clickedDate.isValid() || !m_attendanceData.contains(clickedDate)) {
         return;
     }
 
