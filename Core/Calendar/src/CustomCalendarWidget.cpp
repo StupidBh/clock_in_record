@@ -4,6 +4,7 @@
 
 #include <QFontMetrics>
 #include <QHBoxLayout>
+#include <QHelpEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainterStateGuard>
@@ -12,6 +13,7 @@
 #include <QTableView>
 #include <QTextCharFormat>
 #include <QToolButton>
+#include <QToolTip>
 
 #include <algorithm>
 #include <utility>
@@ -66,6 +68,18 @@ bool CustomCalendarWidget::eventFilter(QObject* watched, QEvent* event)
             const auto* mouseEvent = static_cast<QMouseEvent*>(event);
             if (mouseEvent->button() == Qt::LeftButton && selectionMode() == QCalendarWidget::NoSelection) {
                 setSelectionMode(QCalendarWidget::SingleSelection);
+            }
+        }
+        else if (event->type() == QEvent::ToolTip) {
+            const auto* help = static_cast<QHelpEvent*>(event);
+            const QDate date = dateFromPosition(help->pos());
+            const auto record = m_attendanceData.constFind(date);
+            if (record != m_attendanceData.constEnd() && record->excludedFromTarget) {
+                QToolTip::showText(help->globalPos(),
+                                   u"不计入加班目标"_s,
+                                   m_tableView->viewport(),
+                                   m_dateRects.value(date));
+                return true;
             }
         }
         else if (event->type() == QEvent::ContextMenu) {
@@ -136,7 +150,10 @@ void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const
             }
             painter->setFont(statusFont);
             const QFontMetrics statusMetrics(statusFont);
-            const QString statusText = statusMetrics.elidedText(u"不计目标"_s, Qt::ElideRight, dayRect.width() / 2);
+            const int availableWidth =
+                dayRect.width() - QFontMetrics(dayFont).horizontalAdvance(QString::number(date.day())) - 3;
+            const QString statusText =
+                statusMetrics.horizontalAdvance(u"不计目标"_s) <= availableWidth ? u"不计目标"_s : u"不计"_s;
             painter->drawText(dayRect, Qt::AlignRight | Qt::AlignTop, statusText);
         }
 

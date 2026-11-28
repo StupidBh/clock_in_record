@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QDoubleSpinBox>
 #include <QGroupBox>
+#include <QHelpEvent>
 #include <QLabel>
 #include <QMessageBox>
 #include <QMenu>
@@ -17,11 +18,13 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QSizePolicy>
+#include <QTableView>
 #include <QTemporaryDir>
 #include <QTextCharFormat>
 #include <QTimeEdit>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 #include <QWheelEvent>
 
 #include <iostream>
@@ -439,6 +442,7 @@ namespace {
             AttendanceRecord record = AttendanceSettings::createRecord(date, schedule);
             record.arrivalTime = QTime(8, 30);
             record.departureTime = QTime(18, 30);
+            record.needAverageCal = date != adjacentDate;
             expectTrue("calendar snapshot record save", AttendanceSettings::saveRecord(settings, date, record));
         }
 
@@ -449,11 +453,23 @@ namespace {
             if (calendar) {
                 expectTrue("calendar only selects ISO dates",
                            calendar->minimumDate() == QDate(1, 1, 1) && maximumDate == QDate(9999, 12, 31));
+                window.resize(window.minimumSize());
+                window.show();
                 calendar->setCurrentPage(currentMonth.year(), currentMonth.month());
                 QApplication::processEvents();
                 expectFalse("current month record has a date format", calendar->dateTextFormat(currentMonth).isEmpty());
                 expectFalse("visible adjacent record has a date format",
                             calendar->dateTextFormat(adjacentDate).isEmpty());
+
+                auto* const table = calendar->findChild<QTableView*>();
+                expectTrue("calendar date table exists", table != nullptr);
+                if (table) {
+                    const QPoint pos = table->visualRect(table->model()->index(1, 0)).center();
+                    QHelpEvent hover(QEvent::ToolTip, pos, table->viewport()->mapToGlobal(pos));
+                    QApplication::sendEvent(table->viewport(), &hover);
+                    expectTrue("excluded day explains compact badge", QToolTip::text() == u"不计入加班目标"_s);
+                    QToolTip::hideText();
+                }
 
                 calendar->setCurrentPage(distantDate.year(), distantDate.month());
                 QApplication::processEvents();
