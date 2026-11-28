@@ -261,7 +261,11 @@ void AttendanceMainWindow::changeEvent(QEvent* event)
 
 void AttendanceMainWindow::onDateClicked(const QDate& date)
 {
-    TimeSettingDialog dialog(date, this);
+    auto globalSettings = currentGlobalSettings();
+    if (!WorkTimeCalculator::hasValidSchedule(globalSettings.schedule)) {
+        globalSettings = AttendanceSettings::loadGlobalSettings(QSettings { });
+    }
+    TimeSettingDialog dialog(date, globalSettings, this);
     if (dialog.exec() == QDialog::Accepted) {
         reloadMonthData();
     }
@@ -554,19 +558,20 @@ void AttendanceMainWindow::loadGlobalSettings()
     }
 }
 
-bool AttendanceMainWindow::saveGlobalSettings()
+AttendanceSettings::GlobalSettings AttendanceMainWindow::currentGlobalSettings() const
 {
-    if (!WorkTimeCalculator::hasValidSchedule(currentSchedule())) {
-        return false;
-    }
-
-    QSettings settings;
     AttendanceSettings::GlobalSettings globalSettings;
     globalSettings.schedule = currentSchedule();
     globalSettings.mealSubsidyEnabled = m_mealSubsidyEnabledCheckBox->isChecked();
     globalSettings.overtimeOffsetsMissingWork = m_overtimeOffsetsMissingWorkCheckBox->isChecked();
     globalSettings.targetOvertimeMinutes = qRound(m_targetOvertimeHoursSpinBox->value() * 60.0);
-    return AttendanceSettings::saveGlobalSettings(settings, globalSettings);
+    return globalSettings;
+}
+
+bool AttendanceMainWindow::saveGlobalSettings()
+{
+    QSettings settings;
+    return AttendanceSettings::saveGlobalSettings(settings, currentGlobalSettings());
 }
 
 void AttendanceMainWindow::onGlobalSettingsChanged()

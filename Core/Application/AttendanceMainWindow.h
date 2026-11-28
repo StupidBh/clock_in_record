@@ -1,5 +1,5 @@
 #pragma once
-#include "Attendance/AttendanceTypes.h"
+#include "Settings/AttendanceSettings.h"
 
 #include <QDate>
 #include <QMainWindow>
@@ -46,6 +46,7 @@ private:
     [[nodiscard]] bool saveGlobalSettings();
     [[nodiscard]] bool migrateLegacyRecordsToCurrentSchedule();
     [[nodiscard]] AttendanceRecord currentSchedule() const;
+    [[nodiscard]] AttendanceSettings::GlobalSettings currentGlobalSettings() const;
 
     CustomCalendarWidget* m_calendar = nullptr;
     QLabel* m_statsPeriodLabel = nullptr;

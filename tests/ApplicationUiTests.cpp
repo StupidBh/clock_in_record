@@ -470,6 +470,35 @@ namespace {
         settings.clear();
     }
 
+    void testPendingScheduleSnapshot()
+    {
+        QSettings settings;
+        settings.clear();
+        const QDate date(2026, 6, 2);
+        AttendanceMainWindow window;
+        auto* const start = window.findChild<QTimeEdit*>(u"globalWorkStartEdit"_s);
+        auto* const calendar = window.findChild<CustomCalendarWidget*>();
+        expectTrue("schedule editor and calendar exist", start && calendar);
+        if (!start || !calendar) {
+            return;
+        }
+        start->setTime(QTime(8, 30));
+        expectTrue("schedule still pending on date click",
+                   AttendanceSettings::loadGlobalSettings(settings).schedule.workStartTime == QTime(9, 0));
+        QTimer::singleShot(0, &window, [&window]() {
+            auto* const dialog = window.findChild<TimeSettingDialog*>();
+            expectTrue("date click opened record editor", dialog != nullptr);
+            if (dialog) {
+                auto* const save = dialog->findChild<QPushButton*>(u"primaryButton"_s);
+                expectTrue("pending schedule can save", save && clickWithoutUnexpectedMessageBox(*save));
+                dialog->close();
+            }
+        });
+        calendar->clicked(date);
+        const auto stored = AttendanceSettings::loadRecord(settings, date, { });
+        expectTrue("date click saves pending schedule as snapshot", stored && stored->workStartTime == QTime(8, 30));
+    }
+
     void testCorruptRecordDialog()
     {
         QSettings settings;
@@ -510,6 +539,7 @@ int main(int argc, char* argv[])
     testMainWindowStructure();
     testCalendarPresentationSnapshot();
     testRecordActions();
+    testPendingScheduleSnapshot();
     testCorruptRecordDialog();
 
     return failures == 0 ? 0 : 1;

@@ -51,14 +51,18 @@ namespace {
 } // namespace
 
 TimeSettingDialog::TimeSettingDialog(const QDate& date, QWidget* parent) :
-    QDialog(parent),
-    m_date(date)
+    TimeSettingDialog(date, AttendanceSettings::loadGlobalSettings(QSettings { }), parent)
 {
-    QSettings settings;
-    const AttendanceSettings::GlobalSettings globalSettings = AttendanceSettings::loadGlobalSettings(settings);
-    m_globalDefaults = globalSettings.schedule;
-    m_overtimeOffsetsMissingWork = globalSettings.overtimeOffsetsMissingWork;
+}
 
+TimeSettingDialog::TimeSettingDialog(const QDate& date,
+                                     const AttendanceSettings::GlobalSettings& globalSettings,
+                                     QWidget* parent) :
+    QDialog(parent),
+    m_date(date),
+    m_globalDefaults(globalSettings.schedule),
+    m_overtimeOffsetsMissingWork(globalSettings.overtimeOffsetsMissingWork)
+{
     setWindowTitle(u"考勤记录 - %1"_s.arg(date.toString(u"yyyy-MM-dd"_s)));
     setModal(true);
     setMinimumSize(420, 400);

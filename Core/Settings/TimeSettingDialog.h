@@ -1,5 +1,5 @@
 #pragma once
-#include "Attendance/AttendanceTypes.h"
+#include "Settings/AttendanceSettings.h"
 
 #include <QDate>
 #include <QDialog>
@@ -15,6 +15,7 @@ class TimeSettingDialog final : public QDialog {
 
 public:
     explicit TimeSettingDialog(const QDate& date, QWidget* parent = nullptr);
+    TimeSettingDialog(const QDate& date, const AttendanceSettings::GlobalSettings& globalSettings, QWidget* parent);
     [[nodiscard]] AttendanceRecord record() const;
 
 private slots:
