@@ -273,6 +273,11 @@ namespace {
 } // namespace
 
 namespace AttendanceSettings {
+    bool hasNewerStorageVersion(const QSettings& settings)
+    {
+        return settings.value(StorageVersionKey).toLongLong() > CurrentStorageVersion;
+    }
+
     GlobalSettings loadGlobalSettings(const QSettings& settings)
     {
         const QString settingsGroup = u"settings"_s;
@@ -354,7 +359,7 @@ namespace AttendanceSettings {
 
     bool saveGlobalSettings(QSettings& settings, const GlobalSettings& globalSettings)
     {
-        if (!WorkTimeCalculator::hasValidSchedule(globalSettings.schedule) ||
+        if (hasNewerStorageVersion(settings) || !WorkTimeCalculator::hasValidSchedule(globalSettings.schedule) ||
             globalSettings.targetOvertimeMinutes < 0 || globalSettings.targetOvertimeMinutes > 24 * 60) {
             return false;
         }
@@ -433,6 +438,9 @@ namespace AttendanceSettings {
 
     bool saveRecord(QSettings& settings, const QDate& date, const AttendanceRecord& record)
     {
+        if (hasNewerStorageVersion(settings)) {
+            return false;
+        }
         const auto existing = loadRecord(settings, date, record);
         if ((!existing && existing.error() != RecordReadError::Missing) ||
             !WorkTimeCalculator::hasValidAttendanceRange(record) || !WorkTimeCalculator::hasValidSchedule(record)) {
@@ -452,7 +460,7 @@ namespace AttendanceSettings {
     bool removeRecord(QSettings& settings, const QDate& date)
     {
         const QString group = recordGroup(date);
-        if (group.isEmpty()) {
+        if (group.isEmpty() || hasNewerStorageVersion(settings)) {
             return false;
         }
 
@@ -462,13 +470,13 @@ namespace AttendanceSettings {
 
     bool migrateLegacyRecords(QSettings& settings, const AttendanceRecord& currentSchedule)
     {
-        if (!WorkTimeCalculator::hasValidSchedule(currentSchedule)) {
+        if (hasNewerStorageVersion(settings) || !WorkTimeCalculator::hasValidSchedule(currentSchedule)) {
             return false;
         }
 
         bool versionOk = false;
         const int storedVersion = settings.value(StorageVersionKey).toInt(&versionOk);
-        if (versionOk && storedVersion >= CurrentStorageVersion) {
+        if (versionOk && storedVersion == CurrentStorageVersion) {
             return true;
         }
 

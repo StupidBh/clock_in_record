@@ -47,6 +47,13 @@ int main(int argc, char* argv[])
         return 1;
     }
 
+    if (AttendanceSettings::hasNewerStorageVersion(QSettings { })) {
+        QMessageBox::warning(nullptr,
+                             u"需要更新应用"_s,
+                             u"本机考勤数据由更高版本保存，请使用新版 AttendanceApp 打开。"_s);
+        return 1;
+    }
+
     AttendanceMainWindow window;
 
     QObject::connect(&localServer, &QLocalServer::newConnection, &window, [&window, &localServer]() {

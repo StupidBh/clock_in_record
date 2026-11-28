@@ -16,6 +16,7 @@ namespace AttendanceSettings {
         bool requiresRepair = false;
     };
 
+    [[nodiscard]] bool hasNewerStorageVersion(const QSettings& settings);
     [[nodiscard]] GlobalSettings loadGlobalSettings(const QSettings& settings);
     [[nodiscard]] bool saveGlobalSettings(QSettings& settings, const GlobalSettings& globalSettings);
 

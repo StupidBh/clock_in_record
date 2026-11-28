@@ -466,5 +466,18 @@ int main(int argc, char* argv[])
     testMonthlyOffsetAcrossDates();
     testMonthlyOvertimeWithoutTargetWorkDays();
 
+    const QDate futureDate(2026, 6, 1);
+    settings.setValue(u"metadata/storageVersion"_s, 2);
+    settings.setValue(u"2026-06-01/futureField"_s, 42);
+    const auto keys = settings.allKeys();
+    expectTrue("detect newer version", AttendanceSettings::hasNewerStorageVersion(settings));
+    expectFalse("future settings protected", AttendanceSettings::saveGlobalSettings(settings, { }));
+    expectFalse("future record protected", AttendanceSettings::saveRecord(settings, futureDate, { }));
+    expectFalse("future delete protected", AttendanceSettings::removeRecord(settings, futureDate));
+    expectFalse("future migration protected", AttendanceSettings::migrateLegacyRecords(settings, { }));
+    expectTrue("future keys preserved",
+               keys == settings.allKeys() && settings.value(u"2026-06-01/futureField"_s).toInt() == 42 &&
+                   settings.value(u"metadata/storageVersion"_s).toInt() == 2);
+
     return failures == 0 ? 0 : 1;
 }
