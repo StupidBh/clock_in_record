@@ -93,7 +93,7 @@ namespace {
         expectContrast("weekend", AttendanceTheme::weekendForeground(palette), palette.color(QPalette::Base));
 
         const QColor windowBackground = palette.color(QPalette::Window);
-        verifyLabelContrast("statistics value", u"statsWorkDaysValueLabel"_s, windowBackground);
+        verifyLabelContrast("statistics value", u"statsOvertimeValueLabel"_s, windowBackground);
         verifyLabelContrast("statistics period", u"statisticsPeriodLabel"_s, windowBackground);
         verifyLabelContrast("calculation result label", u"calculationResultLabel"_s, windowBackground);
         verifyLabelContrast("calculation detail", u"calculationResultDetailLabel"_s, windowBackground);

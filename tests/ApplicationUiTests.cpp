@@ -160,7 +160,9 @@ namespace {
                        globalSettingsGroup->sizePolicy().verticalPolicy() == QSizePolicy::Fixed);
         }
 
-        auto* const statisticsValue = window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s);
+        expectFalse("target day count is displayed",
+                    window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s) != nullptr);
+        auto* const statisticsValue = window.findChild<QLabel*>(u"statsOvertimeValueLabel"_s);
         expectTrue("structured statistics exist", statisticsValue != nullptr);
         if (statisticsValue) {
             expectTrue("statistics avoid nested group box",

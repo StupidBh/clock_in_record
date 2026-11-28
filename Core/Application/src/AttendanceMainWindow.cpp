@@ -362,20 +362,18 @@ void AttendanceMainWindow::setupUi()
     statisticsLayout->setVerticalSpacing(8);
     statisticsLayout->setColumnStretch(1, 1);
 
-    m_statsWorkDaysValueLabel = addStatisticRow(*statisticsLayout, u"工作日"_s, 0).value;
-    m_statsWorkDaysValueLabel->setObjectName(u"statsWorkDaysValueLabel"_s);
     const StatisticRow overtimeRow = addStatisticRow(*statisticsLayout, u"日均加班"_s, 1);
     m_statsOvertimeLabel = overtimeRow.label;
     m_statsOvertimeLabel->setObjectName(u"statsOvertimeLabel"_s);
     m_statsOvertimeValueLabel = overtimeRow.value;
     m_statsOvertimeValueLabel->setObjectName(u"statsOvertimeValueLabel"_s);
-    const StatisticRow targetRow = addStatisticRow(*statisticsLayout, u"距目标"_s, 2);
+    const StatisticRow targetRow = addStatisticRow(*statisticsLayout, u"本月加班目标"_s, 0);
     m_statsTargetLabel = targetRow.label;
     m_statsTargetValueLabel = targetRow.value;
     m_statsTargetValueLabel->setObjectName(u"statsTargetValueLabel"_s);
-    m_statsMissingWorkValueLabel = addStatisticRow(*statisticsLayout, u"工时缺口"_s, 3).value;
+    m_statsMissingWorkValueLabel = addStatisticRow(*statisticsLayout, u"标准工时缺口"_s, 2).value;
     m_statsMissingWorkValueLabel->setObjectName(u"statsMissingWorkValueLabel"_s);
-    const StatisticRow mealRow = addStatisticRow(*statisticsLayout, u"餐补"_s, 4);
+    const StatisticRow mealRow = addStatisticRow(*statisticsLayout, u"餐补"_s, 3);
     m_statsMealLabel = mealRow.label;
     m_statsMealValueLabel = mealRow.value;
     m_statsMealValueLabel->setObjectName(u"statsMealValueLabel"_s);
@@ -712,7 +710,6 @@ void AttendanceMainWindow::updateMonthlyStatistics()
         MonthlyStatisticsCalculator::calculate(records, mealSubsidyEnabled, overtimeOffsetsMissingWork);
 
     m_statsPeriodLabel->setText(u"%1年%2月"_s.arg(dates->first.year()).arg(dates->first.month()));
-    m_statsWorkDaysValueLabel->setText(u"%1天"_s.arg(statistics.workDays));
     m_statsMissingWorkValueLabel->setText(AttendanceFormatter::formatMinutes(statistics.missingWorkMinutes));
 
     const bool hasOvertimeTarget = targetMinutesPerDay > 0;
