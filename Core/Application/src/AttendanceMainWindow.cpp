@@ -572,24 +572,15 @@ bool AttendanceMainWindow::saveGlobalSettings()
 
 void AttendanceMainWindow::onGlobalSettingsChanged()
 {
-    const WorkSchedule schedule = currentSchedule();
-    const auto isValidRange = [](const QTime& start, const QTime& end) {
-        return start.isValid() && end.isValid() && start < end;
-    };
-    const bool workRangeValid = isValidRange(schedule.workStartTime, schedule.workEndTime);
-    const bool lunchRangeValid = isValidRange(schedule.lunchBreakStart, schedule.lunchBreakEnd);
-    const bool dinnerRangeValid = isValidRange(schedule.dinnerBreakStart, schedule.dinnerBreakEnd);
-    const bool breaksOverlap =
-        schedule.lunchBreakStart < schedule.dinnerBreakEnd && schedule.dinnerBreakStart < schedule.lunchBreakEnd;
-
-    setStyleProperty(*m_globalWorkStartEdit, "validationError", !workRangeValid);
-    setStyleProperty(*m_globalWorkEndEdit, "validationError", !workRangeValid);
-    setStyleProperty(*m_globalLunchStartEdit, "validationError", !lunchRangeValid || breaksOverlap);
-    setStyleProperty(*m_globalLunchEndEdit, "validationError", !lunchRangeValid || breaksOverlap);
-    setStyleProperty(*m_globalDinnerStartEdit, "validationError", !dinnerRangeValid || breaksOverlap);
-    setStyleProperty(*m_globalDinnerEndEdit, "validationError", !dinnerRangeValid || breaksOverlap);
-
-    const bool isValid = WorkTimeCalculator::hasValidSchedule(schedule);
+    const auto errors = WorkTimeCalculator::validateSchedule(currentSchedule());
+    setStyleProperty(*m_globalWorkStartEdit, "validationError", errors.workRange);
+    setStyleProperty(*m_globalWorkEndEdit, "validationError", errors.workRange);
+    setStyleProperty(*m_globalLunchStartEdit, "validationError", errors.lunchRange);
+    setStyleProperty(*m_globalLunchEndEdit, "validationError", errors.lunchRange);
+    setStyleProperty(*m_globalDinnerStartEdit, "validationError", errors.dinnerRange);
+    setStyleProperty(*m_globalDinnerEndEdit, "validationError", errors.dinnerRange);
+    setStyleProperty(*m_globalMealSubsidyTimeEdit, "validationError", errors.mealSubsidyTime);
+    const bool isValid = !errors.any();
     m_globalSettingsErrorLabel->setVisible(!isValid);
     m_globalSettingsStatusLabel->setVisible(isValid);
     if (!isValid) {

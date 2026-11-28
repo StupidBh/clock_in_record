@@ -67,20 +67,22 @@ namespace WorkTimeCalculator {
                record.arrivalTime < record.departureTime;
     }
 
-    bool hasValidSchedule(const WorkSchedule& record)
+    ScheduleErrors validateSchedule(const WorkSchedule& schedule)
     {
-        auto isValidRange = [](const QTime& start, const QTime& end) {
-            return start.isValid() && end.isValid() && start < end;
+        const auto invalidRange = [](const QTime& start, const QTime& end) {
+            return !start.isValid() || !end.isValid() || start >= end;
         };
+        const auto breaks = breakRanges(schedule);
+        const bool overlap = rangesOverlap(breaks[0], breaks[1]);
+        return { .workRange = invalidRange(schedule.workStartTime, schedule.workEndTime),
+                 .lunchRange = invalidRange(breaks[0].start, breaks[0].end) || overlap,
+                 .dinnerRange = invalidRange(breaks[1].start, breaks[1].end) || overlap,
+                 .mealSubsidyTime = !schedule.mealSubsidyTime.isValid() };
+    }
 
-        if (!record.mealSubsidyTime.isValid() || !isValidRange(record.workStartTime, record.workEndTime) ||
-            !isValidRange(record.lunchBreakStart, record.lunchBreakEnd) ||
-            !isValidRange(record.dinnerBreakStart, record.dinnerBreakEnd)) {
-            return false;
-        }
-
-        return !rangesOverlap({ .start = record.lunchBreakStart, .end = record.lunchBreakEnd },
-                              { .start = record.dinnerBreakStart, .end = record.dinnerBreakEnd });
+    bool hasValidSchedule(const WorkSchedule& schedule)
+    {
+        return !validateSchedule(schedule).any();
     }
 
     WorkTimeResult calculateWorkTimeResult(const AttendanceRecord& record)

@@ -135,6 +135,16 @@ namespace {
         overlappingBreaks.schedule.dinnerBreakStart = QTime(13, 0);
         overlappingBreaks.schedule.dinnerBreakEnd = QTime(14, 0);
         expectFalse("overlapping breaks", WorkTimeCalculator::hasValidSchedule(overlappingBreaks.schedule));
+        const auto overlap = WorkTimeCalculator::validateSchedule(overlappingBreaks.schedule);
+        expectTrue("overlap marks only both breaks",
+                   overlap.lunchRange && overlap.dinnerRange && !overlap.workRange && !overlap.mealSubsidyTime);
+        WorkSchedule schedule;
+        schedule.workEndTime = schedule.workStartTime;
+        schedule.mealSubsidyTime = QTime();
+        const auto independent = WorkTimeCalculator::validateSchedule(schedule);
+        expectTrue("independent work and threshold errors",
+                   independent.workRange && independent.mealSubsidyTime && !independent.lunchRange &&
+                       !independent.dinnerRange);
 
         AttendanceRecord valid;
         expectTrue("default attendance range", WorkTimeCalculator::hasValidAttendanceRange(valid));
