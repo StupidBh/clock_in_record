@@ -69,6 +69,7 @@ private:
     QTimeEdit* m_globalMealSubsidyTimeEdit = nullptr;
     QCheckBox* m_overtimeOffsetsMissingWorkCheckBox = nullptr;
     QDoubleSpinBox* m_targetOvertimeHoursSpinBox = nullptr;
+    int m_targetMinutesPerDay = 150;
     QTimer* m_globalSettingsSaveTimer = nullptr;
     QMap<QDate, AttendanceRecord> m_visibleRecords;
     bool m_monthRefreshPending = false;

@@ -468,6 +468,18 @@ int main(int argc, char* argv[])
     testMonthlyOffsetAcrossDates();
     testMonthlyOvertimeWithoutTargetWorkDays();
 
+    settings.clear();
+    AttendanceSettings::GlobalSettings precise;
+    precise.targetOvertimeMinutes = 95;
+    expectTrue("save precise target", AttendanceSettings::saveGlobalSettings(settings, precise));
+    {
+        AttendanceMainWindow window;
+        window.findChild<QCheckBox*>(u"overtimeOffsetsMissingWorkCheckBox"_s)->setChecked(true);
+    }
+    expectEqual("unrelated change preserves exact minutes",
+                AttendanceSettings::loadGlobalSettings(QSettings { }).targetOvertimeMinutes,
+                95);
+
     const QDate futureDate(2026, 6, 1);
     settings.setValue(u"metadata/storageVersion"_s, 2);
     settings.setValue(u"2026-06-01/futureField"_s, 42);

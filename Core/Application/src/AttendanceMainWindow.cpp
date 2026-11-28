@@ -410,7 +410,7 @@ void AttendanceMainWindow::setupUi()
     m_targetOvertimeHoursSpinBox = new FocusWheelDoubleSpinBox();
     m_targetOvertimeHoursSpinBox->setObjectName(u"targetOvertimeHoursSpinBox"_s);
     m_targetOvertimeHoursSpinBox->setRange(0.0, 24.0);
-    m_targetOvertimeHoursSpinBox->setDecimals(1);
+    m_targetOvertimeHoursSpinBox->setDecimals(2);
     m_targetOvertimeHoursSpinBox->setSingleStep(0.5);
     m_targetOvertimeHoursSpinBox->setSuffix(u" 小时"_s);
     rules.layout->addWidget(m_targetOvertimeHoursSpinBox, 2, 1);
@@ -492,10 +492,10 @@ void AttendanceMainWindow::setupUi()
             &QCheckBox::toggled,
             this,
             &AttendanceMainWindow::onGlobalSettingsChanged);
-    connect(m_targetOvertimeHoursSpinBox,
-            &QDoubleSpinBox::valueChanged,
-            this,
-            &AttendanceMainWindow::onGlobalSettingsChanged);
+    connect(m_targetOvertimeHoursSpinBox, &QDoubleSpinBox::valueChanged, this, [this](double hours) {
+        m_targetMinutesPerDay = qRound(hours * 60.0);
+        onGlobalSettingsChanged();
+    });
 
     reloadMonthData();
 }
@@ -527,6 +527,7 @@ void AttendanceMainWindow::loadGlobalSettings()
     m_globalMealSubsidyTimeEdit->setTime(globalDefaults.mealSubsidyTime);
     m_globalMealSubsidyTimeEdit->setEnabled(globalSettings.mealSubsidyEnabled);
     m_overtimeOffsetsMissingWorkCheckBox->setChecked(globalSettings.overtimeOffsetsMissingWork);
+    m_targetMinutesPerDay = globalSettings.targetOvertimeMinutes;
     m_targetOvertimeHoursSpinBox->setValue(globalSettings.targetOvertimeMinutes / 60.0);
 
     if (globalSettings.requiresRepair) {
@@ -544,7 +545,7 @@ AttendanceSettings::GlobalSettings AttendanceMainWindow::currentGlobalSettings()
     globalSettings.schedule = currentSchedule();
     globalSettings.mealSubsidyEnabled = m_mealSubsidyEnabledCheckBox->isChecked();
     globalSettings.overtimeOffsetsMissingWork = m_overtimeOffsetsMissingWorkCheckBox->isChecked();
-    globalSettings.targetOvertimeMinutes = qRound(m_targetOvertimeHoursSpinBox->value() * 60.0);
+    globalSettings.targetOvertimeMinutes = m_targetMinutesPerDay;
     return globalSettings;
 }
 
@@ -696,7 +697,7 @@ void AttendanceMainWindow::updateMonthlyStatistics()
         }
     }
 
-    const int targetMinutesPerDay = qRound(m_targetOvertimeHoursSpinBox->value() * 60.0);
+    const int targetMinutesPerDay = m_targetMinutesPerDay;
     const MonthlyStatistics statistics =
         MonthlyStatisticsCalculator::calculate(records, mealSubsidyEnabled, overtimeOffsetsMissingWork);
 
