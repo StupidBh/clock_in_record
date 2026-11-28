@@ -2,6 +2,10 @@
 #include "Application/Theme.h"
 #include "Attendance/AttendanceFormatter.h"
 #include "Attendance/MonthlyStatisticsCalculator.h"
+#include "Attendance/MonthlyCsv.h"
+
+#include <QFileDialog>
+#include <QSaveFile>
 #include "Attendance/WorkTimeCalculator.h"
 #include "Calendar/CustomCalendarWidget.h"
 #include "Settings/AttendanceSettings.h"
@@ -352,6 +356,10 @@ void AttendanceMainWindow::setupUi()
     m_statsPeriodLabel = new QLabel();
     m_statsPeriodLabel->setObjectName(u"statisticsPeriodLabel"_s);
     statsHeaderLayout->addWidget(m_statsPeriodLabel);
+    auto* exportButton = new QPushButton(u"导出 CSV"_s);
+    exportButton->setObjectName(u"exportMonthlyCsvButton"_s);
+    statsHeaderLayout->addWidget(exportButton);
+    connect(exportButton, &QPushButton::clicked, this, &AttendanceMainWindow::exportMonthlyCsv);
     rightLayout->addLayout(statsHeaderLayout);
 
     auto* const statisticsWidget = new QWidget();
@@ -653,12 +661,14 @@ void AttendanceMainWindow::reloadMonthData()
     const WorkSchedule schedule = currentSchedule();
     QMap<QDate, AttendanceRecord> visibleRecords;
     QStringList unreadableDates;
+    m_corruptDates.clear();
     for (QDate date = dates->first; date <= dates->last; date = date.addDays(1)) {
         if (const auto record = AttendanceSettings::loadRecord(settings, date, schedule)) {
             visibleRecords.insert(date, *record);
         }
         else if (record.error() == AttendanceSettings::RecordReadError::Corrupt &&
                  date.year() == m_calendar->yearShown() && date.month() == m_calendar->monthShown()) {
+            m_corruptDates.insert(date);
             unreadableDates.append(u"<a href=\"%1\">%1</a>"_s.arg(date.toString(Qt::ISODate)));
         }
     }
@@ -671,6 +681,30 @@ void AttendanceMainWindow::reloadMonthData()
     m_statisticsRefreshPending = false;
     updateCalendarAppearance();
     updateMonthlyStatistics();
+}
+
+void AttendanceMainWindow::exportMonthlyCsv()
+{
+    reloadMonthData();
+    const QDate month(m_calendar->yearShown(), m_calendar->monthShown(), 1);
+    const QByteArray report = MonthlyCsv::render(month,
+                                                 m_visibleRecords,
+                                                 m_corruptDates,
+                                                 m_mealSubsidyEnabledCheckBox->isChecked(),
+                                                 m_overtimeOffsetsMissingWorkCheckBox->isChecked(),
+                                                 m_targetMinutesPerDay);
+    QFileDialog dialog(this, u"导出月度考勤"_s);
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setNameFilter(u"CSV 文件 (*.csv)"_s);
+    dialog.setDefaultSuffix(u"csv"_s);
+    dialog.selectFile(u"考勤-%1.csv"_s.arg(month.toString(u"yyyy-MM"_s)));
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    QSaveFile file(dialog.selectedFiles().first());
+    if (!file.open(QIODevice::WriteOnly) || file.write(report) != report.size() || !file.commit()) {
+        QMessageBox::warning(this, u"导出失败"_s, file.errorString());
+    }
 }
 
 void AttendanceMainWindow::updateCalendarAppearance()

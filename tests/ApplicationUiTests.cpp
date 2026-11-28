@@ -7,6 +7,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFile>
 #include <QElapsedTimer>
 #include <QGroupBox>
 #include <QHelpEvent>
@@ -595,10 +597,48 @@ namespace {
         QApplication::processEvents();
         expectTrue("other month has no warning", warning && warning->isHidden());
     }
+
+    void testExportMonthlyCsv()
+    {
+        QTemporaryDir directory;
+        QSettings settings;
+        settings.clear();
+        const QDate day(2024, 2, 29);
+        expectTrue("seed export month", AttendanceSettings::saveRecord(settings, day, { }));
+        AttendanceMainWindow window;
+        window.resize(720, 520);
+        window.show();
+        auto* calendar = window.findChild<CustomCalendarWidget*>();
+        auto* button = window.findChild<QPushButton*>(u"exportMonthlyCsvButton"_s);
+        expectTrue("export available at minimum size",
+                   button && button->isVisible() && calendar && directory.isValid());
+        if (!button || !calendar || !directory.isValid()) {
+            return;
+        }
+        calendar->setCurrentPage(day.year(), day.month());
+        const QString path = directory.filePath(u"考勤.csv"_s);
+        QTimer::singleShot(0, &window, [&]() {
+            auto* dialog = window.findChild<QFileDialog*>();
+            expectTrue("save dialog suggests selected month",
+                       dialog && dialog->selectedFiles().value(0).endsWith(u"考勤-2024-02.csv"));
+            if (dialog) {
+                dialog->selectFile(path);
+                QMetaObject::invokeMethod(dialog, "accept");
+            }
+        });
+        button->click();
+        QFile file(path);
+        expectTrue("export saved to selected path",
+                   file.open(QIODevice::ReadOnly) && file.readAll().contains("2024-02-29,09:00,18:00"));
+        QTimer::singleShot(0, &window, [&]() { window.findChild<QFileDialog*>()->reject(); });
+        button->click();
+        expectTrue("cancel returns to main window", !QApplication::activeModalWidget());
+    }
 } // namespace
 
 int main(int argc, char* argv[])
 {
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication application(argc, argv);
     QTemporaryDir settingsDirectory;
     if (!settingsDirectory.isValid()) {
@@ -617,6 +657,7 @@ int main(int argc, char* argv[])
     testPendingScheduleSnapshot();
     testCorruptRecordDialog();
     testIncompleteMonth();
+    testExportMonthlyCsv();
 
     return failures == 0 ? 0 : 1;
 }

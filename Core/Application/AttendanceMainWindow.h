@@ -4,6 +4,7 @@
 #include <QDate>
 #include <QMainWindow>
 #include <QMap>
+#include <QSet>
 
 class QCheckBox;
 class QDoubleSpinBox;
@@ -37,6 +38,7 @@ private:
 
     void deleteAttendanceRecord(const QDate& date);
     void reloadMonthData();
+    void exportMonthlyCsv();
     void updateCalendarAppearance();
     void updateMonthlyStatistics();
     void scheduleMonthlyStatisticsUpdate();
@@ -73,6 +75,7 @@ private:
     int m_targetMinutesPerDay = 150;
     QTimer* m_globalSettingsSaveTimer = nullptr;
     QMap<QDate, AttendanceRecord> m_visibleRecords;
+    QSet<QDate> m_corruptDates;
     bool m_monthRefreshPending = false;
     bool m_statisticsRefreshPending = false;
 };
