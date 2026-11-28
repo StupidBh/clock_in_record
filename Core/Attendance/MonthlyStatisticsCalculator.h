@@ -1,6 +1,10 @@
 #pragma once
 #include "Attendance/AttendanceTypes.h"
 
+#include <QDate>
+#include <QMap>
+#include <QSet>
+
 #include <span>
 #include <optional>
 
@@ -15,8 +19,35 @@ struct MonthlyStatistics
     [[nodiscard]] int targetDifference(int targetMinutesPerDay) const;
 };
 
+struct MonthlyRules
+{
+    bool mealEnabled = false;
+    bool offsetEnabled = false;
+    int targetMinutesPerDay = 0;
+};
+
+struct MonthlyDay
+{
+    AttendanceRecord record;
+    WorkTimeResult rawWork;
+    bool countsMeal = false;
+};
+
+struct MonthlyReport
+{
+    QDate month;
+    MonthlyRules rules;
+    // A present date with no value represents an unreadable record.
+    QMap<QDate, std::optional<MonthlyDay>> days;
+    MonthlyStatistics totals;
+};
+
 namespace MonthlyStatisticsCalculator {
     [[nodiscard]] bool countsMealSubsidy(const AttendanceRecord& record, bool mealSubsidyEnabled);
     [[nodiscard]] MonthlyStatistics
         calculate(std::span<const AttendanceRecord> records, bool mealSubsidyEnabled, bool overtimeOffsetsMissingWork);
+    [[nodiscard]] MonthlyReport buildReport(const QDate& month,
+                                            const QMap<QDate, AttendanceRecord>& visibleRecords,
+                                            const QSet<QDate>& corruptDates,
+                                            MonthlyRules rules);
 }

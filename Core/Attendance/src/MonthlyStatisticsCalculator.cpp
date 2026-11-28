@@ -14,6 +14,34 @@ int MonthlyStatistics::targetDifference(int targetMinutesPerDay) const
     return overtimeMinutes - targetMinutesPerDay * workDays;
 }
 
+namespace {
+    MonthlyDay summarizeDay(const AttendanceRecord& record, bool mealEnabled, MonthlyStatistics& totals)
+    {
+        MonthlyDay day { .record = record,
+                         .rawWork = WorkTimeCalculator::calculateWorkTimeResult(record),
+                         .countsMeal = MonthlyStatisticsCalculator::countsMealSubsidy(record, mealEnabled) };
+        if (day.countsMeal) {
+            ++totals.mealSubsidyCount;
+        }
+        if (record.needAverageCal && WorkTimeCalculator::hasValidAttendanceRange(record) &&
+            WorkTimeCalculator::hasValidSchedule(record.schedule)) {
+            ++totals.workDays;
+        }
+        totals.overtimeMinutes += day.rawWork.overtimeMinutes;
+        totals.missingWorkMinutes += day.rawWork.missingWorkMinutes;
+        return day;
+    }
+
+    void finishMonth(MonthlyStatistics& totals, bool offsetEnabled)
+    {
+        const auto adjusted = WorkTimeCalculator::applyOvertimeOffset(
+            { .overtimeMinutes = totals.overtimeMinutes, .missingWorkMinutes = totals.missingWorkMinutes },
+            offsetEnabled);
+        totals.overtimeMinutes = adjusted.overtimeMinutes;
+        totals.missingWorkMinutes = adjusted.missingWorkMinutes;
+    }
+} // namespace
+
 namespace MonthlyStatisticsCalculator {
     bool countsMealSubsidy(const AttendanceRecord& record, bool mealSubsidyEnabled)
     {
@@ -21,37 +49,38 @@ namespace MonthlyStatisticsCalculator {
                record.departureTime >= record.schedule.mealSubsidyTime;
     }
 
-    MonthlyStatistics calculate(const std::span<const AttendanceRecord> records,
-                                const bool mealSubsidyEnabled,
-                                const bool overtimeOffsetsMissingWork)
+    MonthlyStatistics
+        calculate(std::span<const AttendanceRecord> records, bool mealSubsidyEnabled, bool overtimeOffsetsMissingWork)
     {
-        MonthlyStatistics statistics;
-
+        MonthlyStatistics totals;
         for (const AttendanceRecord& record : records) {
-            if (countsMealSubsidy(record, mealSubsidyEnabled)) {
-                ++statistics.mealSubsidyCount;
-            }
-
-            if (!WorkTimeCalculator::hasValidAttendanceRange(record) ||
-                !WorkTimeCalculator::hasValidSchedule(record.schedule)) {
-                continue;
-            }
-
-            const WorkTimeResult result = WorkTimeCalculator::calculateWorkTimeResult(record);
-            if (record.needAverageCal) {
-                ++statistics.workDays;
-            }
-            statistics.overtimeMinutes += result.overtimeMinutes;
-            statistics.missingWorkMinutes += result.missingWorkMinutes;
+            summarizeDay(record, mealSubsidyEnabled, totals);
         }
+        finishMonth(totals, overtimeOffsetsMissingWork);
+        return totals;
+    }
 
-        WorkTimeResult totals;
-        totals.overtimeMinutes = statistics.overtimeMinutes;
-        totals.missingWorkMinutes = statistics.missingWorkMinutes;
-        totals = WorkTimeCalculator::applyOvertimeOffset(totals, overtimeOffsetsMissingWork);
-        statistics.overtimeMinutes = totals.overtimeMinutes;
-        statistics.missingWorkMinutes = totals.missingWorkMinutes;
-
-        return statistics;
+    MonthlyReport buildReport(const QDate& month,
+                              const QMap<QDate, AttendanceRecord>& visibleRecords,
+                              const QSet<QDate>& corruptDates,
+                              MonthlyRules rules)
+    {
+        MonthlyReport report;
+        report.rules = rules;
+        if (!month.isValid()) {
+            return report;
+        }
+        report.month = QDate(month.year(), month.month(), 1);
+        for (int day = 1; day <= month.daysInMonth(); ++day) {
+            const QDate date(month.year(), month.month(), day);
+            if (corruptDates.contains(date)) {
+                report.days.insert(date, std::nullopt);
+            }
+            else if (const auto it = visibleRecords.constFind(date); it != visibleRecords.cend()) {
+                report.days.insert(date, summarizeDay(it.value(), rules.mealEnabled, report.totals));
+            }
+        }
+        finishMonth(report.totals, rules.offsetEnabled);
+        return report;
     }
 } // namespace MonthlyStatisticsCalculator

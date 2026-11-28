@@ -1,4 +1,5 @@
 #pragma once
+#include "Attendance/MonthlyStatisticsCalculator.h"
 #include "Settings/AttendanceSettings.h"
 
 #include <QDate>
@@ -76,6 +77,7 @@ private:
     QTimer* m_globalSettingsSaveTimer = nullptr;
     QMap<QDate, AttendanceRecord> m_visibleRecords;
     QSet<QDate> m_corruptDates;
+    MonthlyReport m_monthlyReport;
     bool m_monthRefreshPending = false;
     bool m_statisticsRefreshPending = false;
 };

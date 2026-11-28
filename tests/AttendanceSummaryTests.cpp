@@ -128,7 +128,15 @@ namespace {
                                                       { first.addDays(28), lateDay },
                                                       { first.addDays(-1), lateDay } };
         const QSet<QDate> corrupt { first.addDays(1), first.addMonths(1) };
-        const auto bytes = MonthlyCsv::render(first, records, corrupt, true, true, 95);
+        const auto report = MonthlyStatisticsCalculator::buildReport(
+            first.addDays(28),
+            records,
+            corrupt,
+            { .mealEnabled = true, .offsetEnabled = true, .targetMinutesPerDay = 95 });
+        expectEqual("report normalizes month", report.month == first, true);
+        expectEqual("report includes readable and corrupt dates", report.days.size() == 3, true);
+        expectEqual("report net overtime", report.totals.overtimeMinutes, 30);
+        const auto bytes = MonthlyCsv::render(report);
         expectEqual("CSV BOM", bytes.startsWith(QByteArray::fromHex("efbbbf")), true);
         const auto text = QString::fromUtf8(bytes);
         const auto rows = text.split(u"\r\n"_s, Qt::SkipEmptyParts);

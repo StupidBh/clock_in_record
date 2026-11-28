@@ -6,6 +6,8 @@
 #include <QMap>
 #include <QSet>
 
+struct MonthlyReport;
+
 namespace MonthlyCsv {
     [[nodiscard]] QByteArray render(const QDate& month,
                                     const QMap<QDate, AttendanceRecord>& visibleRecords,
@@ -13,4 +15,5 @@ namespace MonthlyCsv {
                                     bool mealEnabled,
                                     bool offsetEnabled,
                                     int targetMinutesPerDay);
+    [[nodiscard]] QByteArray render(const MonthlyReport& report);
 }

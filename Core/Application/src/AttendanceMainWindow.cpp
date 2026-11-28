@@ -37,7 +37,6 @@
 #include <array>
 #include <optional>
 #include <utility>
-#include <vector>
 
 using namespace Qt::StringLiterals;
 
@@ -660,23 +659,16 @@ void AttendanceMainWindow::reloadMonthData()
     QSettings settings;
     const WorkSchedule schedule = currentSchedule();
     QMap<QDate, AttendanceRecord> visibleRecords;
-    QStringList unreadableDates;
     m_corruptDates.clear();
     for (QDate date = dates->first; date <= dates->last; date = date.addDays(1)) {
         if (const auto record = AttendanceSettings::loadRecord(settings, date, schedule)) {
             visibleRecords.insert(date, *record);
         }
-        else if (record.error() == AttendanceSettings::RecordReadError::Corrupt &&
-                 date.year() == m_calendar->yearShown() && date.month() == m_calendar->monthShown()) {
+        else if (record.error() == AttendanceSettings::RecordReadError::Corrupt) {
             m_corruptDates.insert(date);
-            unreadableDates.append(u"<a href=\"%1\">%1</a>"_s.arg(date.toString(Qt::ISODate)));
         }
     }
 
-    m_unreadableDatesLabel->setText(
-        u"本月有 %1 条记录无法读取，统计仅包含可读记录。<br>%2"_s.arg(unreadableDates.size())
-            .arg(unreadableDates.join(u"、")));
-    m_unreadableDatesLabel->setVisible(!unreadableDates.isEmpty());
     m_visibleRecords = std::move(visibleRecords);
     m_statisticsRefreshPending = false;
     updateCalendarAppearance();
@@ -686,13 +678,8 @@ void AttendanceMainWindow::reloadMonthData()
 void AttendanceMainWindow::exportMonthlyCsv()
 {
     reloadMonthData();
-    const QDate month(m_calendar->yearShown(), m_calendar->monthShown(), 1);
-    const QByteArray report = MonthlyCsv::render(month,
-                                                 m_visibleRecords,
-                                                 m_corruptDates,
-                                                 m_mealSubsidyEnabledCheckBox->isChecked(),
-                                                 m_overtimeOffsetsMissingWorkCheckBox->isChecked(),
-                                                 m_targetMinutesPerDay);
+    const QDate month = m_monthlyReport.month;
+    const QByteArray report = MonthlyCsv::render(m_monthlyReport);
     QFileDialog dialog(this, u"导出月度考勤"_s);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setNameFilter(u"CSV 文件 (*.csv)"_s);
@@ -732,27 +719,29 @@ void AttendanceMainWindow::updateCalendarAppearance()
 
 void AttendanceMainWindow::updateMonthlyStatistics()
 {
-    const auto dates = monthRange(m_calendar->yearShown(), m_calendar->monthShown());
-    if (!dates) {
-        return;
-    }
+    const QDate month(m_calendar->yearShown(), m_calendar->monthShown(), 1);
+    m_monthlyReport =
+        MonthlyStatisticsCalculator::buildReport(month,
+                                                 m_visibleRecords,
+                                                 m_corruptDates,
+                                                 { .mealEnabled = m_mealSubsidyEnabledCheckBox->isChecked(),
+                                                   .offsetEnabled = m_overtimeOffsetsMissingWorkCheckBox->isChecked(),
+                                                   .targetMinutesPerDay = m_targetMinutesPerDay });
+    const auto& statistics = m_monthlyReport.totals;
+    const bool mealSubsidyEnabled = m_monthlyReport.rules.mealEnabled;
+    const int targetMinutesPerDay = m_monthlyReport.rules.targetMinutesPerDay;
 
-    const bool mealSubsidyEnabled = m_mealSubsidyEnabledCheckBox->isChecked();
-    const bool overtimeOffsetsMissingWork = m_overtimeOffsetsMissingWorkCheckBox->isChecked();
-
-    std::vector<AttendanceRecord> records;
-    records.reserve(dates->last.day());
-    for (QDate date = dates->first; date <= dates->last; date = date.addDays(1)) {
-        if (const auto it = m_visibleRecords.constFind(date); it != m_visibleRecords.constEnd()) {
-            records.push_back(it.value());
+    QStringList unreadableDates;
+    for (const auto& [date, day] : std::as_const(m_monthlyReport.days).asKeyValueRange()) {
+        if (!day) {
+            unreadableDates.append(u"<a href=\"%1\">%1</a>"_s.arg(date.toString(Qt::ISODate)));
         }
     }
-
-    const int targetMinutesPerDay = m_targetMinutesPerDay;
-    const MonthlyStatistics statistics =
-        MonthlyStatisticsCalculator::calculate(records, mealSubsidyEnabled, overtimeOffsetsMissingWork);
-
-    m_statsPeriodLabel->setText(u"%1年%2月"_s.arg(dates->first.year()).arg(dates->first.month()));
+    m_unreadableDatesLabel->setText(
+        u"本月有 %1 条记录无法读取，统计仅包含可读记录。<br>%2"_s.arg(unreadableDates.size())
+            .arg(unreadableDates.join(u"、")));
+    m_unreadableDatesLabel->setVisible(!unreadableDates.isEmpty());
+    m_statsPeriodLabel->setText(u"%1年%2月"_s.arg(month.year()).arg(month.month()));
     m_statsMissingWorkValueLabel->setText(AttendanceFormatter::formatMinutes(statistics.missingWorkMinutes));
     setStyleProperty(*m_statsMissingWorkValueLabel,
                      "tone",

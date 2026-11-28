@@ -26,7 +26,7 @@ AttendanceApp 是一款 Windows x64 桌面考勤工具，用月历记录每日�
 | 源码目录 | 职责 |
 | --- | --- |
 | `Core/Application/` | 启动应用并处理单实例激活和主题切换。主窗口协调月份切换、统计刷新和全局设置编辑。 |
-| `Core/Attendance/` | `WorkTimeCalculator` 计算单日工时，`MonthlyStatisticsCalculator` 汇总月度指标，`AttendanceFormatter` 格式化结果。 |
+| `Core/Attendance/` | `WorkTimeCalculator` 校验作息并计算单日工时。`MonthlyStatisticsCalculator` 生成月度面板与 CSV 共用的月报，包含逐日原始工时、无法读取的日期和按当前规则计算的合计。 |
 | `Core/Calendar/` | `CustomCalendarWidget` 在日期格绘制打卡时间和目标统计标记，处理日期选择与右键删除入口。 |
 | `Core/Settings/` | `TimeSettingDialog` 编辑单日记录并展示计算结果。`AttendanceSettings` 读写记录和全局设置，迁移旧数据并在活动存储槽损坏时尝试恢复。 |
 | `Core/Widgets/` | `CollapsibleGroupBox` 为全局设置和日期作息详情提供展开、收起控件。 |

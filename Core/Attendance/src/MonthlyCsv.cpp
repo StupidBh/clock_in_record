@@ -1,9 +1,7 @@
 #include "Attendance/MonthlyCsv.h"
 #include "Attendance/MonthlyStatisticsCalculator.h"
-#include "Attendance/WorkTimeCalculator.h"
 
 #include <array>
-#include <vector>
 
 using namespace Qt::StringLiterals;
 
@@ -60,6 +58,18 @@ QByteArray MonthlyCsv::render(const QDate& month,
                               bool offsetEnabled,
                               int targetMinutesPerDay)
 {
+    return render(MonthlyStatisticsCalculator::buildReport(
+        month,
+        visibleRecords,
+        corruptDates,
+        { .mealEnabled = mealEnabled, .offsetEnabled = offsetEnabled, .targetMinutesPerDay = targetMinutesPerDay }));
+}
+
+QByteArray MonthlyCsv::render(const MonthlyReport& report)
+{
+    const auto& month = report.month;
+    const auto& [mealEnabled, offsetEnabled, targetMinutesPerDay] = report.rules;
+    const auto& totals = report.totals;
     if (!month.isValid()) {
         return { };
     }
@@ -78,35 +88,25 @@ QByteArray MonthlyCsv::render(const QDate& month,
                 u"月度指标"_s,
                 u"数值"_s });
 
-    std::vector<AttendanceRecord> records;
-    for (int day = 1; day <= month.daysInMonth(); ++day) {
-        const QDate date(month.year(), month.month(), day);
+    for (const auto& [date, day] : report.days.asKeyValueRange()) {
         Row row { };
         row[RowType] = u"明细"_s;
         row[DateOrMonth] = date.toString(Qt::ISODate);
-        if (corruptDates.contains(date)) {
+        if (!day) {
             row[Note] = u"记录损坏，未计入月度统计"_s;
-            appendRow(csv, row);
-            continue;
         }
-        const auto it = visibleRecords.constFind(date);
-        if (it == visibleRecords.cend()) {
-            continue;
+        else {
+            row[Arrival] = day->record.arrivalTime.toString(u"HH:mm"_s);
+            row[Departure] = day->record.departureTime.toString(u"HH:mm"_s);
+            row[ActualMinutes] = QString::number(day->rawWork.actualWorkMinutes);
+            row[RawOvertimeMinutes] = QString::number(day->rawWork.overtimeMinutes);
+            row[RawMissingMinutes] = QString::number(day->rawWork.missingWorkMinutes);
+            row[CountsTowardTarget] = yesOrNo(day->record.needAverageCal);
+            row[MealSubsidy] = yesOrNo(day->countsMeal);
         }
-        const AttendanceRecord& record = it.value();
-        const WorkTimeResult work = WorkTimeCalculator::calculateWorkTimeResult(record);
-        row[Arrival] = record.arrivalTime.toString(u"HH:mm"_s);
-        row[Departure] = record.departureTime.toString(u"HH:mm"_s);
-        row[ActualMinutes] = QString::number(work.actualWorkMinutes);
-        row[RawOvertimeMinutes] = QString::number(work.overtimeMinutes);
-        row[RawMissingMinutes] = QString::number(work.missingWorkMinutes);
-        row[CountsTowardTarget] = yesOrNo(record.needAverageCal);
-        row[MealSubsidy] = yesOrNo(MonthlyStatisticsCalculator::countsMealSubsidy(record, mealEnabled));
         appendRow(csv, row);
-        records.push_back(record);
     }
 
-    const auto totals = MonthlyStatisticsCalculator::calculate(records, mealEnabled, offsetEnabled);
     const QString monthLabel = month.toString(u"yyyy-MM"_s);
     const auto appendMetric = [&](const QString& name, const QString& value) {
         Row row { };
