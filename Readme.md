@@ -26,6 +26,8 @@ cmake --install build/windows-x64 --config Release --prefix "$PWD/build/package"
 
 开发版程序位于 `build/windows-x64/bin/Debug/`，安装后的发布程序位于 `build/package/bin/`。
 
+各测试模块的覆盖范围、源码入口和单模块运行命令见[测试模块索引](tests/Readme.md)。
+
 ## 主要功能
 
 - 在月历中新增、编辑或删除打卡记录，查看每天的到达和离开时间。
