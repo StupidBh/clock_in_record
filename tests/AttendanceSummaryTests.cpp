@@ -57,6 +57,34 @@ namespace {
         expectEqual("monthly meal subsidies", statistics.mealSubsidyCount, 2);
     }
 
+    void testWeekendReport()
+    {
+        using namespace Qt::StringLiterals;
+        const QDate date(2026, 6, 7);
+        AttendanceRecord weekend;
+        weekend.departureTime = QTime(21, 0);
+        for (const bool included : { false, true }) {
+            weekend.needAverageCal = included;
+            for (const bool allOvertime : { false, true }) {
+                weekend.allWorkIsOvertime = allOvertime;
+                const auto report =
+                    MonthlyStatisticsCalculator::buildReport(date, { { date, weekend } }, { }, { true, true, 95 });
+                expectEqual("weekend target day independent", report.totals.workDays, included ? 1 : 0);
+                expectEqual("weekend at subsidy threshold", report.totals.mealSubsidyCount, 1);
+                expectEqual("weekend monthly overtime", report.totals.overtimeMinutes, allOvertime ? 630 : 150);
+                if (allOvertime) {
+                    expectEqual(
+                        "weekend raw overtime in CSV",
+                        QString::fromUtf8(MonthlyCsv::render(report)).contains(u"2026-06-07,09:00,21:00,630,630,0,"),
+                        true);
+                }
+            }
+        }
+        expectEqual("weekend meal disabled", MonthlyStatisticsCalculator::countsMealSubsidy(weekend, false), false);
+        weekend.departureTime = QTime(20, 59);
+        expectEqual("weekend below threshold", MonthlyStatisticsCalculator::countsMealSubsidy(weekend, true), false);
+    }
+
     void testFormatting()
     {
         using namespace Qt::StringLiterals;
@@ -172,6 +200,7 @@ namespace {
 int main()
 {
     testMonthlyCalculation();
+    testWeekendReport();
     testFormatting();
     testMonthlyCsv();
     return failures == 0 ? 0 : 1;

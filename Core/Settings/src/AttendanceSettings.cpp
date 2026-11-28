@@ -15,7 +15,7 @@ namespace {
     constexpr auto SlotsGroup = "slots"_L1;
     constexpr auto StorageVersionKey = "metadata/storageVersion"_L1;
     constexpr int SlotCount = 2;
-    constexpr int CurrentStorageVersion = 1;
+    constexpr int CurrentStorageVersion = 2;
 
     struct ScheduleField
     {
@@ -141,15 +141,19 @@ namespace {
     void writeRecordValues(QSettings& settings, const QString& group, const AttendanceRecord& record)
     {
         settings.setValue(groupKey(group, "needAverageCal"_L1), record.needAverageCal);
+        settings.setValue(groupKey(group, "allWorkIsOvertime"_L1), record.allWorkIsOvertime);
         writeTime(settings, groupKey(group, "arrival"_L1), record.arrivalTime);
         writeTime(settings, groupKey(group, "departure"_L1), record.departureTime);
         saveSchedule(settings, group, record.schedule);
     }
 
-    std::optional<AttendanceRecord> loadCommittedRecord(const QSettings& settings, const QString& storedGroup)
+    std::optional<AttendanceRecord>
+        loadCommittedRecord(const QSettings& settings, const QString& storedGroup, const QDate& date)
     {
         const auto included = parseBool(settings.value(groupKey(storedGroup, "needAverageCal"_L1)));
-        if (parseBool(settings.value(completionKey(storedGroup))) != true || !included) {
+        const auto allOvertime = parseBool(settings.value(groupKey(storedGroup, "allWorkIsOvertime"_L1), false));
+        if (parseBool(settings.value(completionKey(storedGroup))) != true || !included || !allOvertime ||
+            (*allOvertime && !isWeekend(date))) {
             return std::nullopt;
         }
 
@@ -159,6 +163,7 @@ namespace {
         }
 
         record.needAverageCal = *included;
+        record.allWorkIsOvertime = *allOvertime;
         record.arrivalTime = parseTime(settings.value(groupKey(storedGroup, "arrival"_L1)));
         record.departureTime = parseTime(settings.value(groupKey(storedGroup, "departure"_L1)));
         if (!WorkTimeCalculator::hasValidAttendanceRange(record)) {
@@ -169,7 +174,7 @@ namespace {
 
     std::optional<AttendanceRecord> loadRecordSlot(const QSettings& settings, const QString& group, const int slot)
     {
-        return loadCommittedRecord(settings, slotGroup(group, slot));
+        return loadCommittedRecord(settings, slotGroup(group, slot), QDate::fromString(group, Qt::ISODate));
     }
 
     std::optional<AttendanceSettings::GlobalSettings>
@@ -353,8 +358,7 @@ namespace AttendanceSettings {
     AttendanceRecord createRecord(const QDate& date, const WorkSchedule& schedule)
     {
         AttendanceRecord record { .schedule = schedule };
-        const int dayOfWeek = date.dayOfWeek();
-        record.needAverageCal = dayOfWeek != Qt::Saturday && dayOfWeek != Qt::Sunday;
+        record.needAverageCal = !isWeekend(date);
         return record;
     }
 
@@ -375,7 +379,7 @@ namespace AttendanceSettings {
             if (parseBool(settings.value(completionKey(group))) == false) {
                 return std::unexpected(RecordReadError::Missing);
             }
-            if (const auto record = loadCommittedRecord(settings, group)) {
+            if (const auto record = loadCommittedRecord(settings, group, date)) {
                 return *record;
             }
             return std::unexpected(RecordReadError::Corrupt);
@@ -406,7 +410,13 @@ namespace AttendanceSettings {
         const auto existing = loadRecord(settings, date, record.schedule);
         if ((!existing && existing.error() != RecordReadError::Missing) ||
             !WorkTimeCalculator::hasValidAttendanceRange(record) ||
-            !WorkTimeCalculator::hasValidSchedule(record.schedule)) {
+            !WorkTimeCalculator::hasValidSchedule(record.schedule) || (record.allWorkIsOvertime && !isWeekend(date))) {
+            return false;
+        }
+
+        // Older clients must see the new storage version before a weekend override becomes visible.
+        if (record.allWorkIsOvertime && settings.value(StorageVersionKey).toInt() != CurrentStorageVersion &&
+            !migrateLegacyRecords(settings, loadGlobalSettings(settings).schedule)) {
             return false;
         }
 
@@ -441,6 +451,11 @@ namespace AttendanceSettings {
         const int storedVersion = settings.value(StorageVersionKey).toInt(&versionOk);
         if (versionOk && storedVersion == CurrentStorageVersion) {
             return true;
+        }
+        if (versionOk && storedVersion == 1) {
+            // Version 1 slots have no weekend override and are readable without a rewrite.
+            settings.setValue(StorageVersionKey, CurrentStorageVersion);
+            return syncSuccessfully(settings);
         }
 
         struct StagedRecord

@@ -93,6 +93,7 @@ AttendanceRecord TimeSettingDialog::record() const
 {
     AttendanceRecord record;
     record.needAverageCal = m_needAverageCalCheckBox->isChecked();
+    record.allWorkIsOvertime = m_allWorkIsOvertimeCheckBox->isChecked();
     record.arrivalTime = m_arrivalTimeEdit->time();
     record.departureTime = m_departureTimeEdit->time();
 
@@ -240,6 +241,12 @@ void TimeSettingDialog::setupUi()
     m_needAverageCalCheckBox->setToolTip(u"仅影响工作日数量和加班目标比较，总加班时长仍会统计"_s);
     mainLayout->addWidget(m_needAverageCalCheckBox);
 
+    m_allWorkIsOvertimeCheckBox = new QCheckBox(u"当日工时全部计为加班"_s);
+    m_allWorkIsOvertimeCheckBox->setObjectName(u"allWorkIsOvertimeCheckBox"_s);
+    m_allWorkIsOvertimeCheckBox->setToolTip(u"扣除休息后的实际工时全部计为加班，当天标准工时为零。"_s);
+    m_allWorkIsOvertimeCheckBox->setVisible(isWeekend(m_date));
+    mainLayout->addWidget(m_allWorkIsOvertimeCheckBox);
+
     auto* const resultTitleLabel = new QLabel(u"计算结果"_s);
     resultTitleLabel->setObjectName(u"sectionTitleLabel"_s);
     mainLayout->addWidget(resultTitleLabel);
@@ -297,6 +304,7 @@ void TimeSettingDialog::setupUi()
     connect(m_arrivalTimeEdit, &QTimeEdit::timeChanged, this, &TimeSettingDialog::calculateWorkTime);
     connect(m_departureTimeEdit, &QTimeEdit::timeChanged, this, &TimeSettingDialog::calculateWorkTime);
     connect(m_needAverageCalCheckBox, &QCheckBox::toggled, this, &TimeSettingDialog::calculateWorkTime);
+    connect(m_allWorkIsOvertimeCheckBox, &QCheckBox::toggled, this, &TimeSettingDialog::calculateWorkTime);
 
     loadRecord(*resultLayout);
 }
@@ -313,6 +321,7 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
         m_arrivalTimeEdit->setEnabled(false);
         m_departureTimeEdit->setEnabled(false);
         m_needAverageCalCheckBox->setEnabled(false);
+        m_allWorkIsOvertimeCheckBox->setEnabled(false);
         m_saveButton->setEnabled(false);
         m_deleteButton->setVisible(corrupt);
         return;
@@ -333,6 +342,8 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
     const QSignalBlocker arrivalBlocker(m_arrivalTimeEdit);
     const QSignalBlocker departureBlocker(m_departureTimeEdit);
     const QSignalBlocker averageBlocker(m_needAverageCalCheckBox);
+    const QSignalBlocker overtimeBlocker(m_allWorkIsOvertimeCheckBox);
+    m_allWorkIsOvertimeCheckBox->setChecked(loadedRecord.allWorkIsOvertime);
     m_needAverageCalCheckBox->setChecked(loadedRecord.needAverageCal);
     m_arrivalTimeEdit->setTime(loadedRecord.arrivalTime);
     m_departureTimeEdit->setTime(loadedRecord.departureTime);

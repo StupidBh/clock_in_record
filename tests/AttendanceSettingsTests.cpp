@@ -125,7 +125,7 @@ namespace {
                    settings.value(activeSlotGroup(settings, legacyGroup) + u"/complete"_s).toBool());
         expectTrue("interrupted record completion marker",
                    settings.value(activeSlotGroup(settings, interruptedGroup) + u"/complete"_s).toBool());
-        expectEqual("record storage version", settings.value(u"metadata/storageVersion"_s).toInt(), 1);
+        expectEqual("record storage version", settings.value(u"metadata/storageVersion"_s).toInt(), 2);
         const auto migratedInterruptedRecord =
             AttendanceSettings::loadRecord(settings, interruptedDate, loadedGlobalSettings.schedule);
         expectTrue("interrupted record loads after migration", migratedInterruptedRecord.has_value());
@@ -493,8 +493,28 @@ int main(int argc, char* argv[])
                 AttendanceSettings::loadGlobalSettings(QSettings { }).targetOvertimeMinutes,
                 95);
 
+    settings.clear();
+    const QDate saturday(2026, 6, 6);
+    const auto weekendGroup = saturday.toString(Qt::ISODate);
+    AttendanceRecord weekend;
+    expectTrue("seed weekend slot", AttendanceSettings::saveRecord(settings, saturday, weekend));
+    settings.remove(activeSlotGroup(settings, weekendGroup) + u"/allWorkIsOvertime"_s);
+    settings.setValue(u"metadata/storageVersion"_s, 1);
+    expectTrue("upgrade v1 store", AttendanceSettings::migrateLegacyRecords(settings, { }));
+    const auto original = AttendanceSettings::loadRecord(QSettings { }, saturday, { });
+    expectTrue("v1 weekend keeps standard hours", original && !original->allWorkIsOvertime);
+    weekend.allWorkIsOvertime = true;
+    expectTrue("save weekend override", AttendanceSettings::saveRecord(settings, saturday, weekend));
+    const auto savedWeekend = AttendanceSettings::loadRecord(QSettings { }, saturday, { });
+    expectTrue("reopen weekend override", savedWeekend && savedWeekend->allWorkIsOvertime);
+    expectFalse("reject weekday override", AttendanceSettings::saveRecord(settings, saturday.addDays(2), weekend));
+    settings.setValue(activeSlotGroup(settings, weekendGroup) + u"/allWorkIsOvertime"_s, u"invalid"_s);
+    settings.sync();
+    const auto fallback = AttendanceSettings::loadRecord(QSettings { }, saturday, { });
+    expectTrue("invalid weekend flag recovers previous slot", fallback && !fallback->allWorkIsOvertime);
+
     const QDate futureDate(2026, 6, 1);
-    settings.setValue(u"metadata/storageVersion"_s, 2);
+    settings.setValue(u"metadata/storageVersion"_s, 3);
     settings.setValue(u"2026-06-01/futureField"_s, 42);
     const auto keys = settings.allKeys();
     expectTrue("detect newer version", AttendanceSettings::hasNewerStorageVersion(settings));
@@ -504,7 +524,7 @@ int main(int argc, char* argv[])
     expectFalse("future migration protected", AttendanceSettings::migrateLegacyRecords(settings, { }));
     expectTrue("future keys preserved",
                keys == settings.allKeys() && settings.value(u"2026-06-01/futureField"_s).toInt() == 42 &&
-                   settings.value(u"metadata/storageVersion"_s).toInt() == 2);
+                   settings.value(u"metadata/storageVersion"_s).toInt() == 3);
 
     return failures == 0 ? 0 : 1;
 }

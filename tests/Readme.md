@@ -11,6 +11,8 @@
 | 明暗主题与图形资源 | [ApplicationThemeTests](ApplicationThemeTests.cpp) | `verifyTheme()` 在亮色和暗色下分别检查窗口、统计标签、选中项、周末及考勤日期的前景与背景对比度，并实际加载对应主题的上下箭头 SVG。 |
 | 单实例启动与激活 | [SingleInstanceTests](SingleInstanceTests.cpp) | `testConcurrentStartup()` 用两个测试子进程验证只有一个成为主实例，另一个收到激活确认。另外检查用户范围的服务名和访问选项、激活回调，以及拒绝无法识别的服务响应。 |
 
+周末全加班的回归用例包括单日工时与出勤指标（`testAllWorkIsOvertime()`）、目标天数与餐补边界及 CSV（`testWeekendReport()`）、周末选项显示、实时预览与重开（`testWeekendOption()`）。`AttendanceSettingsTests` 还验证 v1 数据默认关闭此选项，以及损坏字段回退到旧槽。
+
 ## 查找和运行模块
 
 CTest 把 `tests/` 顶层的每个 `.cpp` 文件注册为一个同名测试项，文件内的用例由该模块统一执行。[测试注册规则](CMakeLists.txt)

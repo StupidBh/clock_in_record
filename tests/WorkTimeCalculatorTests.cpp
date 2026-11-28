@@ -150,6 +150,22 @@ namespace {
         expectTrue("default attendance range", WorkTimeCalculator::hasValidAttendanceRange(valid));
         expectTrue("default schedule", WorkTimeCalculator::hasValidSchedule(valid.schedule));
     }
+
+    void testAllWorkIsOvertime()
+    {
+        AttendanceRecord record;
+        record.arrivalTime = QTime(10, 0);
+        record.departureTime = QTime(16, 0);
+        record.allWorkIsOvertime = true;
+        const auto result = WorkTimeCalculator::calculateWorkTimeResult(record);
+        expectEqual("weekend break", result.totalBreakMinutes, 60);
+        expectEqual("weekend actual", result.actualWorkMinutes, 300);
+        expectEqual("weekend overtime", result.overtimeMinutes, 300);
+        expectEqual("weekend standard", result.standardWorkMinutes, 0);
+        expectEqual("weekend missing", result.missingWorkMinutes, 0);
+        expectEqual("weekend late", result.lateMinutes, 0);
+        expectEqual("weekend early leave", result.earlyLeaveMinutes, 0);
+    }
 } // namespace
 
 int main()
@@ -160,5 +176,6 @@ int main()
     testLateArrivalAndEarlyDeparture();
     testBreakOverlapAcrossWorkEnd();
     testInvalidRanges();
+    testAllWorkIsOvertime();
     return failures == 0 ? 0 : 1;
 }

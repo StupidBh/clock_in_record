@@ -1,5 +1,11 @@
 #pragma once
+#include <QDate>
 #include <QTime>
+
+[[nodiscard]] inline bool isWeekend(const QDate& date)
+{
+    return date.dayOfWeek() == Qt::Saturday || date.dayOfWeek() == Qt::Sunday;
+}
 
 struct WorkSchedule
 {
@@ -16,6 +22,7 @@ struct AttendanceRecord
 {
     WorkSchedule schedule;
     bool needAverageCal = true;
+    bool allWorkIsOvertime = false;
     QTime arrivalTime { 9, 0 };
     QTime departureTime { 18, 0 };
 };
@@ -27,7 +34,7 @@ struct WorkTimeResult
     int standardWorkMinutes = 0; // 标准工作时间（分钟）
     int lateMinutes = 0;         // 迟到时间（分钟）
     int earlyLeaveMinutes = 0;   // 早退时间（分钟）
-    int overtimeMinutes = 0;     // 标准工作时段外的工作时间（分钟）
+    int overtimeMinutes = 0;     // 加班时间（分钟）
     int missingWorkMinutes = 0;  // 标准工作时段内缺少的工作时间（分钟）
     int totalBreakMinutes = 0;   // 总休息时间（分钟）
 };

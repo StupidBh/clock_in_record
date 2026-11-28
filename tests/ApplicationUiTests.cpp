@@ -6,6 +6,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFile>
@@ -634,6 +635,33 @@ namespace {
         button->click();
         expectTrue("cancel returns to main window", !QApplication::activeModalWidget());
     }
+
+    void testWeekendOption()
+    {
+        QSettings { }.clear();
+        const QDate saturday(2024, 2, 3);
+        for (int offset = 0; offset < 3; ++offset) {
+            const QDate date = saturday.addDays(offset);
+            TimeSettingDialog dialog(date);
+            dialog.show();
+            QApplication::processEvents();
+            auto* option = dialog.findChild<QCheckBox*>(u"allWorkIsOvertimeCheckBox"_s);
+            expectTrue("option visible on Saturday and Sunday", option && option->isVisible() == (offset < 2));
+            if (offset == 2 || !option) {
+                continue;
+            }
+            expectFalse("weekend option off by default", option->isChecked());
+            option->click();
+            const auto* standard = dialog.findChild<QLabel*>(u"standardWorkValueLabel"_s);
+            const auto* overtime = dialog.findChild<QLabel*>(u"overtimeValueLabel"_s);
+            expectTrue("weekend preview",
+                       standard && standard->text() == u"0分钟" && overtime && overtime->text() == u"8小时");
+            expectFalse("weekend target stays unchecked", dialog.record().needAverageCal);
+            dialog.findChild<QPushButton*>(u"primaryButton"_s)->click();
+            TimeSettingDialog reopened(date);
+            expectTrue("weekend option reopens checked", reopened.record().allWorkIsOvertime);
+        }
+    }
 } // namespace
 
 int main(int argc, char* argv[])
@@ -658,6 +686,7 @@ int main(int argc, char* argv[])
     testCorruptRecordDialog();
     testIncompleteMonth();
     testExportMonthlyCsv();
+    testWeekendOption();
 
     return failures == 0 ? 0 : 1;
 }

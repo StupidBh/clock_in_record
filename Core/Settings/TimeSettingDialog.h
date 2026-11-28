@@ -31,6 +31,7 @@ private:
 
     QDate m_date;
     QCheckBox* m_needAverageCalCheckBox = nullptr;
+    QCheckBox* m_allWorkIsOvertimeCheckBox = nullptr;
     QTimeEdit* m_arrivalTimeEdit = nullptr;
     QTimeEdit* m_departureTimeEdit = nullptr;
     QLabel* m_resultLabel = nullptr;

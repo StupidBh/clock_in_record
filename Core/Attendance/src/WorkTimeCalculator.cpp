@@ -94,6 +94,14 @@ namespace WorkTimeCalculator {
             return result;
         }
 
+        const TimeRange attendanceRange { .start = record.arrivalTime, .end = record.departureTime };
+        result.totalBreakMinutes = calculateBreakMinutes(record, attendanceRange);
+        result.actualWorkMinutes = attendanceRange.start.secsTo(attendanceRange.end) / 60 - result.totalBreakMinutes;
+        if (record.allWorkIsOvertime) {
+            result.overtimeMinutes = result.actualWorkMinutes;
+            return result;
+        }
+
         // 计算迟到时间
         if (record.arrivalTime > schedule.workStartTime) {
             result.lateMinutes = schedule.workStartTime.secsTo(record.arrivalTime) / 60;
@@ -104,9 +112,6 @@ namespace WorkTimeCalculator {
             result.earlyLeaveMinutes = record.departureTime.secsTo(schedule.workEndTime) / 60;
         }
 
-        const TimeRange attendanceRange { .start = record.arrivalTime, .end = record.departureTime };
-        result.totalBreakMinutes = calculateBreakMinutes(record, attendanceRange);
-        result.actualWorkMinutes = calculateWorkingMinutes(record, attendanceRange);
         result.standardWorkMinutes =
             calculateWorkingMinutes(record, { .start = schedule.workStartTime, .end = schedule.workEndTime });
 
