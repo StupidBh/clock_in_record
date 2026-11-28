@@ -56,20 +56,19 @@ namespace AttendanceFormatter {
         QString summary = u"统计月份: %1年%2月\n"_s.arg(month.year()).arg(month.month());
         summary += u"工作天数: %1天\n"_s.arg(statistics.workDays);
 
-        const int targetOvertimeMinutes = targetMinutesPerDay * statistics.workDays;
+        const int difference = statistics.targetDifference(targetMinutesPerDay);
         if (targetMinutesPerDay == 0) {
             summary += u"总加班时长: %1\n"_s.arg(formatMinutes(statistics.overtimeMinutes));
         }
         else {
-            if (statistics.workDays > 0) {
-                const double averageOvertimeHours = statistics.overtimeMinutes / (60.0 * statistics.workDays);
-                summary += u"均加班时间: %1小时\n"_s.arg(averageOvertimeHours, 0, 'f', 3);
+            if (const auto average = statistics.averageOvertimeMinutes()) {
+                summary += u"均加班时间: %1小时\n"_s.arg(*average / 60.0, 0, 'f', 3);
             }
-            if (statistics.overtimeMinutes < targetOvertimeMinutes) {
-                summary += u"缺加班时间: %1\n"_s.arg(formatMinutes(targetOvertimeMinutes - statistics.overtimeMinutes));
+            if (difference < 0) {
+                summary += u"缺加班时间: %1\n"_s.arg(formatMinutes(-difference));
             }
-            else if (statistics.overtimeMinutes > targetOvertimeMinutes) {
-                summary += u"余加班时间: %1\n"_s.arg(formatMinutes(statistics.overtimeMinutes - targetOvertimeMinutes));
+            else if (difference > 0) {
+                summary += u"余加班时间: %1\n"_s.arg(formatMinutes(difference));
             }
         }
 

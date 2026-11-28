@@ -709,13 +709,12 @@ void AttendanceMainWindow::updateMonthlyStatistics()
     const bool hasOvertimeTarget = targetMinutesPerDay > 0;
     m_statsTargetLabel->setVisible(hasOvertimeTarget);
     m_statsTargetValueLabel->setVisible(hasOvertimeTarget);
-    if (hasOvertimeTarget && statistics.workDays > 0) {
+    if (const auto average = statistics.averageOvertimeMinutes(); hasOvertimeTarget && average) {
         m_statsOvertimeLabel->setText(u"日均加班"_s);
-        const int averageOvertimeMinutes =
-            qRound(statistics.overtimeMinutes / static_cast<double>(statistics.workDays));
+        const int averageOvertimeMinutes = qRound(*average);
         m_statsOvertimeValueLabel->setText(AttendanceFormatter::formatMinutes(averageOvertimeMinutes));
 
-        const int targetDifference = statistics.overtimeMinutes - targetMinutesPerDay * statistics.workDays;
+        const int targetDifference = statistics.targetDifference(targetMinutesPerDay);
         if (targetDifference < 0) {
             m_statsTargetValueLabel->setText(u"还差 %1"_s.arg(AttendanceFormatter::formatMinutes(-targetDifference)));
             setStyleProperty(*m_statsTargetValueLabel, "tone", u"warning"_s);

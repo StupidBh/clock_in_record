@@ -1,6 +1,19 @@
 #include "Attendance/MonthlyStatisticsCalculator.h"
 #include "Attendance/WorkTimeCalculator.h"
 
+std::optional<double> MonthlyStatistics::averageOvertimeMinutes() const
+{
+    if (workDays == 0) {
+        return std::nullopt;
+    }
+    return static_cast<double>(overtimeMinutes) / workDays;
+}
+
+int MonthlyStatistics::targetDifference(int targetMinutesPerDay) const
+{
+    return overtimeMinutes - targetMinutesPerDay * workDays;
+}
+
 namespace MonthlyStatisticsCalculator {
     MonthlyStatistics calculate(const std::span<const AttendanceRecord> records,
                                 const bool mealSubsidyEnabled,

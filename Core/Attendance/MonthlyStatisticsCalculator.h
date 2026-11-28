@@ -2,6 +2,7 @@
 #include "Attendance/AttendanceTypes.h"
 
 #include <span>
+#include <optional>
 
 struct MonthlyStatistics
 {
@@ -9,6 +10,9 @@ struct MonthlyStatistics
     int overtimeMinutes = 0;
     int missingWorkMinutes = 0;
     int mealSubsidyCount = 0;
+
+    [[nodiscard]] std::optional<double> averageOvertimeMinutes() const;
+    [[nodiscard]] int targetDifference(int targetMinutesPerDay) const;
 };
 
 namespace MonthlyStatisticsCalculator {
