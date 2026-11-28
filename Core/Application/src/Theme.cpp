@@ -122,6 +122,9 @@ QLabel[statisticsRole="value"],
 QLabel[resultRole="value"] {
     font-weight: 600;
 }
+QLabel#statsMissingWorkValueLabel[tone="error"] {
+    color: @ERROR@;
+}
 QLabel#statsTargetValueLabel[tone="warning"],
 QLabel#calculationResultLabel[tone="warning"] {
     color: @WARNING@;

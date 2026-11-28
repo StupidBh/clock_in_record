@@ -298,11 +298,15 @@ namespace {
             if (overtimeLabel && missingWorkLabel && checkBox) {
                 expectTrue("cross-date offset remaining overtime", overtimeLabel->text() == u"3小时30分钟"_s);
                 expectTrue("cross-date offset clears missing work", missingWorkLabel->text() == u"0分钟"_s);
+                expectTrue("cleared deficit uses normal text",
+                           missingWorkLabel->property("tone").toString() == u"neutral"_s);
 
                 checkBox->setChecked(false);
                 QApplication::processEvents();
                 expectTrue("disabled cross-date offset keeps overtime", overtimeLabel->text() == u"4小时30分钟"_s);
                 expectTrue("disabled cross-date offset keeps missing work", missingWorkLabel->text() == u"1小时"_s);
+                expectTrue("positive deficit uses error color",
+                           missingWorkLabel->property("tone").toString() == u"error"_s);
             }
         }
 

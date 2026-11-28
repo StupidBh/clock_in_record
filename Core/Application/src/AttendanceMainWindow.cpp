@@ -711,6 +711,9 @@ void AttendanceMainWindow::updateMonthlyStatistics()
 
     m_statsPeriodLabel->setText(u"%1年%2月"_s.arg(dates->first.year()).arg(dates->first.month()));
     m_statsMissingWorkValueLabel->setText(AttendanceFormatter::formatMinutes(statistics.missingWorkMinutes));
+    setStyleProperty(*m_statsMissingWorkValueLabel,
+                     "tone",
+                     statistics.missingWorkMinutes > 0 ? u"error"_s : u"neutral"_s);
 
     const bool hasOvertimeTarget = targetMinutesPerDay > 0;
     m_statsTargetLabel->setVisible(hasOvertimeTarget);
