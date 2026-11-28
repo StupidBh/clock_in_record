@@ -1,3 +1,18 @@
+add_library(attendance_domain STATIC)
+add_library(Attendance::Domain ALIAS attendance_domain)
+target_sources(attendance_domain
+        PRIVATE
+        Attendance/src/AttendanceFormatter.cpp
+        Attendance/src/MonthlyStatisticsCalculator.cpp
+        Attendance/src/WorkTimeCalculator.cpp
+        PUBLIC FILE_SET HEADERS BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}" FILES
+        Attendance/AttendanceFormatter.h
+        Attendance/AttendanceTypes.h
+        Attendance/MonthlyStatisticsCalculator.h
+        Attendance/WorkTimeCalculator.h
+)
+target_link_libraries(attendance_domain PUBLIC attendance_project_options Qt6::Core)
+
 add_library(attendance_core STATIC)
 add_library(Attendance::Core ALIAS attendance_core)
 
@@ -6,9 +21,6 @@ target_sources(attendance_core
         Application/src/AttendanceMainWindow.cpp
         Application/src/SingleInstance.cpp
         Application/src/Theme.cpp
-        Attendance/src/AttendanceFormatter.cpp
-        Attendance/src/MonthlyStatisticsCalculator.cpp
-        Attendance/src/WorkTimeCalculator.cpp
         Calendar/src/CustomCalendarWidget.cpp
         Settings/src/AttendanceSettings.cpp
         Settings/src/TimeSettingDialog.cpp
@@ -21,10 +33,6 @@ target_sources(attendance_core
         Application/AttendanceMainWindow.h
         Application/SingleInstance.h
         Application/Theme.h
-        Attendance/AttendanceFormatter.h
-        Attendance/AttendanceTypes.h
-        Attendance/MonthlyStatisticsCalculator.h
-        Attendance/WorkTimeCalculator.h
         Calendar/CustomCalendarWidget.h
         Settings/AttendanceSettings.h
         Settings/TimeSettingDialog.h
@@ -32,7 +40,7 @@ target_sources(attendance_core
 )
 
 target_link_libraries(attendance_core PUBLIC
-        attendance_project_options
+        Attendance::Domain
         Qt6::Network
         Qt6::Widgets
 )
@@ -43,6 +51,8 @@ set_target_properties(attendance_core PROPERTIES
 
 set(RESOURCE_DIR "${CMAKE_SOURCE_DIR}/resources")
 qt_add_resources(APP_RESOURCE_SOURCES "${RESOURCE_DIR}/resources.qrc")
+add_library(attendance_resources OBJECT ${APP_RESOURCE_SOURCES})
+target_link_libraries(attendance_resources PRIVATE attendance_project_options Qt6::Core)
 
 set(APP_PLATFORM_SOURCES "")
 if (WIN32)
@@ -63,12 +73,12 @@ endif ()
 
 qt_add_executable(${PROJECT_NAME} WIN32
         Application/src/Main.cpp
-        ${APP_RESOURCE_SOURCES}
         ${APP_PLATFORM_SOURCES}
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
         Attendance::Core
+        attendance_resources
         Qt6::Network
 )
 
@@ -90,3 +100,9 @@ if (WIN32)
         message(WARNING "The current Qt package does not provide windeployqt; Qt dependency DLLs cannot be deployed automatically.")
     endif ()
 endif ()
+
+install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+include(InstallRequiredSystemLibraries)
+qt_generate_deploy_app_script(TARGET ${PROJECT_NAME} OUTPUT_SCRIPT deploy_script NO_COMPILER_RUNTIME)
+install(SCRIPT ${deploy_script})

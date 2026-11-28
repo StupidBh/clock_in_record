@@ -13,17 +13,19 @@ foreach (ATTENDANCE_TEST_SOURCE IN LISTS ATTENDANCE_TEST_SOURCES)
             ${ATTENDANCE_TEST_HEADERS}
     )
 
-    target_link_libraries(${ATTENDANCE_TEST_TARGET} PRIVATE
-            Attendance::Core
-    )
-
-    set_target_properties(${ATTENDANCE_TEST_TARGET} PROPERTIES
-            CXX_EXTENSIONS OFF
-    )
+    if (ATTENDANCE_TEST_TARGET MATCHES "^(WorkTimeCalculatorTests|AttendanceSummaryTests)$")
+        target_link_libraries(${ATTENDANCE_TEST_TARGET} PRIVATE Attendance::Domain)
+    else ()
+        target_link_libraries(${ATTENDANCE_TEST_TARGET} PRIVATE Attendance::Core)
+    endif ()
+    if (ATTENDANCE_TEST_TARGET MATCHES "^(ApplicationThemeTests|ApplicationUiTests)$")
+        target_link_libraries(${ATTENDANCE_TEST_TARGET} PRIVATE attendance_resources)
+    endif ()
 
     add_test(NAME ${ATTENDANCE_TEST_TARGET} COMMAND ${ATTENDANCE_TEST_TARGET})
     set_tests_properties(${ATTENDANCE_TEST_TARGET} PROPERTIES
-            ENVIRONMENT "QT_QPA_PLATFORM=windows"
+            ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
             TIMEOUT 30
     )
 endforeach ()

@@ -3,14 +3,13 @@ project(AttendanceApp LANGUAGES CXX)
 
 include(CTest)
 
-if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-    message(FATAL_ERROR "AttendanceApp requires an x64 toolchain.")
+if (NOT WIN32 OR NOT MSVC OR MSVC_VERSION LESS 1950 OR NOT MSVC_CXX_ARCHITECTURE_ID STREQUAL "x64")
+    message(FATAL_ERROR "AttendanceApp requires Windows x64 and MSVC 19.50 or newer.")
 endif ()
 
-# ---- Output directories: bin/<Debug|Release>/ at project root ----
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin/$<CONFIG>")
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin/$<CONFIG>")
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin/$<CONFIG>")
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin/$<CONFIG>")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib/$<CONFIG>")
 
 # 查找 Qt 库
 find_package(Qt6 6.11.1 EXACT REQUIRED COMPONENTS Core Widgets Network)

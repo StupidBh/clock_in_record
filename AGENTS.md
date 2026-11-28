@@ -2,18 +2,18 @@
 
 ## Build environment
 
-- Target Windows x64. The validated toolchain is Visual Studio 2026 (generator 18) with MSVC 19.50 or newer. CMake checks for 8-byte pointers. Adding another supported toolchain requires build and test results on that toolchain.
+- Target Windows x64. The validated toolchain is Visual Studio 2026 (generator 18) with MSVC 19.50 or newer. CMake checks the target platform, MSVC version, and x64 compiler architecture. Adding another supported toolchain requires build and test results on that toolchain.
 - Use CMake 4.3 or newer and exactly Qt 6.11.1 with Core, Widgets, and Network. Use a Qt build compatible with the selected compiler. All C++ targets require `cxx_std_23` with `CXX_EXTENSIONS OFF`.
 
 For the reference build, set the PowerShell environment variable `Qt6_DIR` to the local Qt installation’s `lib/cmake/Qt6` directory. Run from the repository root.
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 18 2026" -A x64 "-DQt6_DIR=$env:Qt6_DIR"
-cmake --build build --config Debug
-ctest --test-dir build -C Debug --output-on-failure
+cmake -S . -B build/windows-x64 -G "Visual Studio 18 2026" -A x64 "-DQt6_DIR=$env:Qt6_DIR"
+cmake --build build/windows-x64 --config Debug
+ctest --test-dir build/windows-x64 -C Debug --output-on-failure
 ```
 
-Launch `bin/Debug/AttendanceApp.exe` for UI checks. Build Release with `cmake --build build --config Release` when verifying that configuration.
+Launch `build/windows-x64/bin/Debug/AttendanceApp.exe` for UI checks. Build Release with `cmake --build build/windows-x64 --config Release`. Install a standalone distribution with `cmake --install build/windows-x64 --config Release --prefix "$PWD/build/package"`.
 
 ## Source and resources
 

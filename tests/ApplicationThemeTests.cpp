@@ -80,6 +80,10 @@ namespace {
                    application.styleSheet().contains(u"spin-arrow-up-%1.svg"_s.arg(arrowVariant)));
         expectTrue("theme selects matching spin down arrow",
                    application.styleSheet().contains(u"spin-arrow-down-%1.svg"_s.arg(arrowVariant)));
+        for (const auto& direction : { u"up"_s, u"down"_s }) {
+            QIcon arrow(u":/Icons/spin-arrow-%1-%2.svg"_s.arg(direction, arrowVariant));
+            expectTrue("embedded arrow renders", !arrow.pixmap(8, 5).isNull());
+        }
 
         expectContrast("window text", palette.color(QPalette::WindowText), palette.color(QPalette::Window));
         expectContrast("surface text", palette.color(QPalette::Text), palette.color(QPalette::Base));
