@@ -172,6 +172,9 @@ namespace {
         expectTrue("corrupt global slot requires repair", recoveredGlobalSettings.requiresRepair);
         expectTrue("corrupt global slot recovers previous schedule",
                    recoveredGlobalSettings.schedule.workStartTime == firstGlobalSettings.schedule.workStartTime);
+        expectTrue("save after global slot recovery",
+                   AttendanceSettings::saveGlobalSettings(settings, secondGlobalSettings));
+        expectTrue("reuse corrupt global slot", activeSlotGroup(settings, u"settings"_s) == activeGlobalGroup);
 
         const QDate recordDate(2026, 8, 17);
         AttendanceRecord firstRecord = AttendanceSettings::createRecord(recordDate, firstGlobalSettings.schedule);
@@ -183,6 +186,7 @@ namespace {
         expectTrue("second versioned record save", AttendanceSettings::saveRecord(settings, recordDate, secondRecord));
 
         const QString recordGroup = recordDate.toString(Qt::ISODate);
+        const QString corruptRecordSlot = activeSlotGroup(settings, recordGroup);
         settings.setValue(activeSlotGroup(settings, recordGroup) + u"/workStart"_s, u"invalid"_s);
         settings.sync();
 
@@ -196,6 +200,15 @@ namespace {
             expectTrue("record recovery avoids current fallback",
                        recoveredRecord->schedule.workStartTime == firstRecord.schedule.workStartTime);
         }
+        expectTrue("save after record slot recovery",
+                   AttendanceSettings::saveRecord(settings, recordDate, secondRecord));
+        QSettings reopened;
+        expectTrue("reuse corrupt record slot", activeSlotGroup(reopened, recordGroup) == corruptRecordSlot);
+        const auto saved = AttendanceSettings::loadRecord(reopened, recordDate, unrelatedFallback);
+        expectTrue("reopen updated record", saved && saved->arrivalTime == secondRecord.arrivalTime);
+        expectTrue("reopen updated settings",
+                   AttendanceSettings::loadGlobalSettings(reopened).schedule.workStartTime ==
+                       secondGlobalSettings.schedule.workStartTime);
 
         AttendanceRecord invalidMealSubsidyRecord;
         invalidMealSubsidyRecord.schedule.mealSubsidyTime = QTime();

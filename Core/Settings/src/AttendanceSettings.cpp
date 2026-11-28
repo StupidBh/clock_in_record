@@ -172,44 +172,6 @@ namespace {
         return loadCommittedRecord(settings, slotGroup(group, slot));
     }
 
-    std::optional<AttendanceRecord> loadBestRecordSlot(const QSettings& settings, const QString& group)
-    {
-        const std::optional<int> activeSlot = readActiveSlot(settings, group);
-        if (activeSlot) {
-            if (const auto activeRecord = loadRecordSlot(settings, group, *activeSlot)) {
-                return activeRecord;
-            }
-        }
-
-        for (int slot = 0; slot < SlotCount; ++slot) {
-            if (activeSlot && slot == *activeSlot) {
-                continue;
-            }
-            if (const auto fallbackRecord = loadRecordSlot(settings, group, slot)) {
-                return fallbackRecord;
-            }
-        }
-        return std::nullopt;
-    }
-
-    std::optional<int> findReadableRecordSlot(const QSettings& settings, const QString& group)
-    {
-        const std::optional<int> activeSlot = readActiveSlot(settings, group);
-        if (activeSlot && loadRecordSlot(settings, group, *activeSlot)) {
-            return activeSlot;
-        }
-
-        for (int slot = 0; slot < SlotCount; ++slot) {
-            if (activeSlot && slot == *activeSlot) {
-                continue;
-            }
-            if (loadRecordSlot(settings, group, slot)) {
-                return slot;
-            }
-        }
-        return std::nullopt;
-    }
-
     std::optional<AttendanceSettings::GlobalSettings>
         loadGlobalSlot(const QSettings& settings, const QString& group, const int slot)
     {
@@ -237,32 +199,41 @@ namespace {
         return globalSettings;
     }
 
-    std::optional<int> findReadableGlobalSlot(const QSettings& settings, const QString& group)
+    template<typename T>
+    struct ReadableSlot
     {
-        const std::optional<int> activeSlot = readActiveSlot(settings, group);
-        if (activeSlot && loadGlobalSlot(settings, group, *activeSlot)) {
-            return activeSlot;
-        }
+        int index;
+        T value;
+    };
 
-        for (int slot = 0; slot < SlotCount; ++slot) {
-            if (activeSlot && slot == *activeSlot) {
-                continue;
-            }
-            if (loadGlobalSlot(settings, group, slot)) {
-                return slot;
+    template<typename T>
+    std::optional<ReadableSlot<T>> findReadableSlot(const QSettings& settings,
+                                                    const QString& group,
+                                                    std::optional<int> requested,
+                                                    std::optional<T> (*load)(const QSettings&, const QString&, int))
+    {
+        static_assert(SlotCount == 2);
+        const int first = requested.value_or(0);
+        for (const int index : std::array { first, 1 - first }) {
+            if (auto value = load(settings, group, index)) {
+                return ReadableSlot<T> { .index = index, .value = *value };
             }
         }
         return std::nullopt;
     }
 
-    int inactiveSlot(const std::optional<int> activeSlot)
+    template<typename T>
+    int writableSlot(const QSettings& settings,
+                     const QString& group,
+                     std::optional<T> (*load)(const QSettings&, const QString&, int))
     {
-        return activeSlot && *activeSlot == 0 ? 1 : 0;
+        const auto readable = findReadableSlot(settings, group, readActiveSlot(settings, group), load);
+        return readable ? 1 - readable->index : 0;
     }
 
     int stageRecord(QSettings& settings, const QString& group, const AttendanceRecord& record)
     {
-        const int targetSlot = inactiveSlot(findReadableRecordSlot(settings, group));
+        const int targetSlot = writableSlot(settings, group, loadRecordSlot);
         const QString targetGroup = slotGroup(group, targetSlot);
         settings.remove(targetGroup);
         writeRecordValues(settings, targetGroup, record);
@@ -282,16 +253,9 @@ namespace AttendanceSettings {
         const QString settingsGroup = u"settings"_s;
         if (settings.contains(activeSlotKey(settingsGroup))) {
             const std::optional<int> requestedSlot = readActiveSlot(settings, settingsGroup);
-            if (requestedSlot) {
-                if (const auto storedSettings = loadGlobalSlot(settings, settingsGroup, *requestedSlot)) {
-                    return *storedSettings;
-                }
-            }
-
-            if (const std::optional<int> fallbackSlot = findReadableGlobalSlot(settings, settingsGroup)) {
-                GlobalSettings recoveredSettings = *loadGlobalSlot(settings, settingsGroup, *fallbackSlot);
-                recoveredSettings.requiresRepair = true;
-                return recoveredSettings;
+            if (auto readable = findReadableSlot(settings, settingsGroup, requestedSlot, loadGlobalSlot)) {
+                readable->value.requiresRepair = requestedSlot != readable->index;
+                return readable->value;
             }
 
             GlobalSettings defaults;
@@ -364,7 +328,7 @@ namespace AttendanceSettings {
         }
 
         const QString settingsGroup = u"settings"_s;
-        const int targetSlot = inactiveSlot(findReadableGlobalSlot(settings, settingsGroup));
+        const int targetSlot = writableSlot(settings, settingsGroup, loadGlobalSlot);
         const QString targetGroup = slotGroup(settingsGroup, targetSlot);
         settings.remove(targetGroup);
         saveSchedule(settings, targetGroup, globalSettings.schedule);
@@ -401,8 +365,9 @@ namespace AttendanceSettings {
             return std::unexpected(RecordReadError::UnsupportedDate);
         }
         if (settings.contains(activeSlotKey(group))) {
-            if (const auto record = loadBestRecordSlot(settings, group)) {
-                return *record;
+            if (const auto readable =
+                    findReadableSlot(settings, group, readActiveSlot(settings, group), loadRecordSlot)) {
+                return readable->value;
             }
             return std::unexpected(RecordReadError::Corrupt);
         }
