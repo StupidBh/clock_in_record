@@ -45,7 +45,7 @@ private:
     void flushPendingGlobalSettings();
     [[nodiscard]] bool saveGlobalSettings();
     [[nodiscard]] bool migrateLegacyRecordsToCurrentSchedule();
-    [[nodiscard]] AttendanceRecord currentSchedule() const;
+    [[nodiscard]] WorkSchedule currentSchedule() const;
     [[nodiscard]] AttendanceSettings::GlobalSettings currentGlobalSettings() const;
 
     CustomCalendarWidget* m_calendar = nullptr;

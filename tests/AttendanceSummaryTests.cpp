@@ -45,7 +45,7 @@ namespace {
 
         AttendanceRecord invalidSchedule;
         invalidSchedule.departureTime = QTime(22, 0);
-        invalidSchedule.workEndTime = invalidSchedule.workStartTime;
+        invalidSchedule.schedule.workEndTime = invalidSchedule.schedule.workStartTime;
 
         const std::array records { missingWork, overtime, excludedFromAverage, invalidSchedule };
         const MonthlyStatistics statistics = MonthlyStatisticsCalculator::calculate(records, true, true);

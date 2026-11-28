@@ -9,7 +9,7 @@
 namespace AttendanceSettings {
     struct GlobalSettings
     {
-        AttendanceRecord schedule;
+        WorkSchedule schedule;
         bool mealSubsidyEnabled = true;
         bool overtimeOffsetsMissingWork = false;
         int targetOvertimeMinutes = 150;
@@ -29,10 +29,10 @@ namespace AttendanceSettings {
     using RecordReadResult = std::expected<AttendanceRecord, RecordReadError>;
 
     [[nodiscard]] bool hasRecord(const QSettings& settings, const QDate& date);
-    [[nodiscard]] AttendanceRecord createRecord(const QDate& date, const AttendanceRecord& schedule);
+    [[nodiscard]] AttendanceRecord createRecord(const QDate& date, const WorkSchedule& schedule);
     [[nodiscard]] RecordReadResult
-        loadRecord(const QSettings& settings, const QDate& date, const AttendanceRecord& scheduleFallback);
+        loadRecord(const QSettings& settings, const QDate& date, const WorkSchedule& scheduleFallback);
     [[nodiscard]] bool saveRecord(QSettings& settings, const QDate& date, const AttendanceRecord& record);
     [[nodiscard]] bool removeRecord(QSettings& settings, const QDate& date);
-    [[nodiscard]] bool migrateLegacyRecords(QSettings& settings, const AttendanceRecord& currentSchedule);
+    [[nodiscard]] bool migrateLegacyRecords(QSettings& settings, const WorkSchedule& currentSchedule);
 } // namespace AttendanceSettings

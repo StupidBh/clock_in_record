@@ -515,7 +515,7 @@ void AttendanceMainWindow::loadGlobalSettings()
 {
     QSettings settings;
     const AttendanceSettings::GlobalSettings globalSettings = AttendanceSettings::loadGlobalSettings(settings);
-    const AttendanceRecord& globalDefaults = globalSettings.schedule;
+    const WorkSchedule& globalDefaults = globalSettings.schedule;
 
     m_globalWorkStartEdit->setTime(globalDefaults.workStartTime);
     m_globalWorkEndEdit->setTime(globalDefaults.workEndTime);
@@ -556,7 +556,7 @@ bool AttendanceMainWindow::saveGlobalSettings()
 
 void AttendanceMainWindow::onGlobalSettingsChanged()
 {
-    const AttendanceRecord schedule = currentSchedule();
+    const WorkSchedule schedule = currentSchedule();
     const auto isValidRange = [](const QTime& start, const QTime& end) {
         return start.isValid() && end.isValid() && start < end;
     };
@@ -610,9 +610,9 @@ void AttendanceMainWindow::flushPendingGlobalSettings()
     persistGlobalSettings();
 }
 
-AttendanceRecord AttendanceMainWindow::currentSchedule() const
+WorkSchedule AttendanceMainWindow::currentSchedule() const
 {
-    AttendanceRecord record;
+    WorkSchedule record;
     record.workStartTime = m_globalWorkStartEdit->time();
     record.workEndTime = m_globalWorkEndEdit->time();
     record.lunchBreakStart = m_globalLunchStartEdit->time();
@@ -641,7 +641,7 @@ void AttendanceMainWindow::reloadMonthData()
     }
 
     QSettings settings;
-    const AttendanceRecord schedule = currentSchedule();
+    const WorkSchedule schedule = currentSchedule();
     QMap<QDate, AttendanceRecord> visibleRecords;
     for (QDate date = dates->first; date <= dates->last; date = date.addDays(1)) {
         if (const auto record = AttendanceSettings::loadRecord(settings, date, schedule)) {

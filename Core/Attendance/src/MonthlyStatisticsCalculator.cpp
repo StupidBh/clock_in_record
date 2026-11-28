@@ -10,11 +10,11 @@ namespace MonthlyStatisticsCalculator {
 
         for (const AttendanceRecord& record : records) {
             const bool hasValidAttendance = WorkTimeCalculator::hasValidAttendanceRange(record);
-            if (mealSubsidyEnabled && hasValidAttendance && record.departureTime >= record.mealSubsidyTime) {
+            if (mealSubsidyEnabled && hasValidAttendance && record.departureTime >= record.schedule.mealSubsidyTime) {
                 ++statistics.mealSubsidyCount;
             }
 
-            if (!hasValidAttendance || !WorkTimeCalculator::hasValidSchedule(record)) {
+            if (!hasValidAttendance || !WorkTimeCalculator::hasValidSchedule(record.schedule)) {
                 continue;
             }
 

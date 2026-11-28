@@ -25,7 +25,7 @@ namespace {
         return first < second ? first : second;
     }
 
-    std::array<TimeRange, 2> breakRanges(const AttendanceRecord& record)
+    std::array<TimeRange, 2> breakRanges(const WorkSchedule& record)
     {
         return { TimeRange { .start = record.lunchBreakStart, .end = record.lunchBreakEnd },
                  TimeRange { .start = record.dinnerBreakStart, .end = record.dinnerBreakEnd } };
@@ -38,7 +38,7 @@ namespace {
         }
 
         int breakMinutes = 0;
-        for (const auto& breakRange : breakRanges(record)) {
+        for (const auto& breakRange : breakRanges(record.schedule)) {
             if (!rangesOverlap(range, breakRange)) {
                 continue;
             }
@@ -67,7 +67,7 @@ namespace WorkTimeCalculator {
                record.arrivalTime < record.departureTime;
     }
 
-    bool hasValidSchedule(const AttendanceRecord& record)
+    bool hasValidSchedule(const WorkSchedule& record)
     {
         auto isValidRange = [](const QTime& start, const QTime& end) {
             return start.isValid() && end.isValid() && start < end;
@@ -87,34 +87,35 @@ namespace WorkTimeCalculator {
     {
         WorkTimeResult result;
 
-        if (!hasValidAttendanceRange(record) || !hasValidSchedule(record)) {
+        const auto& schedule = record.schedule;
+        if (!hasValidAttendanceRange(record) || !hasValidSchedule(schedule)) {
             return result;
         }
 
         // 计算迟到时间
-        if (record.arrivalTime > record.workStartTime) {
-            result.lateMinutes = record.workStartTime.secsTo(record.arrivalTime) / 60;
+        if (record.arrivalTime > schedule.workStartTime) {
+            result.lateMinutes = schedule.workStartTime.secsTo(record.arrivalTime) / 60;
         }
 
         // 计算早退时间
-        if (record.departureTime < record.workEndTime) {
-            result.earlyLeaveMinutes = record.departureTime.secsTo(record.workEndTime) / 60;
+        if (record.departureTime < schedule.workEndTime) {
+            result.earlyLeaveMinutes = record.departureTime.secsTo(schedule.workEndTime) / 60;
         }
 
         const TimeRange attendanceRange { .start = record.arrivalTime, .end = record.departureTime };
         result.totalBreakMinutes = calculateBreakMinutes(record, attendanceRange);
         result.actualWorkMinutes = calculateWorkingMinutes(record, attendanceRange);
         result.standardWorkMinutes =
-            calculateWorkingMinutes(record, { .start = record.workStartTime, .end = record.workEndTime });
+            calculateWorkingMinutes(record, { .start = schedule.workStartTime, .end = schedule.workEndTime });
 
-        const QTime standardAttendanceStart = laterTime(record.arrivalTime, record.workStartTime);
-        const QTime standardAttendanceEnd = earlierTime(record.departureTime, record.workEndTime);
+        const QTime standardAttendanceStart = laterTime(record.arrivalTime, schedule.workStartTime);
+        const QTime standardAttendanceEnd = earlierTime(record.departureTime, schedule.workEndTime);
         const int standardAttendanceMinutes =
             calculateWorkingMinutes(record, { .start = standardAttendanceStart, .end = standardAttendanceEnd });
         result.missingWorkMinutes = result.standardWorkMinutes - standardAttendanceMinutes;
 
-        const QTime earlyOvertimeEnd = earlierTime(record.departureTime, record.workStartTime);
-        const QTime lateOvertimeStart = laterTime(record.arrivalTime, record.workEndTime);
+        const QTime earlyOvertimeEnd = earlierTime(record.departureTime, schedule.workStartTime);
+        const QTime lateOvertimeStart = laterTime(record.arrivalTime, schedule.workEndTime);
         result.overtimeMinutes =
             calculateWorkingMinutes(record, { .start = record.arrivalTime, .end = earlyOvertimeEnd }) +
             calculateWorkingMinutes(record, { .start = lateOvertimeStart, .end = record.departureTime });

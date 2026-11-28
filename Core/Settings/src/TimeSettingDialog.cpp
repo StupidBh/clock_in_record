@@ -25,7 +25,7 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-    QWidget* createScheduleDetails(const AttendanceRecord& schedule)
+    QWidget* createScheduleDetails(const WorkSchedule& schedule)
     {
         const auto timeRange = [](QTime start, QTime end) {
             return u"%1–%2"_s.arg(start.toString(u"HH:mm"_s), end.toString(u"HH:mm"_s));
@@ -78,7 +78,7 @@ TimeSettingDialog::TimeSettingDialog(const QDate& date,
                                      QWidget* parent) :
     QDialog(parent),
     m_date(date),
-    m_globalDefaults(globalSettings.schedule),
+    m_schedule(globalSettings.schedule),
     m_overtimeOffsetsMissingWork(globalSettings.overtimeOffsetsMissingWork)
 {
     setWindowTitle(u"考勤记录 - %1"_s.arg(date.toString(u"yyyy-MM-dd"_s)));
@@ -96,13 +96,7 @@ AttendanceRecord TimeSettingDialog::record() const
     record.arrivalTime = m_arrivalTimeEdit->time();
     record.departureTime = m_departureTimeEdit->time();
 
-    record.workStartTime = m_globalDefaults.workStartTime;
-    record.workEndTime = m_globalDefaults.workEndTime;
-    record.lunchBreakStart = m_globalDefaults.lunchBreakStart;
-    record.lunchBreakEnd = m_globalDefaults.lunchBreakEnd;
-    record.dinnerBreakStart = m_globalDefaults.dinnerBreakStart;
-    record.dinnerBreakEnd = m_globalDefaults.dinnerBreakEnd;
-    record.mealSubsidyTime = m_globalDefaults.mealSubsidyTime;
+    record.schedule = m_schedule;
     return record;
 }
 
@@ -130,7 +124,7 @@ void TimeSettingDialog::calculateWorkTime() const
         clearMetrics();
         return;
     }
-    if (!WorkTimeCalculator::hasValidSchedule(currentRecord)) {
+    if (!WorkTimeCalculator::hasValidSchedule(currentRecord.schedule)) {
         m_resultLabel->setText(u"作息配置无效"_s);
         m_resultDetailLabel->setText(u"请检查全局工作时间设置"_s);
         m_resultDetailLabel->setVisible(true);
@@ -180,7 +174,7 @@ void TimeSettingDialog::saveAndClose()
         QMessageBox::warning(this, u"时间无效"_s, u"离开时间必须晚于到达时间。"_s);
         return;
     }
-    if (!WorkTimeCalculator::hasValidSchedule(currentRecord)) {
+    if (!WorkTimeCalculator::hasValidSchedule(currentRecord.schedule)) {
         QMessageBox::warning(this, u"作息无效"_s, u"该日期使用的作息配置无效，请检查全局设置。"_s);
         return;
     }
@@ -310,7 +304,7 @@ void TimeSettingDialog::setupUi()
 void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
 {
     QSettings settings;
-    const auto storedRecord = AttendanceSettings::loadRecord(settings, m_date, m_globalDefaults);
+    const auto storedRecord = AttendanceSettings::loadRecord(settings, m_date, m_schedule);
     if (!storedRecord && storedRecord.error() != AttendanceSettings::RecordReadError::Missing) {
         const bool corrupt = storedRecord.error() == AttendanceSettings::RecordReadError::Corrupt;
         m_resultLabel->setText(corrupt ? u"考勤记录已损坏"_s : u"日期超出支持范围"_s);
@@ -324,9 +318,9 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
         return;
     }
     m_deleteButton->setVisible(storedRecord.has_value());
-    AttendanceRecord loadedRecord = storedRecord.value_or(AttendanceSettings::createRecord(m_date, m_globalDefaults));
-    m_globalDefaults = loadedRecord;
-    resultLayout.addWidget(createScheduleDetails(loadedRecord));
+    AttendanceRecord loadedRecord = storedRecord.value_or(AttendanceSettings::createRecord(m_date, m_schedule));
+    m_schedule = loadedRecord.schedule;
+    resultLayout.addWidget(createScheduleDetails(m_schedule));
 
     if (!storedRecord && m_date == QDate::currentDate()) {
         const QTime now = QTime::currentTime();

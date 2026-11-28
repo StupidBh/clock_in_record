@@ -20,17 +20,17 @@ namespace {
     struct ScheduleField
     {
         QLatin1StringView name;
-        QTime AttendanceRecord::* value;
+        QTime WorkSchedule::* value;
     };
 
     constexpr std::array ScheduleFields {
-        ScheduleField { .name = "workStart"_L1, .value = &AttendanceRecord::workStartTime },
-        ScheduleField { .name = "workEnd"_L1, .value = &AttendanceRecord::workEndTime },
-        ScheduleField { .name = "lunchStart"_L1, .value = &AttendanceRecord::lunchBreakStart },
-        ScheduleField { .name = "lunchEnd"_L1, .value = &AttendanceRecord::lunchBreakEnd },
-        ScheduleField { .name = "dinnerStart"_L1, .value = &AttendanceRecord::dinnerBreakStart },
-        ScheduleField { .name = "dinnerEnd"_L1, .value = &AttendanceRecord::dinnerBreakEnd },
-        ScheduleField { .name = "mealSubsidy"_L1, .value = &AttendanceRecord::mealSubsidyTime },
+        ScheduleField { .name = "workStart"_L1, .value = &WorkSchedule::workStartTime },
+        ScheduleField { .name = "workEnd"_L1, .value = &WorkSchedule::workEndTime },
+        ScheduleField { .name = "lunchStart"_L1, .value = &WorkSchedule::lunchBreakStart },
+        ScheduleField { .name = "lunchEnd"_L1, .value = &WorkSchedule::lunchBreakEnd },
+        ScheduleField { .name = "dinnerStart"_L1, .value = &WorkSchedule::dinnerBreakStart },
+        ScheduleField { .name = "dinnerEnd"_L1, .value = &WorkSchedule::dinnerBreakEnd },
+        ScheduleField { .name = "mealSubsidy"_L1, .value = &WorkSchedule::mealSubsidyTime },
     };
 
     QString recordGroup(const QDate& date)
@@ -89,14 +89,14 @@ namespace {
         settings.setValue(key, value.toString(u"hh:mm"_s));
     }
 
-    void saveSchedule(QSettings& settings, const QString& group, const AttendanceRecord& schedule)
+    void saveSchedule(QSettings& settings, const QString& group, const WorkSchedule& schedule)
     {
         for (const auto& [name, value] : ScheduleFields) {
             writeTime(settings, groupKey(group, name), schedule.*value);
         }
     }
 
-    bool loadScheduleStrict(const QSettings& settings, const QString& group, AttendanceRecord& schedule)
+    bool loadScheduleStrict(const QSettings& settings, const QString& group, WorkSchedule& schedule)
     {
         for (const auto& [name, value] : ScheduleFields) {
             const QString key = groupKey(group, name);
@@ -114,10 +114,9 @@ namespace {
         return WorkTimeCalculator::hasValidSchedule(schedule);
     }
 
-    AttendanceRecord
-        loadLegacySchedule(const QSettings& settings, const QString& group, const AttendanceRecord& fallback)
+    WorkSchedule loadLegacySchedule(const QSettings& settings, const QString& group, const WorkSchedule& fallback)
     {
-        AttendanceRecord schedule;
+        WorkSchedule schedule;
         if (loadScheduleStrict(settings, group, schedule)) {
             return schedule;
         }
@@ -144,7 +143,7 @@ namespace {
         settings.setValue(groupKey(group, "needAverageCal"_L1), record.needAverageCal);
         writeTime(settings, groupKey(group, "arrival"_L1), record.arrivalTime);
         writeTime(settings, groupKey(group, "departure"_L1), record.departureTime);
-        saveSchedule(settings, group, record);
+        saveSchedule(settings, group, record.schedule);
     }
 
     std::optional<AttendanceRecord> loadCommittedRecord(const QSettings& settings, const QString& storedGroup)
@@ -155,7 +154,7 @@ namespace {
         }
 
         AttendanceRecord record;
-        if (!loadScheduleStrict(settings, storedGroup, record)) {
+        if (!loadScheduleStrict(settings, storedGroup, record.schedule)) {
             return std::nullopt;
         }
 
@@ -307,8 +306,8 @@ namespace AttendanceSettings {
             return globalSettings;
         }
 
-        const AttendanceRecord defaults;
-        AttendanceRecord legacySchedule = defaults;
+        const WorkSchedule defaults;
+        WorkSchedule legacySchedule = defaults;
         bool hasAnyScheduleField = false;
         bool hasMissingOrInvalidField = false;
         for (const auto& [name, value] : ScheduleFields) {
@@ -384,20 +383,18 @@ namespace AttendanceSettings {
 
     bool hasRecord(const QSettings& settings, const QDate& date)
     {
-        return loadRecord(settings, date, AttendanceRecord { }).has_value();
+        return loadRecord(settings, date, { }).has_value();
     }
 
-    AttendanceRecord createRecord(const QDate& date, const AttendanceRecord& schedule)
+    AttendanceRecord createRecord(const QDate& date, const WorkSchedule& schedule)
     {
-        AttendanceRecord record = schedule;
+        AttendanceRecord record { .schedule = schedule };
         const int dayOfWeek = date.dayOfWeek();
         record.needAverageCal = dayOfWeek != Qt::Saturday && dayOfWeek != Qt::Sunday;
-        record.arrivalTime = AttendanceRecord { }.arrivalTime;
-        record.departureTime = AttendanceRecord { }.departureTime;
         return record;
     }
 
-    RecordReadResult loadRecord(const QSettings& settings, const QDate& date, const AttendanceRecord& scheduleFallback)
+    RecordReadResult loadRecord(const QSettings& settings, const QDate& date, const WorkSchedule& scheduleFallback)
     {
         const QString group = recordGroup(date);
         if (group.isEmpty()) {
@@ -424,10 +421,10 @@ namespace AttendanceSettings {
         if (!arrival.isValid() || !departure.isValid() || arrival >= departure) {
             return std::unexpected(RecordReadError::Missing);
         }
-        AttendanceRecord record = loadLegacySchedule(settings, group, scheduleFallback);
+        AttendanceRecord record { .schedule = loadLegacySchedule(settings, group, scheduleFallback) };
         const auto included = parseBool(
             settings.value(groupKey(group, "needAverageCal"_L1), createRecord(date, scheduleFallback).needAverageCal));
-        if (!included || !WorkTimeCalculator::hasValidSchedule(record)) {
+        if (!included || !WorkTimeCalculator::hasValidSchedule(record.schedule)) {
             return std::unexpected(RecordReadError::Corrupt);
         }
         record.needAverageCal = *included;
@@ -441,9 +438,10 @@ namespace AttendanceSettings {
         if (hasNewerStorageVersion(settings)) {
             return false;
         }
-        const auto existing = loadRecord(settings, date, record);
+        const auto existing = loadRecord(settings, date, record.schedule);
         if ((!existing && existing.error() != RecordReadError::Missing) ||
-            !WorkTimeCalculator::hasValidAttendanceRange(record) || !WorkTimeCalculator::hasValidSchedule(record)) {
+            !WorkTimeCalculator::hasValidAttendanceRange(record) ||
+            !WorkTimeCalculator::hasValidSchedule(record.schedule)) {
             return false;
         }
 
@@ -468,7 +466,7 @@ namespace AttendanceSettings {
         return syncSuccessfully(settings);
     }
 
-    bool migrateLegacyRecords(QSettings& settings, const AttendanceRecord& currentSchedule)
+    bool migrateLegacyRecords(QSettings& settings, const WorkSchedule& currentSchedule)
     {
         if (hasNewerStorageVersion(settings) || !WorkTimeCalculator::hasValidSchedule(currentSchedule)) {
             return false;

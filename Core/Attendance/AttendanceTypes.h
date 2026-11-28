@@ -1,12 +1,8 @@
 #pragma once
 #include <QTime>
 
-// 打卡记录结构体
-struct AttendanceRecord
+struct WorkSchedule
 {
-    bool needAverageCal = true;       // 是否加入平均加班计算
-    QTime arrivalTime { 9, 0 };       // 到达公司时间
-    QTime departureTime { 18, 0 };    // 离开公司时间
     QTime workStartTime { 9, 0 };     // 标准上班时间
     QTime workEndTime { 18, 0 };      // 标准下班时间
     QTime lunchBreakStart { 12, 30 }; // 午餐开始时间
@@ -14,6 +10,14 @@ struct AttendanceRecord
     QTime dinnerBreakStart { 18, 0 }; // 晚餐开始时间
     QTime dinnerBreakEnd { 18, 30 };  // 晚餐结束时间
     QTime mealSubsidyTime { 21, 0 };  // 餐补起算时间
+};
+
+struct AttendanceRecord
+{
+    WorkSchedule schedule;
+    bool needAverageCal = true;
+    QTime arrivalTime { 9, 0 };
+    QTime departureTime { 18, 0 };
 };
 
 // 工作时间计算结果

@@ -111,8 +111,8 @@ namespace {
         AttendanceRecord record;
         record.arrivalTime = QTime(8, 30);
         record.departureTime = QTime(19, 0);
-        record.dinnerBreakStart = QTime(17, 30);
-        record.dinnerBreakEnd = QTime(18, 30);
+        record.schedule.dinnerBreakStart = QTime(17, 30);
+        record.schedule.dinnerBreakEnd = QTime(18, 30);
 
         const WorkTimeResult result = WorkTimeCalculator::calculateWorkTimeResult(record);
         expectEqual("crossing break standard work", result.standardWorkMinutes, 450);
@@ -132,13 +132,13 @@ namespace {
         expectEqual("invalid attendance missing work", empty.missingWorkMinutes, 0);
 
         AttendanceRecord overlappingBreaks;
-        overlappingBreaks.dinnerBreakStart = QTime(13, 0);
-        overlappingBreaks.dinnerBreakEnd = QTime(14, 0);
-        expectFalse("overlapping breaks", WorkTimeCalculator::hasValidSchedule(overlappingBreaks));
+        overlappingBreaks.schedule.dinnerBreakStart = QTime(13, 0);
+        overlappingBreaks.schedule.dinnerBreakEnd = QTime(14, 0);
+        expectFalse("overlapping breaks", WorkTimeCalculator::hasValidSchedule(overlappingBreaks.schedule));
 
         AttendanceRecord valid;
         expectTrue("default attendance range", WorkTimeCalculator::hasValidAttendanceRange(valid));
-        expectTrue("default schedule", WorkTimeCalculator::hasValidSchedule(valid));
+        expectTrue("default schedule", WorkTimeCalculator::hasValidSchedule(valid.schedule));
     }
 } // namespace
 

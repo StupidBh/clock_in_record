@@ -23,7 +23,7 @@ namespace {
         return ok ? u"%1/slots/%2"_s.arg(group).arg(slot) : QString();
     }
 
-    void writeLegacySchedule(QSettings& settings, const QString& group, const AttendanceRecord& schedule)
+    void writeLegacySchedule(QSettings& settings, const QString& group, const WorkSchedule& schedule)
     {
         settings.setValue(group + u"/workStart"_s, schedule.workStartTime.toString(u"hh:mm"_s));
         settings.setValue(group + u"/workEnd"_s, schedule.workEndTime.toString(u"hh:mm"_s));
@@ -97,7 +97,8 @@ namespace {
         if (loadedRecord) {
             expectTrue("record arrival round trip", loadedRecord->arrivalTime == record.arrivalTime);
             expectTrue("record departure round trip", loadedRecord->departureTime == record.departureTime);
-            expectTrue("record schedule round trip", loadedRecord->workStartTime == record.workStartTime);
+            expectTrue("record schedule round trip",
+                       loadedRecord->schedule.workStartTime == record.schedule.workStartTime);
         }
 
         expectTrue("record removal", AttendanceSettings::removeRecord(settings, weekday));
@@ -130,17 +131,18 @@ namespace {
         expectTrue("interrupted record loads after migration", migratedInterruptedRecord.has_value());
         if (migratedInterruptedRecord) {
             expectTrue("interrupted record uses fallback schedule",
-                       migratedInterruptedRecord->workStartTime == loadedGlobalSettings.schedule.workStartTime);
+                       migratedInterruptedRecord->schedule.workStartTime ==
+                           loadedGlobalSettings.schedule.workStartTime);
         }
 
-        AttendanceRecord changedSchedule = loadedGlobalSettings.schedule;
+        WorkSchedule changedSchedule = loadedGlobalSettings.schedule;
         changedSchedule.workStartTime = QTime(7, 45);
         expectTrue("repeat migration succeeds", AttendanceSettings::migrateLegacyRecords(settings, changedSchedule));
         const auto migratedLegacyRecord = AttendanceSettings::loadRecord(settings, legacyDate, changedSchedule);
         expectTrue("migrated legacy record still loads", migratedLegacyRecord.has_value());
         if (migratedLegacyRecord) {
             expectTrue("repeat migration preserves schedule snapshot",
-                       migratedLegacyRecord->workStartTime == loadedGlobalSettings.schedule.workStartTime);
+                       migratedLegacyRecord->schedule.workStartTime == loadedGlobalSettings.schedule.workStartTime);
         }
 
         settings.clear();
@@ -184,7 +186,7 @@ namespace {
         settings.setValue(activeSlotGroup(settings, recordGroup) + u"/workStart"_s, u"invalid"_s);
         settings.sync();
 
-        AttendanceRecord unrelatedFallback;
+        WorkSchedule unrelatedFallback;
         unrelatedFallback.workStartTime = QTime(7, 0);
         const auto recoveredRecord = AttendanceSettings::loadRecord(settings, recordDate, unrelatedFallback);
         expectTrue("corrupt record slot recovers previous record", recoveredRecord.has_value());
@@ -192,11 +194,11 @@ namespace {
             expectTrue("record recovery preserves previous arrival",
                        recoveredRecord->arrivalTime == firstRecord.arrivalTime);
             expectTrue("record recovery avoids current fallback",
-                       recoveredRecord->workStartTime == firstRecord.workStartTime);
+                       recoveredRecord->schedule.workStartTime == firstRecord.schedule.workStartTime);
         }
 
         AttendanceRecord invalidMealSubsidyRecord;
-        invalidMealSubsidyRecord.mealSubsidyTime = QTime();
+        invalidMealSubsidyRecord.schedule.mealSubsidyTime = QTime();
         expectFalse("invalid meal subsidy time cannot save",
                     AttendanceSettings::saveRecord(settings, QDate(2026, 8, 18), invalidMealSubsidyRecord));
 
@@ -206,13 +208,13 @@ namespace {
         settings.setValue(corruptLegacyGroup + u"/departure"_s, u"18:00"_s);
         settings.setValue(corruptLegacyGroup + u"/needAverageCal"_s, true);
         settings.setValue(corruptLegacyGroup + u"/complete"_s, true);
-        writeLegacySchedule(settings, corruptLegacyGroup, AttendanceRecord { });
+        writeLegacySchedule(settings, corruptLegacyGroup, WorkSchedule { });
         settings.setValue(corruptLegacyGroup + u"/workStart"_s, u"invalid"_s);
 
         expectFalse("corrupt committed legacy record does not load",
-                    AttendanceSettings::loadRecord(settings, corruptLegacyDate, AttendanceRecord { }).has_value());
+                    AttendanceSettings::loadRecord(settings, corruptLegacyDate, WorkSchedule { }).has_value());
         expectFalse("corrupt committed legacy record is not silently migrated",
-                    AttendanceSettings::migrateLegacyRecords(settings, AttendanceRecord { }));
+                    AttendanceSettings::migrateLegacyRecords(settings, WorkSchedule { }));
         expectFalse("failed migration has no storage version", settings.contains(u"metadata/storageVersion"_s));
         expectFalse("corrupt committed legacy record has no active slot",
                     settings.contains(corruptLegacyGroup + u"/activeSlot"_s));
@@ -232,11 +234,11 @@ namespace {
         settings.setValue(group + u"/arrival"_s, u"09:00"_s);
         expectFalse("partial record has no record", AttendanceSettings::hasRecord(settings, date));
         expectFalse("partial record does not load",
-                    AttendanceSettings::loadRecord(settings, date, AttendanceRecord { }).has_value());
+                    AttendanceSettings::loadRecord(settings, date, WorkSchedule { }).has_value());
 
         settings.setValue(group + u"/departure"_s, u"18:00"_s);
         expectTrue("complete legacy record loads",
-                   AttendanceSettings::loadRecord(settings, date, AttendanceRecord { }).has_value());
+                   AttendanceSettings::loadRecord(settings, date, WorkSchedule { }).has_value());
 
         settings.setValue(group + u"/complete"_s, false);
         expectFalse("incomplete marker hides record", AttendanceSettings::hasRecord(settings, date));

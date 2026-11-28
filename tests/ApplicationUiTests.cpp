@@ -470,7 +470,7 @@ namespace {
         const QDate distantDate = currentMonth.addMonths(3);
         const QDate maximumDate = calendarProbe.maximumDate();
 
-        const AttendanceRecord schedule;
+        const WorkSchedule schedule;
         for (const QDate date : { currentMonth, adjacentDate, distantDate, maximumDate }) {
             AttendanceRecord record = AttendanceSettings::createRecord(date, schedule);
             record.arrivalTime = QTime(8, 30);
@@ -547,7 +547,8 @@ namespace {
         });
         calendar->clicked(date);
         const auto stored = AttendanceSettings::loadRecord(settings, date, { });
-        expectTrue("date click saves pending schedule as snapshot", stored && stored->workStartTime == QTime(8, 30));
+        expectTrue("date click saves pending schedule as snapshot",
+                   stored && stored->schedule.workStartTime == QTime(8, 30));
     }
 
     void testCorruptRecordDialog()

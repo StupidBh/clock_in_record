@@ -41,6 +41,6 @@ private:
     QLabel* m_overtimeValueLabel = nullptr;
     QPushButton* m_deleteButton = nullptr;
     QPushButton* m_saveButton = nullptr;
-    AttendanceRecord m_globalDefaults;
+    WorkSchedule m_schedule;
     bool m_overtimeOffsetsMissingWork = false;
 };
