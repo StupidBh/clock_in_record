@@ -16,6 +16,7 @@ struct MonthlyStatistics
 };
 
 namespace MonthlyStatisticsCalculator {
+    [[nodiscard]] bool countsMealSubsidy(const AttendanceRecord& record, bool mealSubsidyEnabled);
     [[nodiscard]] MonthlyStatistics
         calculate(std::span<const AttendanceRecord> records, bool mealSubsidyEnabled, bool overtimeOffsetsMissingWork);
 }

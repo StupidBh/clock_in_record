@@ -15,6 +15,12 @@ int MonthlyStatistics::targetDifference(int targetMinutesPerDay) const
 }
 
 namespace MonthlyStatisticsCalculator {
+    bool countsMealSubsidy(const AttendanceRecord& record, bool mealSubsidyEnabled)
+    {
+        return mealSubsidyEnabled && WorkTimeCalculator::hasValidAttendanceRange(record) &&
+               record.departureTime >= record.schedule.mealSubsidyTime;
+    }
+
     MonthlyStatistics calculate(const std::span<const AttendanceRecord> records,
                                 const bool mealSubsidyEnabled,
                                 const bool overtimeOffsetsMissingWork)
@@ -22,12 +28,12 @@ namespace MonthlyStatisticsCalculator {
         MonthlyStatistics statistics;
 
         for (const AttendanceRecord& record : records) {
-            const bool hasValidAttendance = WorkTimeCalculator::hasValidAttendanceRange(record);
-            if (mealSubsidyEnabled && hasValidAttendance && record.departureTime >= record.schedule.mealSubsidyTime) {
+            if (countsMealSubsidy(record, mealSubsidyEnabled)) {
                 ++statistics.mealSubsidyCount;
             }
 
-            if (!hasValidAttendance || !WorkTimeCalculator::hasValidSchedule(record.schedule)) {
+            if (!WorkTimeCalculator::hasValidAttendanceRange(record) ||
+                !WorkTimeCalculator::hasValidSchedule(record.schedule)) {
                 continue;
             }
 

@@ -1,4 +1,5 @@
 #include "Attendance/AttendanceFormatter.h"
+#include "Attendance/MonthlyCsv.h"
 #include "Attendance/MonthlyStatisticsCalculator.h"
 #include "Attendance/WorkTimeCalculator.h"
 
@@ -112,11 +113,58 @@ namespace {
                     AttendanceFormatter::formatMonthlySummary(QDate(2026, 8, 1), belowTarget, 150, false),
                     u"统计月份: 2026年8月\n工作天数: 2天\n均加班时间: 2.417小时\n缺加班时间: 10分钟\n"_s);
     }
+
+    void testMonthlyCsv()
+    {
+        using namespace Qt::StringLiterals;
+        const QDate first(2024, 2, 1);
+        AttendanceRecord shortDay;
+        shortDay.schedule.workStartTime = QTime(8, 0);
+        AttendanceRecord lateDay;
+        lateDay.departureTime = QTime(20, 0);
+        lateDay.schedule.mealSubsidyTime = QTime(19, 0);
+        lateDay.needAverageCal = false;
+        const QMap<QDate, AttendanceRecord> records { { first, shortDay },
+                                                      { first.addDays(28), lateDay },
+                                                      { first.addDays(-1), lateDay } };
+        const QSet<QDate> corrupt { first.addDays(1), first.addMonths(1) };
+        const auto bytes = MonthlyCsv::render(first, records, corrupt, true, true, 95);
+        expectEqual("CSV BOM", bytes.startsWith(QByteArray::fromHex("efbbbf")), true);
+        const auto text = QString::fromUtf8(bytes);
+        const auto rows = text.split(u"\r\n"_s, Qt::SkipEmptyParts);
+        expectEqual("CSV line endings", text.count(u'\n') == rows.size(), true);
+        for (const auto& row : rows) {
+            expectEqual("CSV consistent columns", row.count(u',') == 11, true);
+        }
+        expectEqual("CSV saved work start", rows.value(1), u"明细,2024-02-01,09:00,18:00,480,0,60,是,否,,,"_s);
+        expectEqual("CSV unreadable day", rows.value(2), u"明细,2024-02-02,,,,,,,,记录损坏，未计入月度统计,,"_s);
+        expectEqual("CSV saved threshold and excluded day",
+                    rows.value(3),
+                    u"明细,2024-02-29,09:00,20:00,570,90,0,否,是,,,"_s);
+        expectEqual("CSV filters adjacent months", text.contains(u"2024-01") || text.contains(u"2024-03"), false);
+        expectEqual("CSV monthly offset",
+                    text.contains(u",月度加班（分钟）,30\r\n") && text.contains(u",月度缺口（分钟）,0\r\n"),
+                    true);
+        expectEqual("CSV exact target and count",
+                    text.contains(u",目标差额（分钟）,-65\r\n") && text.contains(u",餐补次数,1\r\n"),
+                    true);
+        const auto raw = QString::fromUtf8(MonthlyCsv::render(first, records, corrupt, false, false, 0));
+        expectEqual("CSV disabled rules",
+                    raw.contains(u",月度加班（分钟）,90\r\n") && raw.contains(u",月度缺口（分钟）,60\r\n") &&
+                        !raw.contains(u",目标差额（分钟）,") && !raw.contains(u",餐补次数,"),
+                    true);
+        const auto empty = QString::fromUtf8(MonthlyCsv::render(first, { }, { }, true, true, 95));
+        expectEqual("CSV empty month",
+                    !empty.contains(u"明细,") && !empty.contains(u",日均加班（分钟）,") &&
+                        empty.contains(u",月度加班（分钟）,0\r\n"),
+                    true);
+    }
 } // namespace
 
 int main()
 {
     testMonthlyCalculation();
     testFormatting();
+    testMonthlyCsv();
     return failures == 0 ? 0 : 1;
 }
