@@ -1,44 +1,30 @@
-# Repository Guidelines
+# AttendanceApp 开发规范
 
-## Build environment
+本规范适用于在本仓库修改、验证和提交代码的开发者与编码代理。
 
-- Target Windows x64. The validated toolchain is Visual Studio 2026 (generator 18) with MSVC 19.50 or newer. CMake checks the target platform, MSVC version, and x64 compiler architecture. Adding another supported toolchain requires build and test results on that toolchain.
-- Use CMake 4.3 or newer and exactly Qt 6.11.1 with Core, Widgets, and Network. Use a Qt build compatible with the selected compiler. All C++ targets require `cxx_std_23` with `CXX_EXTENSIONS OFF`.
+## 工具链与代码组织
 
-For the reference build, set the PowerShell environment variable `Qt6_DIR` to the local Qt installation’s `lib/cmake/Qt6` directory. Run from the repository root.
+- 已验证的工具链为 Windows x64、Visual Studio 2026（生成器 18，MSVC 19.50 或更高版本）、CMake 4.3 或更高版本，以及与编译器兼容的 Qt 6.11.1（Core、Widgets、Network）。所有 C++ 目标要求 `cxx_std_23` 并关闭 `CXX_EXTENSIONS`。CMake 检查目标平台、MSVC 版本及 x64 架构。新增受支持工具链时，提供在该工具链上的构建和测试结果，同步更新相关 CMake 检查、构建命令与文档。[构建与安装](Readme.md#构建与安装)
+- 公共头文件放在 `Core/<功能>/`，实现放在对应的 `src/`。以 `Core/` 为基准引用头文件，例如 `"Attendance/WorkTimeCalculator.h"`。新增源码与公共头文件时，注册到 [Core/CMakeLists.txt](Core/CMakeLists.txt)。
+- 共用的 `Q_OBJECT` 类放在已注册到目标的同名头文件中，实现文件私有的 Qt 类可以定义在 `.cpp` 中。Qt 运行时资源注册到 `resources/resources.qrc`，Windows 原生资源通过 `.rc` 和 CMake 配置注册。测试夹具随测试维护。
+- 修改过的 C++ 文件使用 clang-format 22 和仓库的 `.clang-format` 格式化。类名用 PascalCase，函数与局部变量用 camelCase，成员变量加 `m_` 前缀。
 
-```powershell
-cmake -S . -B build/windows-x64 -G "Visual Studio 18 2026" -A x64 "-DQt6_DIR=$env:Qt6_DIR"
-cmake --build build/windows-x64 --config Debug
-ctest --test-dir build/windows-x64 -C Debug --output-on-failure
-```
+## 变更验证
 
-Launch `build/windows-x64/bin/Debug/AttendanceApp.exe` for UI checks. Build Release with `cmake --build build/windows-x64 --config Release`. Install a standalone distribution with `cmake --install build/windows-x64 --config Release --prefix "$PWD/build/package"`.
+修改编译目标后，完成 Debug 构建并通过全套 CTest。在覆盖该行为的测试程序中补充用例。`tests/` 顶层每个 `.cpp` 独立生成一个可执行文件，新的测试领域才单设文件。[测试索引与运行命令](tests/Readme.md)
 
-## Source and resources
-
-- Place public headers in `Core/<feature>/` and implementations in `Core/<feature>/src/`. Include project headers relative to `Core/`, for example `"Attendance/WorkTimeCalculator.h"`.
-- Register new sources and public headers in `Core/CMakeLists.txt`. Put shared `Q_OBJECT` classes in matching headers registered with the target. Implementation-local Qt classes may live in a `.cpp` file.
-- Register Qt runtime assets in `resources/resources.qrc` and native Windows resources through the `.rc` and CMake configuration. Keep test fixtures with their tests.
-- Format touched C++ files with clang-format 22 and the repository `.clang-format`. Use PascalCase for classes, camelCase for functions and locals, and `m_` for member variables.
-
-## Validation
-
-Changes to compiled targets require a successful Debug build and a passing CTest suite. Extend the test executable that owns the behavior. Each top-level `tests/*.cpp` becomes a separate executable, so add one only for a distinct test domain.
-
-| Changed behavior | Additional checks |
+| 改动范围 | 额外验证 |
 | --- | --- |
-| UI | Launch the app and exercise the affected workflow. Check light and dark themes for color changes and a constrained window for layout changes. |
-| Persistence | Use isolated `QSettings` data. Reopen saved records and settings. For format changes, cover migration from the previous format and recovery from an incomplete or corrupt write. |
-| Work-time calculations | Cover the affected boundaries, such as invalid ranges, breaks crossing work hours, and overtime offsets. |
-| Startup or single-instance handling | Verify first launch and activation of the existing window on a second launch. |
+| 界面 | 启动 Debug 程序，实际操作受影响的流程。颜色更改分别检查明暗主题，布局更改检查小窗口。 |
+| 持久化 | 使用隔离的 `QSettings`，保存后重新打开记录与设置。变更存储格式时，覆盖旧版本迁移以及写入中断或数据损坏后的恢复。 |
+| 工时计算 | 覆盖受影响的边界，例如无效时间段、休息跨越上下班时间和加班抵扣。 |
+| 启动与单实例 | 验证首次启动，再次启动时确认已有窗口被激活。 |
 
-For documentation-only changes, verify affected claims against source, CMake, and tests. A rebuild is optional.
+仅修改文档时，对照源码、CMake 配置和测试核实相关描述，构建可选。
 
-## Documentation and commits
+## 文档与提交
 
-- Keep `Readme.md` in UTF-8. Update it when a documented feature, dependency, or module responsibility changes. Distinguish a record’s saved schedule from rules applied to historical statistics.
-- When changing the supported toolchain, update this guide, affected commands, and documented requirements together. Update CMake in the same commit when its checks change.
-- Give each commit one reviewable purpose and an imperative subject with a bracketed type, for example `[fix] preserve the saved schedule`. Include the implementation, its regression tests, and any required registration or migration. Each commit must build and pass its focused tests.
-- Separate independently useful refactors and bulk formatting from behavior changes. Stage explicit paths or hunks and inspect `git diff --cached`. Exclude generated output (`build/`, `bin/`), IDE metadata, machine-specific paths, and user attendance data.
-- In pull requests, describe the behavior change and its validation. Include before-and-after screenshots for visible UI changes.
+- 用户功能、依赖和构建步骤写入根 `Readme.md`，保持 UTF-8 编码。模块职责与计算规则写入 `Core/Readme.md`，区分记录保存的作息和查看历史月报时采用的当前规则。测试归属或覆盖范围变更时，更新 `tests/Readme.md`。
+- 每个提交只包含一个可审查的目的。提交标题使用方括号类型和祈使句，例如 `[fix] preserve the saved schedule`。实现、回归测试及必要的注册或迁移同批提交，每个提交均应能构建并通过相关测试。
+- 可独立应用的重构、批量格式化与行为变更分开提交。暂存时指定路径或代码块，使用 `git diff --cached` 核对内容，排除 `build/`、`bin/` 等产物、IDE 元数据、本机路径和用户考勤数据。
+- 拉取请求说明行为变化和验证结果，可见的界面变更附前后截图。
