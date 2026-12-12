@@ -16,6 +16,7 @@ struct CalendarAttendanceData
     bool excludedFromTarget = false;
     QString details;
     QString badge;
+    QString compactText;
 
     bool operator==(const CalendarAttendanceData&) const = default;
 };
@@ -37,6 +38,7 @@ protected:
     void changeEvent(QEvent* event) override;
 
 signals:
+    void editRequested(const QDate& date);
     void deleteRequested(const QDate& date);
 
 private:

@@ -452,6 +452,7 @@ void AttendanceMainWindow::setupUi()
     mainLayout->addWidget(splitter, 1);
 
     connect(m_calendar, &QCalendarWidget::clicked, this, &AttendanceMainWindow::onDateClicked);
+    connect(m_calendar, &CustomCalendarWidget::editRequested, this, &AttendanceMainWindow::onDateClicked);
     connect(m_calendar, &QCalendarWidget::currentPageChanged, this, &AttendanceMainWindow::onMonthChanged);
     connect(m_calendar, &CustomCalendarWidget::deleteRequested, this, &AttendanceMainWindow::onDeleteRequested);
 
@@ -667,6 +668,7 @@ void AttendanceMainWindow::updateCalendarAppearance()
         if (!marker) {
             cell.departureTime = AttendanceFormatter::departureText(record);
         }
+        cell.compactText = marker ? type : cell.departureTime;
         cell.details = marker ? type : cell.arrivalTime + u" — " + cell.departureTime;
         if (!marker && record.dayType != DayType::Automatic) {
             cell.details += u" · " + type;
@@ -675,13 +677,15 @@ void AttendanceMainWindow::updateCalendarAppearance()
             cell.details += u"\n不计入加班目标";
         }
         if (!marker && !pending) {
+            const int minutes = result.actualWorkMinutes;
+            cell.compactText = u"%1h%2"_s.arg(minutes / 60).arg(minutes % 60, 2, 10, QChar(48));
             cell.details += u"\n抵扣前\n" + AttendanceFormatter::formatDailyResult(raw);
             if (meal) {
                 cell.details += u"\n餐补";
             }
             if (m_hoursView->isChecked()) {
-                const auto compact = [](int minutes) {
-                    return u"%1:%2"_s.arg(minutes / 60).arg(minutes % 60, 2, 10, QChar(48));
+                const auto compact = [](int value) {
+                    return u"%1:%2"_s.arg(value / 60).arg(value % 60, 2, 10, QChar(48));
                 };
                 cell.arrivalTime = compact(result.actualWorkMinutes);
                 cell.departureTime = result.missingWorkMinutes ? u"缺"_s + compact(result.missingWorkMinutes)

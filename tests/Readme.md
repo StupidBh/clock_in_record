@@ -16,6 +16,8 @@
 `ApplicationUiTests` 检查昨日下班与今日打卡独立操作、预测切换、清除次日离开时间的确认与取消、请假切回后的记录状态和统计选项、手动补卡、批量预览、主题切换及年度统计；
 `ApplicationThemeTests` 检查各类日期背景的明暗主题对比度。
 
+`ApplicationUiTests` 还检查小窗口星期行高度、选中日期的实际背景像素，以及焦点返回日历后按回车打开对应日期。
+
 ## 运行方法
 
 完成 [Debug 构建](../Readme.md#构建与安装)后，从仓库根目录执行。使用 CLion 的其他 CMake Profile 时，将 `--test-dir`

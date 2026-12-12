@@ -17,6 +17,7 @@
 #include <QElapsedTimer>
 #include <QGroupBox>
 #include <QHelpEvent>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMessageBox>
 #include <QMenu>
@@ -511,6 +512,28 @@ namespace {
                     expectTrue("excluded day explains compact badge and work",
                                QToolTip::text().contains(u"不计入加班目标") && QToolTip::text().contains(u"实际工时"));
                     QToolTip::hideText();
+                    calendar->setSelectedDate(currentMonth);
+                    QApplication::processEvents();
+                    const auto cell = table->visualRect(table->model()->index(2, 0));
+                    expectTrue("compact weekday header", table->rowHeight(0) < cell.height());
+                    const auto image = table->viewport()->grab(cell).toImage();
+                    expectTrue("selection retains attendance background",
+                               image.pixelColor(image.width() - 7, image.height() / 2) ==
+                                   calendar->dateTextFormat(currentMonth).background().color());
+                    calendar->clearDateSelection();
+                    table->setFocus();
+                    bool opened = false;
+                    QTimer::singleShot(0, &window, [&]() {
+                        auto* editor = qobject_cast<TimeSettingDialog*>(QApplication::activeModalWidget());
+                        if (editor) {
+                            opened = editor->windowTitle().contains(currentMonth.toString(Qt::ISODate));
+                            editor->reject();
+                        }
+                    });
+                    QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                    QApplication::sendEvent(table, &enter);
+                    QApplication::processEvents();
+                    expectTrue("enter opens selected date after focus returns", opened);
                 }
 
                 calendar->setCurrentPage(distantDate.year(), distantDate.month());
