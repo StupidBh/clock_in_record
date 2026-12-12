@@ -34,20 +34,33 @@ TodayAttendancePanel::TodayAttendancePanel(QWidget* parent) :
     row->addWidget(m_end);
     row->addWidget(edit);
     layout->addLayout(row);
+    auto* yesterdayRow = new QHBoxLayout();
+    m_yesterdayStatus = new QLabel();
+    m_yesterdayStatus->setWordWrap(true);
+    m_yesterdayEnd = new QPushButton(u"昨日下班"_s);
+    m_yesterdayEnd->setObjectName(u"punchOutYesterday"_s);
+    m_yesterdayEdit = new QPushButton(u"修改"_s);
+    m_yesterdayEdit->setObjectName(u"editYesterday"_s);
+    yesterdayRow->addWidget(m_yesterdayStatus, 1);
+    yesterdayRow->addWidget(m_yesterdayEnd);
+    yesterdayRow->addWidget(m_yesterdayEdit);
+    layout->addLayout(yesterdayRow);
     m_projection = new QLabel();
     m_projection->setWordWrap(true);
     m_projection->setObjectName(u"todayProjection"_s);
     m_projection->setProperty("statisticsRole", u"metric"_s);
     layout->addWidget(m_projection);
-    connect(m_start, &QPushButton::clicked, this, [this]() { punch(true); });
-    connect(m_end, &QPushButton::clicked, this, [this]() { punch(false); });
+    connect(m_start, &QPushButton::clicked, this, [this]() { punch(Punch::Start); });
+    connect(m_end, &QPushButton::clicked, this, [this]() { punch(Punch::End); });
+    connect(m_yesterdayEnd, &QPushButton::clicked, this, [this]() { punch(Punch::EndYesterday); });
+    connect(m_yesterdayEdit, &QPushButton::clicked, this, [this]() { emit editRequested(m_date.addDays(-1)); });
     connect(edit, &QPushButton::clicked, this, [this]() { emit editRequested(m_date); });
     if (QSystemTrayIcon::isSystemTrayAvailable() && !qApp->windowIcon().isNull()) {
         setupTray();
     }
     auto* timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, [this]() {
-        if (QDate::currentDate() != m_lastDate) {
+        if (QDate::currentDate() != m_date) {
             emit recordChanged();
         }
         else {
@@ -64,6 +77,7 @@ void TodayAttendancePanel::setupTray()
     menu->addAction(u"打开考勤日历"_s, this, &TodayAttendancePanel::activateRequested);
     m_startAction = menu->addAction(u"上班打卡"_s, m_start, &QPushButton::click);
     m_endAction = menu->addAction(u"下班打卡"_s, m_end, &QPushButton::click);
+    m_yesterdayEndAction = menu->addAction(m_yesterdayEnd->text(), m_yesterdayEnd, &QPushButton::click);
     menu->addSeparator();
     m_reminders = menu->addAction(u"上下班及餐补提醒"_s);
     m_reminders->setCheckable(true);
@@ -96,22 +110,26 @@ void TodayAttendancePanel::setupTray()
     m_tray->show();
 }
 
-void TodayAttendancePanel::punch(bool entering)
+void TodayAttendancePanel::punch(Punch action)
 {
     if (QApplication::activeModalWidget()) {
         return;
     }
     QSettings store;
     const auto now = QDateTime::currentDateTime();
-    const bool success = entering ? now.date() == m_date && AttendanceSettings::punchIn(store, now, m_settings.schedule)
-                                  : AttendanceSettings::punchOut(store, m_date, now);
+    const QDate date = action == Punch::EndYesterday ? m_date.addDays(-1) : m_date;
+    const bool success = action == Punch::Start
+                             ? now.date() == date && AttendanceSettings::punchIn(store, now, m_settings.schedule)
+                             : AttendanceSettings::punchOut(store, date, now);
     if (!success) {
         emit activateRequested();
         QMessageBox::warning(this, u"打卡未保存"_s, u"请检查当日记录及存储权限。班次需在 1 分钟到 24 小时之间。"_s);
     }
     emit recordChanged();
     if (success && m_tray && !window()->isActiveWindow()) {
-        m_tray->showMessage(u"打卡已保存"_s, m_status->text());
+        const auto message =
+            date == now.date() ? m_status->text() : u"昨日下班 · %1"_s.arg(now.time().toString(u"HH:mm"_s));
+        m_tray->showMessage(u"打卡已保存"_s, message);
     }
 }
 
@@ -144,27 +162,38 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
     QSettings store;
     const auto now = QDateTime::currentDateTime();
     const QTime minute(now.time().hour(), now.time().minute());
-    m_lastDate = now.date();
     m_date = now.date();
-    auto stored = AttendanceSettings::loadRecord(store, m_date, settings.schedule);
-    if ((!stored && stored.error() == AttendanceSettings::RecordReadError::Missing) ||
-        (stored && stored->state == RecordState::Marker)) {
-        const auto yesterday = AttendanceSettings::loadRecord(store, m_date.addDays(-1), settings.schedule);
-        if (yesterday && yesterday->state == RecordState::Pending && minute <= yesterday->arrivalTime) {
-            stored = yesterday;
-            m_date = m_date.addDays(-1);
+    const auto stored = AttendanceSettings::loadRecord(store, m_date, settings.schedule);
+    const auto yesterday = AttendanceSettings::loadRecord(store, m_date.addDays(-1), settings.schedule);
+    const bool yesterdayPending = yesterday && yesterday->state == RecordState::Pending;
+    const bool canEndYesterday = yesterdayPending && minute <= yesterday->arrivalTime;
+    m_yesterdayStatus->setVisible(yesterdayPending);
+    m_yesterdayEnd->setVisible(yesterdayPending);
+    m_yesterdayEdit->setVisible(yesterdayPending);
+    m_yesterdayEnd->setEnabled(canEndYesterday);
+    if (yesterdayPending) {
+        QString text = u"昨日  %1 · 待下班"_s.arg(yesterday->arrivalTime.toString(u"HH:mm"_s));
+        if (canEndYesterday) {
+            auto shift = *yesterday;
+            shift.state = RecordState::Complete;
+            shift.nextDay = true;
+            shift.departureTime = minute;
+            text += u"  ·  " + formatMinutes(WorkTimeCalculator::calculateWorkTimeResult(shift).actualWorkMinutes);
         }
+        else {
+            text += u"  ·  已超 24 小时";
+        }
+        m_yesterdayStatus->setText(text);
     }
+
     const bool corrupt = !stored && stored.error() != AttendanceSettings::RecordReadError::Missing;
     auto day = stored.value_or(AttendanceSettings::createRecord(m_date, settings.schedule));
     const bool missing = !stored || day.state == RecordState::Marker;
     const bool pending = day.state == RecordState::Pending;
-    const bool overnight = m_date != now.date();
     m_start->setEnabled(missing && !corrupt && day.dayType != DayType::Leave &&
                         WorkTimeCalculator::hasValidSchedule(settings.schedule));
-    m_end->setEnabled(pending && (overnight || minute > day.arrivalTime));
-    m_end->setText(overnight ? u"昨日下班"_s : u"下班打卡"_s);
-    QString status = overnight ? u"昨日  "_s : u"今日  "_s;
+    m_end->setEnabled(pending && minute > day.arrivalTime);
+    QString status = u"今日  "_s;
     QStringList guidance;
     if (corrupt) {
         status += u"记录无法读取"_s;
@@ -175,31 +204,37 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
     else {
         status += day.arrivalTime.toString(u"HH:mm"_s) + u" · " + departureText(day);
         if (pending) {
-            const MonthlyRules rules { settings.mealSubsidyEnabled,
-                                       settings.overtimeOffsetsMissingWork,
-                                       settings.targetOvertimeMinutes };
-            const auto others = AttendanceSettings::loadMonth(store, m_date, settings.schedule, m_date);
-            const bool incomplete = !others.corruptDates.isEmpty();
-            const auto totals =
-                MonthlyStatisticsCalculator::buildReport(m_date, others.records, others.corruptDates, rules).totals;
-            const auto forecast = MonthlyStatisticsCalculator::forecast(day, totals, rules);
-            if (!day.allWorkIsOvertime) {
-                guidance << u"满标准时长 %1"_s.arg(forecastTime(forecast.standard));
-            }
-            if (rules.targetMinutesPerDay) {
-                guidance << u"当日目标 %1"_s.arg(forecastTime(forecast.dailyTarget));
-                if (day.needAverageCal || totals.workDays) {
-                    guidance << u"月均达标 %1"_s.arg(incomplete ? u"数据不全"_s : forecastTime(forecast.monthlyTarget));
-                }
-            }
-            if (rules.mealEnabled) {
-                guidance << u"餐补 %1"_s.arg(day.schedule.mealSubsidyTime.toString(u"HH:mm"_s));
-            }
             day.state = RecordState::Complete;
             day.departureTime = minute;
-            day.nextDay = overnight;
         }
         status += u"  ·  " + formatMinutes(WorkTimeCalculator::calculateWorkTimeResult(day).actualWorkMinutes);
+    }
+    if (pending || canEndYesterday) {
+        const auto& shift = pending ? *stored : *yesterday;
+        const QDate shiftDate = pending ? m_date : m_date.addDays(-1);
+        const MonthlyRules rules { settings.mealSubsidyEnabled,
+                                   settings.overtimeOffsetsMissingWork,
+                                   settings.targetOvertimeMinutes };
+        const auto others = AttendanceSettings::loadMonth(store, shiftDate, settings.schedule, shiftDate);
+        const bool incomplete = !others.corruptDates.isEmpty();
+        const auto totals =
+            MonthlyStatisticsCalculator::buildReport(shiftDate, others.records, others.corruptDates, rules).totals;
+        const auto forecast = MonthlyStatisticsCalculator::forecast(shift, totals, rules);
+        if (!shift.allWorkIsOvertime) {
+            guidance << u"满标准时长 %1"_s.arg(forecastTime(forecast.standard));
+        }
+        if (rules.targetMinutesPerDay) {
+            guidance << u"当日目标 %1"_s.arg(forecastTime(forecast.dailyTarget));
+            if (shift.needAverageCal || totals.workDays) {
+                guidance << u"月均达标 %1"_s.arg(incomplete ? u"数据不全"_s : forecastTime(forecast.monthlyTarget));
+            }
+        }
+        if (rules.mealEnabled) {
+            guidance << u"餐补 %1"_s.arg(shift.schedule.mealSubsidyTime.toString(u"HH:mm"_s));
+        }
+        if (yesterdayPending && !guidance.isEmpty()) {
+            guidance.prepend(pending ? u"今日班次"_s : u"昨日班次"_s);
+        }
     }
     m_status->setText(status);
     m_projection->setText(guidance.join(u"   "));
@@ -208,7 +243,7 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
         m_tray->setToolTip(status);
         m_startAction->setEnabled(m_start->isEnabled());
         m_endAction->setEnabled(m_end->isEnabled());
-        m_endAction->setText(m_end->text());
+        m_yesterdayEndAction->setVisible(canEndYesterday);
         if (!corrupt) {
             remind(now, stored.value_or(day), missing);
         }

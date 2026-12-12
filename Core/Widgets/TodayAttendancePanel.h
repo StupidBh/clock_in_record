@@ -18,19 +18,28 @@ signals:
 
 private:
     void setupTray();
-    void punch(bool entering);
+    enum class Punch
+    {
+        Start,
+        End,
+        EndYesterday
+    };
+    void punch(Punch action);
     void remind(QDateTime now, const AttendanceRecord& record, bool missing);
     AttendanceSettings::GlobalSettings m_settings;
     QLabel* m_status;
     QLabel* m_projection;
     QPushButton* m_start;
     QPushButton* m_end;
+    QLabel* m_yesterdayStatus;
+    QPushButton* m_yesterdayEnd;
+    QPushButton* m_yesterdayEdit;
     QSystemTrayIcon* m_tray = nullptr;
     QAction* m_reminders = nullptr;
     QAction* m_startAction = nullptr;
     QAction* m_endAction = nullptr;
+    QAction* m_yesterdayEndAction = nullptr;
     QDate m_date;
-    QDate m_lastDate;
     QDate m_remindedStart;
     QDate m_remindedEnd;
     QDate m_remindedMeal;

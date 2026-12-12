@@ -26,6 +26,7 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QSizePolicy>
+#include <QSystemTrayIcon>
 #include <QTableView>
 #include <QTemporaryDir>
 #include <QTextCharFormat>
@@ -641,6 +642,65 @@ namespace {
         expectTrue("cancel returns to main window", !QApplication::activeModalWidget());
     }
 
+    void testIndependentPunches()
+    {
+        QSettings settings;
+        settings.clear();
+        const auto today = QDate::currentDate();
+        const auto yesterday = today.addDays(-1);
+        WorkSchedule previous;
+        previous.mealSubsidyTime = QTime(20, 15);
+        expectTrue("seed yesterday pending",
+                   AttendanceSettings::punchIn(settings, { yesterday, QTime(23, 59) }, previous));
+        const auto icon = qApp->windowIcon();
+        qApp->setWindowIcon(QIcon(u":/Icons/logo.ico"_s));
+        AttendanceMainWindow window;
+        qApp->setWindowIcon(icon);
+        window.resize(720, 520);
+        window.show();
+        QApplication::processEvents();
+        auto* start = window.findChild<QPushButton*>(u"punchIn"_s);
+        auto* finishYesterday = window.findChild<QPushButton*>(u"punchOutYesterday"_s);
+        auto* forecast = window.findChild<QLabel*>(u"todayProjection"_s);
+        expectTrue("independent punch controls exist", start && finishYesterday && forecast);
+        if (!start || !finishYesterday || !forecast) {
+            return;
+        }
+        QAction* trayYesterday = nullptr;
+        if (QSystemTrayIcon::isSystemTrayAvailable()) {
+            auto* tray = window.findChild<QSystemTrayIcon*>();
+            if (tray && tray->contextMenu()) {
+                for (auto* action : tray->contextMenu()->actions()) {
+                    if (action->text() == finishYesterday->text()) {
+                        trayYesterday = action;
+                    }
+                }
+            }
+            expectTrue("tray offers yesterday separately",
+                       trayYesterday && trayYesterday->isVisible() && trayYesterday->isEnabled());
+        }
+        expectTrue("yesterday can finish without replacing today",
+                   finishYesterday->isVisible() && finishYesterday->isEnabled() && start->isEnabled());
+        expectTrue("overnight forecast uses saved schedule",
+                   forecast->text().contains(u"昨日班次") && forecast->text().contains(u"20:15"));
+        expectTrue("today can start before yesterday closes", clickWithoutUnexpectedMessageBox(*start));
+        const auto open = AttendanceSettings::loadRecord(QSettings { }, yesterday, { });
+        expectTrue("today start leaves yesterday open", open && open->state == RecordState::Pending);
+        expectTrue("today takes forecast priority",
+                   forecast->text().contains(u"今日班次") && forecast->text().contains(u"21:00"));
+        QApplication::processEvents();
+        expectTrue("two shifts fit small window", window.size() == QSize(720, 520) && finishYesterday->isVisible());
+        expectTrue("finish yesterday separately", clickWithoutUnexpectedMessageBox(*finishYesterday));
+        const auto closed = AttendanceSettings::loadRecord(QSettings { }, yesterday, { });
+        const auto current = AttendanceSettings::loadRecord(QSettings { }, today, { });
+        expectTrue("only yesterday closes",
+                   closed && closed->state == RecordState::Complete && closed->nextDay && current &&
+                       current->state == RecordState::Pending);
+        expectTrue("yesterday action removed after finish", finishYesterday->isHidden() && !start->isEnabled());
+        expectTrue("tray removes completed yesterday", !trayYesterday || !trayYesterday->isVisible());
+        settings.clear();
+    }
+
     void testLeaveRoundTrip()
     {
         QSettings settings;
@@ -826,6 +886,7 @@ int main(int argc, char* argv[])
     testIncompleteMonth();
     testExportMonthlyCsv();
     testWeekendOption();
+    testIndependentPunches();
     testLeaveRoundTrip();
     testTodayAndReports();
 
