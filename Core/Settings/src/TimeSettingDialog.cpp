@@ -203,6 +203,26 @@ void TimeSettingDialog::calculateWorkTime() const
     m_resultDetailLabel->setVisible(!details.isEmpty());
 }
 
+void TimeSettingDialog::deleteAndClose()
+{
+    const auto response = QMessageBox::question(this,
+                                                u"确认删除"_s,
+                                                u"确定要删除 %1 的考勤记录吗？"_s.arg(m_date.toString(u"yyyy-MM-dd"_s)),
+                                                QMessageBox::Yes | QMessageBox::No,
+                                                QMessageBox::No);
+    if (response != QMessageBox::Yes) {
+        return;
+    }
+
+    QSettings settings;
+    if (!AttendanceSettings::removeRecord(settings, m_date)) {
+        QMessageBox::warning(this, u"删除失败"_s, u"考勤记录无法删除，请检查设置存储权限。"_s);
+        return;
+    }
+
+    accept();
+}
+
 void TimeSettingDialog::saveAndClose()
 {
     const AttendanceRecord currentRecord = record();
@@ -236,26 +256,6 @@ void TimeSettingDialog::saveAndClose()
 
     if (!saveRecord()) {
         QMessageBox::warning(this, u"保存失败"_s, u"考勤记录无法保存，请检查设置存储权限。"_s);
-        return;
-    }
-
-    accept();
-}
-
-void TimeSettingDialog::deleteAndClose()
-{
-    const auto response = QMessageBox::question(this,
-                                                u"确认删除"_s,
-                                                u"确定要删除 %1 的考勤记录吗？"_s.arg(m_date.toString(u"yyyy-MM-dd"_s)),
-                                                QMessageBox::Yes | QMessageBox::No,
-                                                QMessageBox::No);
-    if (response != QMessageBox::Yes) {
-        return;
-    }
-
-    QSettings settings;
-    if (!AttendanceSettings::removeRecord(settings, m_date)) {
-        QMessageBox::warning(this, u"删除失败"_s, u"考勤记录无法删除，请检查设置存储权限。"_s);
         return;
     }
 

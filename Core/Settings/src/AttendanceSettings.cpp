@@ -390,6 +390,31 @@ namespace AttendanceSettings {
         return syncSuccessfully(settings);
     }
 
+    RecordRange
+        loadRange(const QSettings& settings, QDate first, QDate last, const WorkSchedule& fallback, QDate exclude)
+    {
+        RecordRange range;
+        for (auto date = first; date.isValid() && date <= last; date = date.addDays(1)) {
+            if (date == exclude) {
+                continue;
+            }
+            const auto record = loadRecord(settings, date, fallback);
+            if (record) {
+                range.records.insert(date, *record);
+            }
+            else if (record.error() == RecordReadError::Corrupt) {
+                range.corruptDates.insert(date);
+            }
+        }
+        return range;
+    }
+
+    RecordRange loadMonth(const QSettings& settings, QDate month, const WorkSchedule& fallback, QDate exclude)
+    {
+        const QDate first(month.year(), month.month(), 1);
+        return loadRange(settings, first, first.addDays(first.daysInMonth() - 1), fallback, exclude);
+    }
+
     bool hasRecord(const QSettings& settings, const QDate& date)
     {
         return loadRecord(settings, date, { }).has_value();
@@ -483,31 +508,6 @@ namespace AttendanceSettings {
         record.arrivalTime = arrival;
         record.departureTime = departure;
         return record;
-    }
-
-    RecordRange
-        loadRange(const QSettings& settings, QDate first, QDate last, const WorkSchedule& fallback, QDate exclude)
-    {
-        RecordRange range;
-        for (auto date = first; date.isValid() && date <= last; date = date.addDays(1)) {
-            if (date == exclude) {
-                continue;
-            }
-            const auto record = loadRecord(settings, date, fallback);
-            if (record) {
-                range.records.insert(date, *record);
-            }
-            else if (record.error() == RecordReadError::Corrupt) {
-                range.corruptDates.insert(date);
-            }
-        }
-        return range;
-    }
-
-    RecordRange loadMonth(const QSettings& settings, QDate month, const WorkSchedule& fallback, QDate exclude)
-    {
-        const QDate first(month.year(), month.month(), 1);
-        return loadRange(settings, first, first.addDays(first.daysInMonth() - 1), fallback, exclude);
     }
 
     bool saveRecord(QSettings& settings, const QDate& date, const AttendanceRecord& record)

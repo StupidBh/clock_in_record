@@ -295,6 +295,23 @@ void AttendanceMainWindow::onDeleteRequested(const QDate& date)
     }
 }
 
+void AttendanceMainWindow::onGlobalSettingsChanged()
+{
+    if (m_loadingSettings) {
+        return;
+    }
+    if (!updateSettingsValidation()) {
+        m_globalSettingsSaveTimer->stop();
+        m_globalSettingsErrorLabel->setText(u"作息无效，关闭将放弃未保存的更改。"_s);
+        return;
+    }
+
+    m_globalSettingsErrorLabel->clear();
+    m_globalSettingsStatusLabel->setText(u"等待保存"_s);
+    m_globalSettingsSaveTimer->start();
+    scheduleMonthlyStatisticsUpdate();
+}
+
 void AttendanceMainWindow::setupUi()
 {
     auto* const centralWidget = new QWidget();
@@ -559,61 +576,6 @@ void AttendanceMainWindow::setupSettingsDialog()
     });
 }
 
-void AttendanceMainWindow::deleteAttendanceRecord(const QDate& date)
-{
-    QSettings settings;
-    if (!AttendanceSettings::removeRecord(settings, date)) {
-        QMessageBox::warning(this, u"删除失败"_s, u"考勤记录无法删除，请检查设置存储权限。"_s);
-        return;
-    }
-
-    reloadMonthData();
-}
-
-void AttendanceMainWindow::loadGlobalSettings()
-{
-    m_loadingSettings = true;
-    QSettings settings;
-    const AttendanceSettings::GlobalSettings globalSettings = AttendanceSettings::loadGlobalSettings(settings);
-    const WorkSchedule& globalDefaults = globalSettings.schedule;
-
-    m_globalWorkStartEdit->setTime(globalDefaults.workStartTime);
-    m_globalWorkEndEdit->setTime(globalDefaults.workEndTime);
-    m_globalLunchStartEdit->setTime(globalDefaults.lunchBreakStart);
-    m_globalLunchEndEdit->setTime(globalDefaults.lunchBreakEnd);
-    m_globalDinnerStartEdit->setTime(globalDefaults.dinnerBreakStart);
-    m_globalDinnerEndEdit->setTime(globalDefaults.dinnerBreakEnd);
-    m_mealSubsidyEnabledCheckBox->setChecked(globalSettings.mealSubsidyEnabled);
-    m_globalMealSubsidyTimeEdit->setTime(globalDefaults.mealSubsidyTime);
-    m_globalMealSubsidyTimeEdit->setEnabled(globalSettings.mealSubsidyEnabled);
-    m_overtimeOffsetsMissingWorkCheckBox->setChecked(globalSettings.overtimeOffsetsMissingWork);
-    m_targetMinutesPerDay = globalSettings.targetOvertimeMinutes;
-    m_targetOvertimeHoursSpinBox->setValue(globalSettings.targetOvertimeMinutes / 60.0);
-    m_loadingSettings = false;
-
-    if (globalSettings.requiresRepair) {
-        if (!saveGlobalSettings()) {
-            showSettingsError(u"全局设置无法保存，请检查设置存储权限。"_s);
-        }
-    }
-}
-
-AttendanceSettings::GlobalSettings AttendanceMainWindow::currentGlobalSettings() const
-{
-    AttendanceSettings::GlobalSettings globalSettings;
-    globalSettings.schedule = currentSchedule();
-    globalSettings.mealSubsidyEnabled = m_mealSubsidyEnabledCheckBox->isChecked();
-    globalSettings.overtimeOffsetsMissingWork = m_overtimeOffsetsMissingWorkCheckBox->isChecked();
-    globalSettings.targetOvertimeMinutes = m_targetMinutesPerDay;
-    return globalSettings;
-}
-
-bool AttendanceMainWindow::saveGlobalSettings()
-{
-    QSettings settings;
-    return AttendanceSettings::saveGlobalSettings(settings, currentGlobalSettings());
-}
-
 bool AttendanceMainWindow::updateSettingsValidation()
 {
     using AttendanceTheme::setStyleProperty;
@@ -639,23 +601,6 @@ bool AttendanceMainWindow::updateSettingsValidation()
     return isValid;
 }
 
-void AttendanceMainWindow::onGlobalSettingsChanged()
-{
-    if (m_loadingSettings) {
-        return;
-    }
-    if (!updateSettingsValidation()) {
-        m_globalSettingsSaveTimer->stop();
-        m_globalSettingsErrorLabel->setText(u"作息无效，关闭将放弃未保存的更改。"_s);
-        return;
-    }
-
-    m_globalSettingsErrorLabel->clear();
-    m_globalSettingsStatusLabel->setText(u"等待保存"_s);
-    m_globalSettingsSaveTimer->start();
-    scheduleMonthlyStatisticsUpdate();
-}
-
 void AttendanceMainWindow::showSettingsError(const QString& message)
 {
     m_globalSettingsStatusLabel->hide();
@@ -665,45 +610,15 @@ void AttendanceMainWindow::showSettingsError(const QString& message)
     m_settingsButton->setToolTip(message);
 }
 
-void AttendanceMainWindow::persistGlobalSettings()
-{
-    if (!saveGlobalSettings()) {
-        showSettingsError(u"全局设置无法保存，请检查设置存储权限。"_s);
-        return;
-    }
-
-    m_settingsButton->setText(u"全局设置"_s);
-    m_settingsButton->setToolTip({ });
-    m_globalSettingsStatusLabel->setText(u"已保存"_s);
-}
-
-void AttendanceMainWindow::flushPendingGlobalSettings()
-{
-    if (!m_globalSettingsSaveTimer || !m_globalSettingsSaveTimer->isActive()) {
-        return;
-    }
-
-    m_globalSettingsSaveTimer->stop();
-    persistGlobalSettings();
-}
-
-WorkSchedule AttendanceMainWindow::currentSchedule() const
-{
-    WorkSchedule record;
-    record.workStartTime = m_globalWorkStartEdit->time();
-    record.workEndTime = m_globalWorkEndEdit->time();
-    record.lunchBreakStart = m_globalLunchStartEdit->time();
-    record.lunchBreakEnd = m_globalLunchEndEdit->time();
-    record.dinnerBreakStart = m_globalDinnerStartEdit->time();
-    record.dinnerBreakEnd = m_globalDinnerEndEdit->time();
-    record.mealSubsidyTime = m_globalMealSubsidyTimeEdit->time();
-    return record;
-}
-
-bool AttendanceMainWindow::migrateLegacyRecordsToCurrentSchedule()
+void AttendanceMainWindow::deleteAttendanceRecord(const QDate& date)
 {
     QSettings settings;
-    return AttendanceSettings::migrateLegacyRecords(settings, currentSchedule());
+    if (!AttendanceSettings::removeRecord(settings, date)) {
+        QMessageBox::warning(this, u"删除失败"_s, u"考勤记录无法删除，请检查设置存储权限。"_s);
+        return;
+    }
+
+    reloadMonthData();
 }
 
 void AttendanceMainWindow::reloadMonthData()
@@ -858,4 +773,89 @@ void AttendanceMainWindow::scheduleMonthlyStatisticsUpdate()
         m_statisticsRefreshPending = false;
         updateMonthlyStatistics();
     });
+}
+
+void AttendanceMainWindow::loadGlobalSettings()
+{
+    m_loadingSettings = true;
+    QSettings settings;
+    const AttendanceSettings::GlobalSettings globalSettings = AttendanceSettings::loadGlobalSettings(settings);
+    const WorkSchedule& globalDefaults = globalSettings.schedule;
+
+    m_globalWorkStartEdit->setTime(globalDefaults.workStartTime);
+    m_globalWorkEndEdit->setTime(globalDefaults.workEndTime);
+    m_globalLunchStartEdit->setTime(globalDefaults.lunchBreakStart);
+    m_globalLunchEndEdit->setTime(globalDefaults.lunchBreakEnd);
+    m_globalDinnerStartEdit->setTime(globalDefaults.dinnerBreakStart);
+    m_globalDinnerEndEdit->setTime(globalDefaults.dinnerBreakEnd);
+    m_mealSubsidyEnabledCheckBox->setChecked(globalSettings.mealSubsidyEnabled);
+    m_globalMealSubsidyTimeEdit->setTime(globalDefaults.mealSubsidyTime);
+    m_globalMealSubsidyTimeEdit->setEnabled(globalSettings.mealSubsidyEnabled);
+    m_overtimeOffsetsMissingWorkCheckBox->setChecked(globalSettings.overtimeOffsetsMissingWork);
+    m_targetMinutesPerDay = globalSettings.targetOvertimeMinutes;
+    m_targetOvertimeHoursSpinBox->setValue(globalSettings.targetOvertimeMinutes / 60.0);
+    m_loadingSettings = false;
+
+    if (globalSettings.requiresRepair) {
+        if (!saveGlobalSettings()) {
+            showSettingsError(u"全局设置无法保存，请检查设置存储权限。"_s);
+        }
+    }
+}
+
+void AttendanceMainWindow::persistGlobalSettings()
+{
+    if (!saveGlobalSettings()) {
+        showSettingsError(u"全局设置无法保存，请检查设置存储权限。"_s);
+        return;
+    }
+
+    m_settingsButton->setText(u"全局设置"_s);
+    m_settingsButton->setToolTip({ });
+    m_globalSettingsStatusLabel->setText(u"已保存"_s);
+}
+
+void AttendanceMainWindow::flushPendingGlobalSettings()
+{
+    if (!m_globalSettingsSaveTimer || !m_globalSettingsSaveTimer->isActive()) {
+        return;
+    }
+
+    m_globalSettingsSaveTimer->stop();
+    persistGlobalSettings();
+}
+
+bool AttendanceMainWindow::saveGlobalSettings()
+{
+    QSettings settings;
+    return AttendanceSettings::saveGlobalSettings(settings, currentGlobalSettings());
+}
+
+bool AttendanceMainWindow::migrateLegacyRecordsToCurrentSchedule()
+{
+    QSettings settings;
+    return AttendanceSettings::migrateLegacyRecords(settings, currentSchedule());
+}
+
+WorkSchedule AttendanceMainWindow::currentSchedule() const
+{
+    WorkSchedule record;
+    record.workStartTime = m_globalWorkStartEdit->time();
+    record.workEndTime = m_globalWorkEndEdit->time();
+    record.lunchBreakStart = m_globalLunchStartEdit->time();
+    record.lunchBreakEnd = m_globalLunchEndEdit->time();
+    record.dinnerBreakStart = m_globalDinnerStartEdit->time();
+    record.dinnerBreakEnd = m_globalDinnerEndEdit->time();
+    record.mealSubsidyTime = m_globalMealSubsidyTimeEdit->time();
+    return record;
+}
+
+AttendanceSettings::GlobalSettings AttendanceMainWindow::currentGlobalSettings() const
+{
+    AttendanceSettings::GlobalSettings globalSettings;
+    globalSettings.schedule = currentSchedule();
+    globalSettings.mealSubsidyEnabled = m_mealSubsidyEnabledCheckBox->isChecked();
+    globalSettings.overtimeOffsetsMissingWork = m_overtimeOffsetsMissingWorkCheckBox->isChecked();
+    globalSettings.targetOvertimeMinutes = m_targetMinutesPerDay;
+    return globalSettings;
 }

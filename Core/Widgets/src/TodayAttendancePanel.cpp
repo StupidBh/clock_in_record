@@ -82,92 +82,6 @@ TodayAttendancePanel::TodayAttendancePanel(QWidget* parent) :
     timer->start(15000);
 }
 
-void TodayAttendancePanel::setupTray()
-{
-    m_tray = new QSystemTrayIcon(qApp->windowIcon(), this);
-    auto* menu = new QMenu(this);
-    menu->addAction(u"打开考勤日历"_s, this, &TodayAttendancePanel::activateRequested);
-    m_startAction = menu->addAction(u"上班打卡"_s, m_start, &QPushButton::click);
-    m_endAction = menu->addAction(u"下班打卡"_s, m_end, &QPushButton::click);
-    m_yesterdayEndAction = menu->addAction(m_yesterdayEnd->text(), m_yesterdayEnd, &QPushButton::click);
-    menu->addSeparator();
-    m_reminders = menu->addAction(u"上下班及餐补提醒"_s);
-    m_reminders->setCheckable(true);
-    m_reminders->setChecked(QSettings().value(u"tray/reminders"_s, false).toBool());
-    connect(m_reminders, &QAction::toggled, this, [this](bool enabled) {
-        QSettings settings;
-        settings.setValue(u"tray/reminders"_s, enabled);
-        settings.sync();
-        if (settings.status() != QSettings::NoError) {
-            QMessageBox::warning(this, u"提醒"_s, u"提醒设置未能保存。"_s);
-        }
-    });
-    menu->addAction(u"隐藏到托盘"_s, this, [this]() {
-        if (!QApplication::activeModalWidget()) {
-            window()->hide();
-        }
-    });
-    menu->addAction(u"退出"_s, this, [this]() {
-        if (!QApplication::activeModalWidget()) {
-            QApplication::quit();
-        }
-    });
-    m_tray->setContextMenu(menu);
-    connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
-        if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
-            emit activateRequested();
-        }
-    });
-    connect(m_tray, &QSystemTrayIcon::messageClicked, this, &TodayAttendancePanel::activateRequested);
-    m_tray->show();
-}
-
-void TodayAttendancePanel::punch(Punch action)
-{
-    if (QApplication::activeModalWidget()) {
-        return;
-    }
-    QSettings store;
-    const auto now = QDateTime::currentDateTime();
-    const QDate date = action == Punch::EndYesterday ? m_date.addDays(-1) : m_date;
-    const bool success = action == Punch::Start
-                             ? now.date() == date && AttendanceSettings::punchIn(store, now, m_settings.schedule)
-                             : AttendanceSettings::punchOut(store, date, now);
-    if (!success) {
-        emit activateRequested();
-        QMessageBox::warning(this, u"打卡未保存"_s, u"请检查当日记录及存储权限。班次需在 1 分钟到 24 小时之间。"_s);
-    }
-    emit recordChanged();
-    if (success && m_tray && !window()->isActiveWindow()) {
-        const auto message =
-            date == now.date() ? m_status->text() : u"昨日下班 · %1"_s.arg(now.time().toString(u"HH:mm"_s));
-        m_tray->showMessage(u"打卡已保存"_s, message);
-    }
-}
-
-void TodayAttendancePanel::remind(QDateTime now, const AttendanceRecord& record, bool missing)
-{
-    if (!m_reminders || !m_reminders->isChecked() || m_date != now.date()) {
-        return;
-    }
-    const auto& schedule = record.schedule;
-    const auto notify = [&](QDate& last, QTime time, const QString& text) {
-        if (last != m_date && now.time() >= time && time.secsTo(now.time()) < 300) {
-            last = m_date;
-            m_tray->showMessage(u"考勤提醒"_s, text);
-        }
-    };
-    if (missing && isWorkday(m_date, record.dayType)) {
-        notify(m_remindedStart, schedule.workStartTime, u"今天还未打上班卡"_s);
-    }
-    if (record.state == RecordState::Pending) {
-        notify(m_remindedEnd, schedule.workEndTime, u"已到下班时间，离开时记得打卡"_s);
-        if (m_settings.mealSubsidyEnabled) {
-            notify(m_remindedMeal, schedule.mealSubsidyTime, u"已达到餐补时间"_s);
-        }
-    }
-}
-
 void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& settings)
 {
     m_settings = settings;
@@ -261,6 +175,92 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
         m_yesterdayEndAction->setVisible(canEndYesterday);
         if (!corrupt) {
             remind(now, stored.value_or(day), missing);
+        }
+    }
+}
+
+void TodayAttendancePanel::setupTray()
+{
+    m_tray = new QSystemTrayIcon(qApp->windowIcon(), this);
+    auto* menu = new QMenu(this);
+    menu->addAction(u"打开考勤日历"_s, this, &TodayAttendancePanel::activateRequested);
+    m_startAction = menu->addAction(u"上班打卡"_s, m_start, &QPushButton::click);
+    m_endAction = menu->addAction(u"下班打卡"_s, m_end, &QPushButton::click);
+    m_yesterdayEndAction = menu->addAction(m_yesterdayEnd->text(), m_yesterdayEnd, &QPushButton::click);
+    menu->addSeparator();
+    m_reminders = menu->addAction(u"上下班及餐补提醒"_s);
+    m_reminders->setCheckable(true);
+    m_reminders->setChecked(QSettings().value(u"tray/reminders"_s, false).toBool());
+    connect(m_reminders, &QAction::toggled, this, [this](bool enabled) {
+        QSettings settings;
+        settings.setValue(u"tray/reminders"_s, enabled);
+        settings.sync();
+        if (settings.status() != QSettings::NoError) {
+            QMessageBox::warning(this, u"提醒"_s, u"提醒设置未能保存。"_s);
+        }
+    });
+    menu->addAction(u"隐藏到托盘"_s, this, [this]() {
+        if (!QApplication::activeModalWidget()) {
+            window()->hide();
+        }
+    });
+    menu->addAction(u"退出"_s, this, [this]() {
+        if (!QApplication::activeModalWidget()) {
+            QApplication::quit();
+        }
+    });
+    m_tray->setContextMenu(menu);
+    connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
+        if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+            emit activateRequested();
+        }
+    });
+    connect(m_tray, &QSystemTrayIcon::messageClicked, this, &TodayAttendancePanel::activateRequested);
+    m_tray->show();
+}
+
+void TodayAttendancePanel::punch(Punch action)
+{
+    if (QApplication::activeModalWidget()) {
+        return;
+    }
+    QSettings store;
+    const auto now = QDateTime::currentDateTime();
+    const QDate date = action == Punch::EndYesterday ? m_date.addDays(-1) : m_date;
+    const bool success = action == Punch::Start
+                             ? now.date() == date && AttendanceSettings::punchIn(store, now, m_settings.schedule)
+                             : AttendanceSettings::punchOut(store, date, now);
+    if (!success) {
+        emit activateRequested();
+        QMessageBox::warning(this, u"打卡未保存"_s, u"请检查当日记录及存储权限。班次需在 1 分钟到 24 小时之间。"_s);
+    }
+    emit recordChanged();
+    if (success && m_tray && !window()->isActiveWindow()) {
+        const auto message =
+            date == now.date() ? m_status->text() : u"昨日下班 · %1"_s.arg(now.time().toString(u"HH:mm"_s));
+        m_tray->showMessage(u"打卡已保存"_s, message);
+    }
+}
+
+void TodayAttendancePanel::remind(QDateTime now, const AttendanceRecord& record, bool missing)
+{
+    if (!m_reminders || !m_reminders->isChecked() || m_date != now.date()) {
+        return;
+    }
+    const auto& schedule = record.schedule;
+    const auto notify = [&](QDate& last, QTime time, const QString& text) {
+        if (last != m_date && now.time() >= time && time.secsTo(now.time()) < 300) {
+            last = m_date;
+            m_tray->showMessage(u"考勤提醒"_s, text);
+        }
+    };
+    if (missing && isWorkday(m_date, record.dayType)) {
+        notify(m_remindedStart, schedule.workStartTime, u"今天还未打上班卡"_s);
+    }
+    if (record.state == RecordState::Pending) {
+        notify(m_remindedEnd, schedule.workEndTime, u"已到下班时间，离开时记得打卡"_s);
+        if (m_settings.mealSubsidyEnabled) {
+            notify(m_remindedMeal, schedule.mealSubsidyTime, u"已达到餐补时间"_s);
         }
     }
 }

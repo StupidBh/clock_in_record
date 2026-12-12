@@ -67,56 +67,34 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent) :
     connect(this, &QCalendarWidget::currentPageChanged, this, [this]() { m_dateRects.clear(); });
 }
 
-bool CustomCalendarWidget::eventFilter(QObject* watched, QEvent* event)
+void CustomCalendarWidget::replaceAttendanceData(QMap<QDate, CalendarAttendanceData> attendanceData,
+                                                 const QMap<QDate, QTextCharFormat>& dateFormats)
 {
-    if (watched == m_tableView && event->type() == QEvent::KeyPress) {
-        const auto* key = static_cast<QKeyEvent*>(event);
-        if (selectionMode() == QCalendarWidget::NoSelection) {
-            setSelectionMode(QCalendarWidget::SingleSelection);
-        }
-        // Mouse clicks open the editor separately. Only intercept keyboard activation.
-        if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
-            if (!key->isAutoRepeat()) {
-                emit editRequested(selectedDate());
-            }
-            return true;
-        }
-    }
-    if (m_tableView && watched == m_tableView->viewport()) {
-        if (event->type() == QEvent::MouseButtonPress) {
-            const auto* mouseEvent = static_cast<QMouseEvent*>(event);
-            if (mouseEvent->button() == Qt::LeftButton && selectionMode() == QCalendarWidget::NoSelection) {
-                setSelectionMode(QCalendarWidget::SingleSelection);
-            }
-        }
-        else if (event->type() == QEvent::ToolTip) {
-            const auto* help = static_cast<QHelpEvent*>(event);
-            const QDate date = dateFromPosition(help->pos());
-            const auto record = m_attendanceData.constFind(date);
-            if (record != m_attendanceData.constEnd() && !record->details.isEmpty()) {
-                QToolTip::showText(help->globalPos(),
-                                   record->details,
-                                   m_tableView->viewport(),
-                                   m_dateRects.value(date));
-                return true;
-            }
-        }
-        else if (event->type() == QEvent::ContextMenu) {
-            const auto* contextMenuEvent = static_cast<QContextMenuEvent*>(event);
-            showContextMenu(contextMenuEvent->pos());
-            return true;
-        }
+    if (m_attendanceData == attendanceData && dateTextFormat() == dateFormats) {
+        return;
     }
 
-    return QCalendarWidget::eventFilter(watched, event);
+    const bool updatesWereEnabled = updatesEnabled();
+    if (updatesWereEnabled) {
+        setUpdatesEnabled(false);
+    }
+
+    setDateTextFormat(QDate(), QTextCharFormat());
+    for (auto it = dateFormats.constBegin(); it != dateFormats.constEnd(); ++it) {
+        setDateTextFormat(it.key(), it.value());
+    }
+    m_attendanceData = std::move(attendanceData);
+
+    if (updatesWereEnabled) {
+        setUpdatesEnabled(true);
+    }
 }
 
-void CustomCalendarWidget::changeEvent(QEvent* event)
+void CustomCalendarWidget::clearDateSelection()
 {
-    QCalendarWidget::changeEvent(event);
-    if (event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::PaletteChange) {
-        updateThemeFormats();
-    }
+    const QDate previouslySelectedDate = selectedDate();
+    setSelectionMode(QCalendarWidget::NoSelection);
+    updateCell(previouslySelectedDate);
 }
 
 void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const QDate date) const
@@ -244,34 +222,56 @@ void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const
     }
 }
 
-void CustomCalendarWidget::replaceAttendanceData(QMap<QDate, CalendarAttendanceData> attendanceData,
-                                                 const QMap<QDate, QTextCharFormat>& dateFormats)
+bool CustomCalendarWidget::eventFilter(QObject* watched, QEvent* event)
 {
-    if (m_attendanceData == attendanceData && dateTextFormat() == dateFormats) {
-        return;
+    if (watched == m_tableView && event->type() == QEvent::KeyPress) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if (selectionMode() == QCalendarWidget::NoSelection) {
+            setSelectionMode(QCalendarWidget::SingleSelection);
+        }
+        // Mouse clicks open the editor separately. Only intercept keyboard activation.
+        if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
+            if (!key->isAutoRepeat()) {
+                emit editRequested(selectedDate());
+            }
+            return true;
+        }
+    }
+    if (m_tableView && watched == m_tableView->viewport()) {
+        if (event->type() == QEvent::MouseButtonPress) {
+            const auto* mouseEvent = static_cast<QMouseEvent*>(event);
+            if (mouseEvent->button() == Qt::LeftButton && selectionMode() == QCalendarWidget::NoSelection) {
+                setSelectionMode(QCalendarWidget::SingleSelection);
+            }
+        }
+        else if (event->type() == QEvent::ToolTip) {
+            const auto* help = static_cast<QHelpEvent*>(event);
+            const QDate date = dateFromPosition(help->pos());
+            const auto record = m_attendanceData.constFind(date);
+            if (record != m_attendanceData.constEnd() && !record->details.isEmpty()) {
+                QToolTip::showText(help->globalPos(),
+                                   record->details,
+                                   m_tableView->viewport(),
+                                   m_dateRects.value(date));
+                return true;
+            }
+        }
+        else if (event->type() == QEvent::ContextMenu) {
+            const auto* contextMenuEvent = static_cast<QContextMenuEvent*>(event);
+            showContextMenu(contextMenuEvent->pos());
+            return true;
+        }
     }
 
-    const bool updatesWereEnabled = updatesEnabled();
-    if (updatesWereEnabled) {
-        setUpdatesEnabled(false);
-    }
-
-    setDateTextFormat(QDate(), QTextCharFormat());
-    for (auto it = dateFormats.constBegin(); it != dateFormats.constEnd(); ++it) {
-        setDateTextFormat(it.key(), it.value());
-    }
-    m_attendanceData = std::move(attendanceData);
-
-    if (updatesWereEnabled) {
-        setUpdatesEnabled(true);
-    }
+    return QCalendarWidget::eventFilter(watched, event);
 }
 
-void CustomCalendarWidget::clearDateSelection()
+void CustomCalendarWidget::changeEvent(QEvent* event)
 {
-    const QDate previouslySelectedDate = selectedDate();
-    setSelectionMode(QCalendarWidget::NoSelection);
-    updateCell(previouslySelectedDate);
+    QCalendarWidget::changeEvent(event);
+    if (event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::PaletteChange) {
+        updateThemeFormats();
+    }
 }
 
 void CustomCalendarWidget::showContextMenu(const QPoint& pos)

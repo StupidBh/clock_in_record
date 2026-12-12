@@ -135,12 +135,6 @@ void MonthlyStatisticsPanel::setReport(const MonthlyReport& report)
     m_warning->setVisible(!messages.isEmpty());
 }
 
-void MonthlyStatisticsPanel::updateWarningLinks()
-{
-    QString markup = m_warningMarkup;
-    m_warning->setText(markup.replace(u"@LINK@"_s, QApplication::palette().color(QPalette::Link).name()));
-}
-
 void MonthlyStatisticsPanel::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
@@ -149,4 +143,10 @@ void MonthlyStatisticsPanel::changeEvent(QEvent* event)
          event->type() == QEvent::StyleChange)) {
         updateWarningLinks();
     }
+}
+
+void MonthlyStatisticsPanel::updateWarningLinks()
+{
+    QString markup = m_warningMarkup;
+    m_warning->setText(markup.replace(u"@LINK@"_s, QApplication::palette().color(QPalette::Link).name()));
 }

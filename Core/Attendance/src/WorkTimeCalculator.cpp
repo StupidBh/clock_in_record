@@ -31,14 +31,6 @@ namespace {
 } // namespace
 
 namespace WorkTimeCalculator {
-    bool hasValidAttendanceRange(const AttendanceRecord& record)
-    {
-        return record.state == RecordState::Complete && record.dayType != DayType::Leave &&
-               record.arrivalTime.isValid() && record.departureTime.isValid() &&
-               (record.nextDay ? minute(record.departureTime) <= minute(record.arrivalTime)
-                               : minute(record.departureTime) > minute(record.arrivalTime));
-    }
-
     ScheduleErrors validateSchedule(const WorkSchedule& schedule)
     {
         const auto invalidRange = [](QTime start, QTime end) {
@@ -52,6 +44,14 @@ namespace WorkTimeCalculator {
                  .lunchRange = invalidRange(schedule.lunchBreakStart, schedule.lunchBreakEnd) || breaksOverlap,
                  .dinnerRange = invalidRange(schedule.dinnerBreakStart, schedule.dinnerBreakEnd) || breaksOverlap,
                  .mealSubsidyTime = !schedule.mealSubsidyTime.isValid() };
+    }
+
+    bool hasValidAttendanceRange(const AttendanceRecord& record)
+    {
+        return record.state == RecordState::Complete && record.dayType != DayType::Leave &&
+               record.arrivalTime.isValid() && record.departureTime.isValid() &&
+               (record.nextDay ? minute(record.departureTime) <= minute(record.arrivalTime)
+                               : minute(record.departureTime) > minute(record.arrivalTime));
     }
 
     bool hasValidSchedule(const WorkSchedule& schedule)

@@ -420,22 +420,6 @@ QSplitter::handle {
     }
 } // namespace
 
-void AttendanceTheme::setStyleProperty(QWidget& widget, const char* name, const QVariant& value)
-{
-    if (widget.property(name) == value) {
-        return;
-    }
-    widget.setProperty(name, value);
-    widget.style()->unpolish(&widget);
-    widget.style()->polish(&widget);
-    widget.update();
-}
-
-void AttendanceTheme::setTone(QWidget& widget, QStringView tone)
-{
-    setStyleProperty(widget, "tone", tone.toString());
-}
-
 void AttendanceTheme::setButtonIcon(QAbstractButton& button, QStringView name)
 {
     button.setProperty("lucideIcon", name.toString());
@@ -468,6 +452,22 @@ void AttendanceTheme::apply(QApplication& application, const Qt::ColorScheme col
             }
         }
     }
+}
+
+void AttendanceTheme::setStyleProperty(QWidget& widget, const char* name, const QVariant& value)
+{
+    if (widget.property(name) == value) {
+        return;
+    }
+    widget.setProperty(name, value);
+    widget.style()->unpolish(&widget);
+    widget.style()->polish(&widget);
+    widget.update();
+}
+
+void AttendanceTheme::setTone(QWidget& widget, QStringView tone)
+{
+    setStyleProperty(widget, "tone", tone.toString());
 }
 
 QColor AttendanceTheme::attendanceBackground(const QPalette& palette, DayTone tone)
