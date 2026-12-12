@@ -1,27 +1,16 @@
 #include "Widgets/MonthlyStatisticsPanel.h"
+#include "Application/Theme.h"
 #include "Attendance/AttendanceFormatter.h"
 #include <QGridLayout>
 #include <QLabel>
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QStyle>
 
 using namespace Qt::StringLiterals;
 using AttendanceFormatter::formatMinutes;
 
-namespace {
-    void setTone(QLabel& label, const QString& tone)
-    {
-        if (label.property("tone").toString() == tone) {
-            return;
-        }
-        label.setProperty("tone", tone);
-        label.style()->unpolish(&label);
-        label.style()->polish(&label);
-        label.update();
-    }
-}
+using AttendanceTheme::setTone;
 
 MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     QWidget(parent)

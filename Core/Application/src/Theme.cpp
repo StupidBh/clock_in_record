@@ -2,6 +2,8 @@
 
 #include <QApplication>
 #include <QPalette>
+#include <QStyle>
+#include <QWidget>
 
 #include <array>
 #include <utility>
@@ -371,6 +373,22 @@ QSplitter::handle {
         return styleSheet;
     }
 } // namespace
+
+void AttendanceTheme::setStyleProperty(QWidget& widget, const char* name, const QVariant& value)
+{
+    if (widget.property(name) == value) {
+        return;
+    }
+    widget.setProperty(name, value);
+    widget.style()->unpolish(&widget);
+    widget.style()->polish(&widget);
+    widget.update();
+}
+
+void AttendanceTheme::setTone(QWidget& widget, QStringView tone)
+{
+    setStyleProperty(widget, "tone", tone.toString());
+}
 
 void AttendanceTheme::apply(QApplication& application, const Qt::ColorScheme colorScheme)
 {

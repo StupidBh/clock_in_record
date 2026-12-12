@@ -1,4 +1,5 @@
 #include "Settings/TimeSettingDialog.h"
+#include "Application/Theme.h"
 #include "Attendance/AttendanceFormatter.h"
 #include "Attendance/WorkTimeCalculator.h"
 #include "Settings/AttendanceSettings.h"
@@ -17,13 +18,13 @@
 #include <QSignalBlocker>
 #include <QStringList>
 #include <QStringView>
-#include <QStyle>
 #include <QTimeEdit>
 #include <QVariant>
 
 #include <array>
 
 using namespace Qt::StringLiterals;
+using AttendanceTheme::setTone;
 
 namespace {
     QWidget* createScheduleDetails(const WorkSchedule& schedule)
@@ -55,18 +56,6 @@ namespace {
         return valueLabel;
     }
 
-    void setTone(QLabel& label, const QStringView tone)
-    {
-        const QVariant value = tone.toString();
-        if (label.property("tone") == value) {
-            return;
-        }
-
-        label.setProperty("tone", value);
-        label.style()->unpolish(&label);
-        label.style()->polish(&label);
-        label.update();
-    }
 } // namespace
 
 TimeSettingDialog::TimeSettingDialog(const QDate& date, QWidget* parent) :

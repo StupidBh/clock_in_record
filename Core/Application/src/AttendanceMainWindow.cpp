@@ -30,7 +30,6 @@
 #include <QSizePolicy>
 #include <QSplitter>
 #include <QStringView>
-#include <QStyle>
 #include <QTextCharFormat>
 #include <QTimeEdit>
 #include <QTimer>
@@ -189,18 +188,6 @@ namespace {
         label->hide();
         layout.addWidget(label, row, 0, 1, 2);
         return label;
-    }
-
-    void setStyleProperty(QWidget& widget, const char* const name, const QVariant& value)
-    {
-        if (widget.property(name) == value) {
-            return;
-        }
-
-        widget.setProperty(name, value);
-        widget.style()->unpolish(&widget);
-        widget.style()->polish(&widget);
-        widget.update();
     }
 
     [[nodiscard]] bool isOwnedBy(const QObject* object, const QObject* owner)
@@ -587,6 +574,7 @@ bool AttendanceMainWindow::saveGlobalSettings()
 
 bool AttendanceMainWindow::updateSettingsValidation()
 {
+    using AttendanceTheme::setStyleProperty;
     const auto errors = WorkTimeCalculator::validateSchedule(currentSchedule());
     m_workError->setVisible(errors.workRange);
     m_lunchError->setVisible(errors.lunchRange);
