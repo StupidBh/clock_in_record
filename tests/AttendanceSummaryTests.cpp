@@ -185,6 +185,7 @@ namespace {
                     text.contains(u",目标差额（分钟）,-65\r\n") && text.contains(u",餐补次数,1\r\n"),
                     true);
         const auto raw = QString::fromUtf8(MonthlyCsv::render(first, records, corrupt, false, false, 0));
+        expectEqual("CSV keeps average with zero target", raw.contains(u",日均加班（分钟）,90\r\n"), true);
         expectEqual("CSV disabled rules",
                     raw.contains(u",月度加班（分钟）,90\r\n") && raw.contains(u",月度缺口（分钟）,60\r\n") &&
                         !raw.contains(u",目标差额（分钟）,") && !raw.contains(u",餐补次数,"),

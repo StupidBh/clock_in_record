@@ -137,8 +137,10 @@ QByteArray MonthlyCsv::render(const MonthlyReport& report)
     appendMetric(u"月度加班（分钟）"_s, QString::number(totals.overtimeMinutes));
     appendMetric(u"月度缺口（分钟）"_s, QString::number(totals.missingWorkMinutes));
     appendMetric(u"每日加班目标（分钟）"_s, QString::number(targetMinutesPerDay));
-    if (const auto average = totals.averageOvertimeMinutes(); targetMinutesPerDay > 0 && average) {
-        appendMetric(u"目标差额（分钟）"_s, QString::number(totals.targetDifference(targetMinutesPerDay)));
+    if (const auto average = totals.averageOvertimeMinutes()) {
+        if (targetMinutesPerDay > 0) {
+            appendMetric(u"目标差额（分钟）"_s, QString::number(totals.targetDifference(targetMinutesPerDay)));
+        }
         appendMetric(u"日均加班（分钟）"_s, QString::number(qRound(*average)));
     }
     appendMetric(u"启用餐补"_s, yesOrNo(mealEnabled));
