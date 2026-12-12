@@ -237,6 +237,30 @@ namespace {
         settings.clear();
     }
 
+    void testMissingOvertimeFlag()
+    {
+        QSettings settings;
+        settings.clear();
+        const QDate date(2026, 6, 1);
+        AttendanceRecord holiday;
+        AttendanceSettings::setDayType(holiday, date, DayType::Holiday);
+        expectTrue("save holiday backup", AttendanceSettings::saveRecord(settings, date, holiday));
+        const auto backup = activeSlotGroup(settings, date.toString(Qt::ISODate));
+        holiday.departureTime = QTime(19, 0);
+        expectTrue("save updated holiday", AttendanceSettings::saveRecord(settings, date, holiday));
+        settings.remove(activeSlotGroup(settings, date.toString(Qt::ISODate)) + u"/allWorkIsOvertime");
+        settings.sync();
+        const auto restored = AttendanceSettings::loadRecord(QSettings { }, date, { });
+        expectTrue("missing v3 flag restores holiday backup",
+                   restored && restored->allWorkIsOvertime && restored->departureTime == QTime(18, 0));
+        settings.remove(backup + u"/allWorkIsOvertime");
+        settings.sync();
+        const auto unreadable = AttendanceSettings::loadRecord(QSettings { }, date, { });
+        expectTrue("missing v3 flags cannot silently change overtime",
+                   !unreadable && unreadable.error() == AttendanceSettings::RecordReadError::Corrupt);
+        settings.clear();
+    }
+
     void testIncompleteAndInvalidRecords()
     {
         QSettings settings;
@@ -430,6 +454,7 @@ int main(int argc, char* argv[])
 
     testSettingsStorage();
     testVersionedRecoveryAndStrictSnapshots();
+    testMissingOvertimeFlag();
     testIncompleteAndInvalidRecords();
     testUnsupportedDatesPreserveStorage();
     testStrictBooleanRecovery();
@@ -498,7 +523,10 @@ int main(int argc, char* argv[])
     const auto weekendGroup = saturday.toString(Qt::ISODate);
     AttendanceRecord weekend;
     expectTrue("seed weekend slot", AttendanceSettings::saveRecord(settings, saturday, weekend));
-    settings.remove(activeSlotGroup(settings, weekendGroup) + u"/allWorkIsOvertime"_s);
+    const auto v1 = activeSlotGroup(settings, weekendGroup);
+    for (const auto& field : { u"/state"_s, u"/nextDay"_s, u"/dayType"_s, u"/allWorkIsOvertime"_s }) {
+        settings.remove(v1 + field);
+    }
     settings.setValue(u"metadata/storageVersion"_s, 1);
     expectTrue("upgrade v1 store", AttendanceSettings::migrateLegacyRecords(settings, { }));
     const auto original = AttendanceSettings::loadRecord(QSettings { }, saturday, { });

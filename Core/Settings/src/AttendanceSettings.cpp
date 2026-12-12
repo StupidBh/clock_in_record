@@ -171,8 +171,7 @@ namespace {
         loadCommittedRecord(const QSettings& settings, const QString& storedGroup, const QDate& date)
     {
         const auto included = parseBool(settings.value(groupKey(storedGroup, "needAverageCal"_L1)));
-        const auto allOvertime = parseBool(settings.value(groupKey(storedGroup, "allWorkIsOvertime"_L1), false));
-        if (parseBool(settings.value(completionKey(storedGroup))) != true || !included || !allOvertime) {
+        if (parseBool(settings.value(completionKey(storedGroup))) != true || !included) {
             return std::nullopt;
         }
 
@@ -182,14 +181,22 @@ namespace {
         }
 
         record.needAverageCal = *included;
-        record.allWorkIsOvertime = *allOvertime;
         record.arrivalTime = parseTime(settings.value(groupKey(storedGroup, "arrival"_L1)));
         record.departureTime = parseTime(settings.value(groupKey(storedGroup, "departure"_L1)));
         // Old slots have none of the three v3 fields. Partially written v3 metadata is never a legacy slot.
         const auto type = settings.value(groupKey(storedGroup, "dayType"_L1));
         const auto state = settings.value(groupKey(storedGroup, "state"_L1));
         const auto nextDay = settings.value(groupKey(storedGroup, "nextDay"_L1));
-        if (type.isValid() || state.isValid() || nextDay.isValid()) {
+        const bool hasV3Fields = type.isValid() || state.isValid() || nextDay.isValid();
+        const auto overtime = settings.value(groupKey(storedGroup, "allWorkIsOvertime"_L1));
+        if (hasV3Fields || overtime.isValid()) {
+            const auto allOvertime = parseBool(overtime);
+            if (!allOvertime) {
+                return std::nullopt;
+            }
+            record.allWorkIsOvertime = *allOvertime;
+        }
+        if (hasV3Fields) {
             bool typeOk = false, stateOk = false;
             record.dayType = static_cast<DayType>(type.toInt(&typeOk));
             record.state = static_cast<RecordState>(state.toInt(&stateOk));
