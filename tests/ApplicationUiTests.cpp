@@ -7,6 +7,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFile>
@@ -636,6 +637,21 @@ namespace {
         expectTrue("cancel returns to main window", !QApplication::activeModalWidget());
     }
 
+    void testTodayAndReports()
+    {
+        QSettings settings;
+        settings.clear();
+        const QDate first(2024, 2, 1);
+        TimeSettingDialog leave(first);
+        leave.findChild<QComboBox*>(u"dayType"_s)->setCurrentIndex(static_cast<int>(DayType::Leave));
+        expectTrue("leave marker save",
+                   clickWithoutUnexpectedMessageBox(*leave.findChild<QPushButton*>(u"primaryButton"_s)));
+        const auto marker = AttendanceSettings::loadRecord(settings, first, { });
+        expectTrue("leave has no punches",
+                   marker && marker->state == RecordState::Marker && !marker->arrivalTime.isValid());
+        settings.clear();
+    }
+
     void testWeekendOption()
     {
         QSettings { }.clear();
@@ -687,6 +703,7 @@ int main(int argc, char* argv[])
     testIncompleteMonth();
     testExportMonthlyCsv();
     testWeekendOption();
+    testTodayAndReports();
 
     return failures == 0 ? 0 : 1;
 }

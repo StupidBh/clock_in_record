@@ -226,6 +226,24 @@ namespace {
         expectEqual("export notes and overnight",
                     csv.contains(u"次日 01:00") && csv.contains(u"待下班") && csv.contains(u"请假"),
                     true);
+        AttendanceRecord candidate;
+        candidate.departureTime = QTime(21, 0);
+        MonthlyStatistics prior { .workDays = 1, .missingWorkMinutes = 60 };
+        const auto forecast = MonthlyStatisticsCalculator::forecast(candidate, prior, rules);
+        expectEqual("full duration", forecast.standard.value_or(-1), 1080);
+        expectEqual("target after dinner", forecast.dailyTarget.value_or(-1), 1260);
+        expectEqual("monthly offset overnight", forecast.monthlyTarget.value_or(-1), 1470);
+        expectEqual("projected net average", forecast.projectedAverage == 45.0, true);
+        expectEqual("draft can forecast",
+                    MonthlyStatisticsCalculator::forecast(draft, { }, rules).dailyTarget.value_or(-1),
+                    1260);
+        expectEqual("unreachable target",
+                    MonthlyStatisticsCalculator::forecast(candidate, { }, { true, true, 1440 }).dailyTarget.has_value(),
+                    false);
+        candidate.needAverageCal = false;
+        expectEqual("no denominator",
+                    MonthlyStatisticsCalculator::forecast(candidate, { }, rules).projectedAverage.has_value(),
+                    false);
     }
 } // namespace
 

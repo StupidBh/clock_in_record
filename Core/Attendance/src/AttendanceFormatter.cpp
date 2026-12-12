@@ -22,6 +22,14 @@ namespace AttendanceFormatter {
         return (record.nextDay ? u"次日 "_s : QString()) + record.departureTime.toString(u"HH:mm"_s);
     }
 
+    QString forecastTime(std::optional<int> minutes)
+    {
+        if (!minutes) {
+            return u"--"_s;
+        }
+        return (*minutes >= 1440 ? u"次日 "_s : QString()) + QTime(0, 0).addSecs(*minutes * 60).toString(u"HH:mm"_s);
+    }
+
     QString formatMinutes(const int minutes)
     {
         const int absoluteMinutes = minutes < 0 ? -minutes : minutes;

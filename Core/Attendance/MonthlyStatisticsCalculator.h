@@ -46,8 +46,19 @@ struct MonthlyReport
     MonthlyStatistics totals;
 };
 
+struct DepartureForecast
+{
+    // Minutes from midnight on the arrival date, including the following day.
+    std::optional<int> standard;
+    std::optional<int> dailyTarget;
+    std::optional<int> monthlyTarget;
+    std::optional<double> projectedAverage;
+};
+
 namespace MonthlyStatisticsCalculator {
     [[nodiscard]] bool countsMealSubsidy(const AttendanceRecord& record, bool mealSubsidyEnabled);
+    [[nodiscard]] DepartureForecast
+        forecast(AttendanceRecord day, const MonthlyStatistics& otherDays, MonthlyRules rules);
     [[nodiscard]] MonthlyStatistics
         calculate(std::span<const AttendanceRecord> records, bool mealSubsidyEnabled, bool overtimeOffsetsMissingWork);
     [[nodiscard]] MonthlyReport buildReport(const QDate& month,

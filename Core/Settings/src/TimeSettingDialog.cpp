@@ -5,6 +5,7 @@
 #include "Widgets/CollapsibleGroupBox.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -79,12 +80,14 @@ TimeSettingDialog::TimeSettingDialog(const QDate& date,
     QDialog(parent),
     m_date(date),
     m_schedule(globalSettings.schedule),
-    m_overtimeOffsetsMissingWork(globalSettings.overtimeOffsetsMissingWork)
+    m_rules { globalSettings.mealSubsidyEnabled,
+              globalSettings.overtimeOffsetsMissingWork,
+              globalSettings.targetOvertimeMinutes }
 {
     setWindowTitle(u"考勤记录 - %1"_s.arg(date.toString(u"yyyy-MM-dd"_s)));
     setModal(true);
     setMinimumSize(420, 400);
-    resize(480, 450);
+    resize(510, 570);
 
     setupUi();
 }
@@ -94,8 +97,11 @@ AttendanceRecord TimeSettingDialog::record() const
     AttendanceRecord record;
     record.needAverageCal = m_needAverageCalCheckBox->isChecked();
     record.allWorkIsOvertime = m_allWorkIsOvertimeCheckBox->isChecked();
-    record.arrivalTime = m_arrivalTimeEdit->time();
-    record.departureTime = m_departureTimeEdit->time();
+    record.dayType = static_cast<DayType>(m_dayType->currentIndex());
+    record.state = static_cast<RecordState>(m_state->currentIndex());
+    record.nextDay = record.state == RecordState::Complete && m_nextDay->isChecked();
+    record.arrivalTime = record.state == RecordState::Marker ? QTime() : m_arrivalTimeEdit->time();
+    record.departureTime = record.state == RecordState::Complete ? m_departureTimeEdit->time() : QTime();
 
     record.schedule = m_schedule;
     return record;
@@ -117,9 +123,27 @@ void TimeSettingDialog::calculateWorkTime() const
         }
     };
 
+    const bool complete = currentRecord.state == RecordState::Complete;
+    const bool marker = currentRecord.state == RecordState::Marker;
+    m_state->setEnabled(currentRecord.dayType != DayType::Leave);
+    m_nextDay->setEnabled(complete);
+    m_arrivalTimeEdit->setEnabled(!marker);
+    m_departureTimeEdit->setEnabled(complete);
+    m_needAverageCalCheckBox->setEnabled(!marker);
+    m_allWorkIsOvertimeCheckBox->setVisible(!marker && !isWorkday(m_date, currentRecord.dayType));
+    m_forecast->clear();
+    if (!complete) {
+        clearMetrics();
+        m_resultLabel->setText(marker ? AttendanceFormatter::dayTypeName(currentRecord.dayType) : u"待下班"_s);
+        setTone(*m_resultLabel, u"neutral");
+        m_resultDetailLabel->setText(marker && currentRecord.dayType == DayType::Automatic ? u"请选择日期类型"_s
+                                                                                           : u"未计入出勤和月度合计"_s);
+        m_resultDetailLabel->show();
+        return;
+    }
     if (!WorkTimeCalculator::hasValidAttendanceRange(currentRecord)) {
         m_resultLabel->setText(u"时间范围无效"_s);
-        m_resultDetailLabel->setText(u"离开时间必须晚于到达时间"_s);
+        m_resultDetailLabel->setText(u"离开时间须晚于到达，跨天请选次日，最长 24 小时"_s);
         m_resultDetailLabel->setVisible(true);
         setTone(*m_resultLabel, u"warning");
         clearMetrics();
@@ -135,7 +159,29 @@ void TimeSettingDialog::calculateWorkTime() const
     }
 
     WorkTimeResult result = WorkTimeCalculator::calculateWorkTimeResult(currentRecord);
-    result = WorkTimeCalculator::applyOvertimeOffset(result, m_overtimeOffsetsMissingWork);
+    result = WorkTimeCalculator::applyOvertimeOffset(result, m_rules.offsetEnabled);
+    const auto forecast = MonthlyStatisticsCalculator::forecast(currentRecord, m_otherDays, m_rules);
+    QStringList guidance;
+    if (!currentRecord.allWorkIsOvertime) {
+        guidance << u"满标准时长 %1"_s.arg(AttendanceFormatter::forecastTime(forecast.standard));
+    }
+    if (m_rules.mealEnabled) {
+        guidance << u"餐补 %1"_s.arg(m_schedule.mealSubsidyTime.toString(u"HH:mm"_s));
+    }
+    if (m_rules.targetMinutesPerDay > 0) {
+        guidance << u"当日目标 %1"_s.arg(AttendanceFormatter::forecastTime(forecast.dailyTarget));
+        if (forecast.projectedAverage) {
+            guidance << u"月均达标 %1"_s.arg(AttendanceFormatter::forecastTime(forecast.monthlyTarget));
+        }
+    }
+    if (forecast.projectedAverage) {
+        guidance << u"按所填离开时间，预计月日均加班 %1"_s.arg(
+            AttendanceFormatter::formatMinutes(qRound(*forecast.projectedAverage)));
+    }
+    if (m_incompleteMonth) {
+        guidance << u"仅含可读记录"_s;
+    }
+    m_forecast->setText(guidance.join(u"  ·  "_s));
     m_actualWorkValueLabel->setText(AttendanceFormatter::formatMinutes(result.actualWorkMinutes));
     m_standardWorkValueLabel->setText(AttendanceFormatter::formatMinutes(result.standardWorkMinutes));
     m_breakValueLabel->setText(AttendanceFormatter::formatMinutes(result.totalBreakMinutes));
@@ -171,8 +217,20 @@ void TimeSettingDialog::calculateWorkTime() const
 void TimeSettingDialog::saveAndClose()
 {
     const AttendanceRecord currentRecord = record();
-    if (!WorkTimeCalculator::hasValidAttendanceRange(currentRecord)) {
-        QMessageBox::warning(this, u"时间无效"_s, u"离开时间必须晚于到达时间。"_s);
+    if (currentRecord.state == RecordState::Marker && currentRecord.dayType == DayType::Automatic) {
+        QMessageBox::warning(this, u"日期类型"_s, u"仅标注日期时请选择具体类型。"_s);
+        return;
+    }
+    if (m_hasAttendance && currentRecord.state == RecordState::Marker &&
+        QMessageBox::question(this,
+                              u"确认替换"_s,
+                              u"仅保留日期标注并清除原打卡时间？"_s,
+                              QMessageBox::Yes | QMessageBox::No,
+                              QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+    if (currentRecord.state == RecordState::Complete && !WorkTimeCalculator::hasValidAttendanceRange(currentRecord)) {
+        QMessageBox::warning(this, u"时间无效"_s, u"离开时间须晚于到达，跨天请选次日，最长 24 小时。"_s);
         return;
     }
     if (!WorkTimeCalculator::hasValidSchedule(currentRecord.schedule)) {
@@ -213,12 +271,25 @@ void TimeSettingDialog::setupUi()
     auto* const mainLayout = new QVBoxLayout(this);
     mainLayout->setSizeConstraints(QLayout::SetDefaultConstraint, QLayout::SetMinimumSize);
     mainLayout->setContentsMargins(18, 16, 18, 16);
-    mainLayout->setSpacing(12);
+    mainLayout->setSpacing(7);
 
     auto* const dateLabel =
         new QLabel(QLocale(QLocale::Chinese, QLocale::China).toString(m_date, u"yyyy年M月d日 dddd"_s));
     dateLabel->setObjectName(u"dialogDateLabel"_s);
     mainLayout->addWidget(dateLabel);
+    auto* mode = new QHBoxLayout();
+    m_dayType = new QComboBox();
+    m_dayType->setObjectName(u"dayType"_s);
+    for (auto type : { DayType::Automatic, DayType::Workday, DayType::Rest, DayType::Holiday, DayType::Leave }) {
+        m_dayType->addItem(AttendanceFormatter::dayTypeName(type));
+    }
+    m_state = new QComboBox();
+    m_state->setObjectName(u"recordState"_s);
+    m_state->addItems({ u"完整打卡"_s, u"仅上班"_s, u"仅标注日期"_s });
+    mode->addWidget(new QLabel(u"日期类型"_s));
+    mode->addWidget(m_dayType, 1);
+    mode->addWidget(m_state, 1);
+    mainLayout->addLayout(mode);
 
     auto* const basicTimeGroup = new QGroupBox(u"打卡时间"_s);
     auto* const basicTimeLayout = new QGridLayout(basicTimeGroup);
@@ -233,6 +304,11 @@ void TimeSettingDialog::setupUi()
     m_departureTimeEdit = new QTimeEdit();
     m_departureTimeEdit->setDisplayFormat(u"hh:mm"_s);
     basicTimeLayout->addWidget(m_departureTimeEdit, 1, 1);
+    m_arrivalTimeEdit->setObjectName(u"arrivalEdit"_s);
+    m_departureTimeEdit->setObjectName(u"departureEdit"_s);
+    m_nextDay = new QCheckBox(u"次日"_s);
+    m_nextDay->setObjectName(u"nextDay"_s);
+    basicTimeLayout->addWidget(m_nextDay, 1, 2);
 
     mainLayout->addWidget(basicTimeGroup);
 
@@ -280,6 +356,10 @@ void TimeSettingDialog::setupUi()
     m_overtimeValueLabel = addResultMetric(*resultMetricsLayout, u"加班时间"_s, 1, 1);
     m_overtimeValueLabel->setObjectName(u"overtimeValueLabel"_s);
     resultLayout->addLayout(resultMetricsLayout);
+    m_forecast = new QLabel();
+    m_forecast->setWordWrap(true);
+    m_forecast->setObjectName(u"forecast"_s);
+    resultLayout->addWidget(m_forecast);
     mainLayout->addWidget(resultPanel, 1);
 
     auto* const actionLayout = new QHBoxLayout();
@@ -307,6 +387,22 @@ void TimeSettingDialog::setupUi()
     connect(m_allWorkIsOvertimeCheckBox, &QCheckBox::toggled, this, &TimeSettingDialog::calculateWorkTime);
 
     loadRecord(*resultLayout);
+    connect(m_nextDay, &QCheckBox::toggled, this, &TimeSettingDialog::calculateWorkTime);
+    connect(m_state, &QComboBox::currentIndexChanged, this, &TimeSettingDialog::calculateWorkTime);
+    connect(m_dayType, &QComboBox::currentIndexChanged, this, [this](int index) {
+        const auto type = static_cast<DayType>(index);
+        AttendanceRecord defaults;
+        AttendanceSettings::setDayType(defaults, m_date, type);
+        m_needAverageCalCheckBox->setChecked(defaults.needAverageCal);
+        m_allWorkIsOvertimeCheckBox->setChecked(defaults.allWorkIsOvertime);
+        if (type == DayType::Leave || (!m_hasAttendance && type != DayType::Automatic)) {
+            m_state->setCurrentIndex(static_cast<int>(RecordState::Marker));
+        }
+        else if (m_state->currentIndex() == static_cast<int>(RecordState::Marker)) {
+            m_state->setCurrentIndex(0);
+        }
+        calculateWorkTime();
+    });
 }
 
 void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
@@ -322,6 +418,9 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
         m_departureTimeEdit->setEnabled(false);
         m_needAverageCalCheckBox->setEnabled(false);
         m_allWorkIsOvertimeCheckBox->setEnabled(false);
+        m_dayType->setEnabled(false);
+        m_state->setEnabled(false);
+        m_nextDay->setEnabled(false);
         m_saveButton->setEnabled(false);
         m_deleteButton->setVisible(corrupt);
         return;
@@ -330,6 +429,20 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
     AttendanceRecord loadedRecord = storedRecord.value_or(AttendanceSettings::createRecord(m_date, m_schedule));
     m_schedule = loadedRecord.schedule;
     resultLayout.addWidget(createScheduleDetails(m_schedule));
+
+    m_hasAttendance = storedRecord && storedRecord->state != RecordState::Marker;
+    m_dayType->setCurrentIndex(static_cast<int>(loadedRecord.dayType));
+    m_state->setCurrentIndex(static_cast<int>(loadedRecord.state));
+    m_nextDay->setChecked(loadedRecord.nextDay);
+    if (!loadedRecord.arrivalTime.isValid()) {
+        loadedRecord.arrivalTime = m_schedule.workStartTime;
+    }
+    if (!loadedRecord.departureTime.isValid()) {
+        loadedRecord.departureTime = m_schedule.workEndTime;
+    }
+    const auto others = AttendanceSettings::loadMonth(settings, m_date, m_schedule, m_date);
+    m_incompleteMonth = !others.corruptDates.isEmpty();
+    m_otherDays = MonthlyStatisticsCalculator::buildReport(m_date, others.records, others.corruptDates, m_rules).totals;
 
     const QSignalBlocker arrivalBlocker(m_arrivalTimeEdit);
     const QSignalBlocker departureBlocker(m_departureTimeEdit);

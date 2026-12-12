@@ -54,6 +54,30 @@ namespace {
         totals.overtimeMinutes = adjusted.overtimeMinutes;
         totals.missingWorkMinutes = adjusted.missingWorkMinutes;
     }
+
+    // Work and net overtime never decrease as departure advances, even during a break.
+    template<typename Predicate>
+    std::optional<int> earliestDeparture(AttendanceRecord day, Predicate reached)
+    {
+        const int arrival = day.arrivalTime.msecsSinceStartOfDay() / 60000;
+        day.state = RecordState::Complete;
+        int lo = arrival + 1, hi = arrival + 1441;
+        while (lo < hi) {
+            const int mid = (lo + hi) / 2;
+            day.nextDay = mid >= 1440;
+            day.departureTime = QTime(0, 0).addSecs(mid * 60);
+            if (reached(WorkTimeCalculator::calculateWorkTimeResult(day))) {
+                hi = mid;
+            }
+            else {
+                lo = mid + 1;
+            }
+        }
+        if (lo > arrival + 1440) {
+            return std::nullopt;
+        }
+        return lo;
+    }
 } // namespace
 
 namespace MonthlyStatisticsCalculator {
@@ -61,6 +85,39 @@ namespace MonthlyStatisticsCalculator {
     {
         return mealSubsidyEnabled && WorkTimeCalculator::hasValidAttendanceRange(record) &&
                (record.nextDay || record.departureTime >= record.schedule.mealSubsidyTime);
+    }
+
+    DepartureForecast forecast(AttendanceRecord day, const MonthlyStatistics& otherDays, MonthlyRules rules)
+    {
+        DepartureForecast result;
+        if (!day.arrivalTime.isValid() || day.state == RecordState::Marker || day.dayType == DayType::Leave ||
+            !WorkTimeCalculator::hasValidSchedule(day.schedule)) {
+            return result;
+        }
+        const int days = otherDays.workDays + (day.needAverageCal ? 1 : 0);
+        if (days && WorkTimeCalculator::hasValidAttendanceRange(day)) {
+            const auto projected =
+                combined(otherDays, WorkTimeCalculator::calculateWorkTimeResult(day), rules.offsetEnabled);
+            result.projectedAverage = static_cast<double>(projected.overtimeMinutes) / days;
+        }
+        if (!day.allWorkIsOvertime) {
+            result.standard = earliestDeparture(day, [](const WorkTimeResult& work) {
+                return work.actualWorkMinutes >= work.standardWorkMinutes;
+            });
+        }
+        const int target = rules.targetMinutesPerDay;
+        if (target > 0) {
+            result.dailyTarget = earliestDeparture(day, [&](const WorkTimeResult& work) {
+                return WorkTimeCalculator::applyOvertimeOffset(work, rules.offsetEnabled).overtimeMinutes >= target;
+            });
+            if (days) {
+                result.monthlyTarget = earliestDeparture(day, [&](const WorkTimeResult& work) {
+                    return work.actualWorkMinutes >= work.standardWorkMinutes &&
+                           combined(otherDays, work, rules.offsetEnabled).overtimeMinutes >= days * target;
+                });
+            }
+        }
+        return result;
     }
 
     MonthlyStatistics

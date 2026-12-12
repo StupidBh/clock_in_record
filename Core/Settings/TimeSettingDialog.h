@@ -1,10 +1,12 @@
 #pragma once
 #include "Settings/AttendanceSettings.h"
+#include "Attendance/MonthlyStatisticsCalculator.h"
 
 #include <QDate>
 #include <QDialog>
 
 class QCheckBox;
+class QComboBox;
 class QLabel;
 class QPushButton;
 class QTimeEdit;
@@ -30,6 +32,14 @@ private:
     [[nodiscard]] bool saveRecord() const;
 
     QDate m_date;
+    QComboBox* m_dayType = nullptr;
+    QComboBox* m_state = nullptr;
+    QCheckBox* m_nextDay = nullptr;
+    QLabel* m_forecast = nullptr;
+    MonthlyRules m_rules;
+    MonthlyStatistics m_otherDays;
+    bool m_incompleteMonth = false;
+    bool m_hasAttendance = false;
     QCheckBox* m_needAverageCalCheckBox = nullptr;
     QCheckBox* m_allWorkIsOvertimeCheckBox = nullptr;
     QTimeEdit* m_arrivalTimeEdit = nullptr;
@@ -43,5 +53,4 @@ private:
     QPushButton* m_deleteButton = nullptr;
     QPushButton* m_saveButton = nullptr;
     WorkSchedule m_schedule;
-    bool m_overtimeOffsetsMissingWork = false;
 };
