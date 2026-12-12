@@ -457,19 +457,21 @@ namespace AttendanceSettings {
             return std::unexpected(RecordReadError::Corrupt);
         }
         if (settings.contains(completionKey(group))) {
-            if (parseBool(settings.value(completionKey(group))) == false) {
-                return std::unexpected(RecordReadError::Missing);
-            }
             if (const auto record = loadCommittedRecord(settings, group, date)) {
                 return *record;
             }
             return std::unexpected(RecordReadError::Corrupt);
         }
 
-        const QTime arrival = parseTime(settings.value(groupKey(group, "arrival"_L1)));
-        const QTime departure = parseTime(settings.value(groupKey(group, "departure"_L1)));
-        if (!arrival.isValid() || !departure.isValid() || arrival >= departure) {
+        const auto arrivalValue = settings.value(groupKey(group, "arrival"_L1));
+        const auto departureValue = settings.value(groupKey(group, "departure"_L1));
+        if (!arrivalValue.isValid() && !departureValue.isValid()) {
             return std::unexpected(RecordReadError::Missing);
+        }
+        const QTime arrival = parseTime(arrivalValue);
+        const QTime departure = parseTime(departureValue);
+        if (!arrival.isValid() || !departure.isValid() || arrival >= departure) {
+            return std::unexpected(RecordReadError::Corrupt);
         }
         AttendanceRecord record { .schedule = loadLegacySchedule(settings, group, scheduleFallback) };
         const auto included = parseBool(
@@ -570,7 +572,6 @@ namespace AttendanceSettings {
             int slot;
         };
 
-        bool success = true;
         std::vector<StagedRecord> stagedRecords;
         for (const QString& group : settings.childGroups()) {
             const QDate date = QDate::fromString(group, Qt::ISODate);
@@ -586,22 +587,15 @@ namespace AttendanceSettings {
                 recovered.departureTime = parseTime(settings.value(groupKey(group, "departure"_L1)));
                 const auto included =
                     parseBool(settings.value(groupKey(group, "needAverageCal"_L1), recovered.needAverageCal));
-                if (!included) {
-                    success = false;
-                }
-                else if (WorkTimeCalculator::hasValidAttendanceRange(recovered)) {
+                if (included && WorkTimeCalculator::hasValidAttendanceRange(recovered)) {
                     recovered.needAverageCal = *included;
                     record = recovered;
                 }
             }
-            if (!record) {
-                if (record.error() == RecordReadError::Corrupt) {
-                    success = false;
-                }
-                continue;
+            // Leave unreadable dates intact and visible as corrupt without blocking unrelated punches.
+            if (record) {
+                stagedRecords.push_back({ .group = group, .slot = stageRecord(settings, group, *record) });
             }
-
-            stagedRecords.push_back({ .group = group, .slot = stageRecord(settings, group, *record) });
         }
 
         if (!stagedRecords.empty()) {
@@ -609,27 +603,17 @@ namespace AttendanceSettings {
                 return false;
             }
 
-            std::vector<StagedRecord> verifiedRecords;
-            verifiedRecords.reserve(stagedRecords.size());
-            for (const StagedRecord& stagedRecord : stagedRecords) {
-                if (loadRecordSlot(settings, stagedRecord.group, stagedRecord.slot)) {
-                    verifiedRecords.push_back(stagedRecord);
-                }
-                else {
-                    success = false;
+            for (const auto& staged : stagedRecords) {
+                if (!loadRecordSlot(settings, staged.group, staged.slot)) {
+                    return false;
                 }
             }
-
-            for (const StagedRecord& verifiedRecord : verifiedRecords) {
-                settings.setValue(activeSlotKey(verifiedRecord.group), verifiedRecord.slot);
+            for (const auto& staged : stagedRecords) {
+                settings.setValue(activeSlotKey(staged.group), staged.slot);
             }
-            if (!verifiedRecords.empty() && !syncSuccessfully(settings)) {
+            if (!syncSuccessfully(settings)) {
                 return false;
             }
-        }
-
-        if (!success) {
-            return false;
         }
 
         settings.setValue(StorageVersionKey, CurrentStorageVersion);

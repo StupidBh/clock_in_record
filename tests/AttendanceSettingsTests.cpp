@@ -226,14 +226,44 @@ namespace {
 
         expectFalse("corrupt committed legacy record does not load",
                     AttendanceSettings::loadRecord(settings, corruptLegacyDate, WorkSchedule { }).has_value());
-        expectFalse("corrupt committed legacy record is not silently migrated",
-                    AttendanceSettings::migrateLegacyRecords(settings, WorkSchedule { }));
-        expectFalse("failed migration has no storage version", settings.contains(u"metadata/storageVersion"_s));
+        expectTrue("corrupt committed date does not block migration",
+                   AttendanceSettings::migrateLegacyRecords(settings, WorkSchedule { }));
+        expectEqual("migration publishes version", settings.value(u"metadata/storageVersion"_s).toInt(), 3);
+        expectTrue("corrupt committed date remains visible",
+                   AttendanceSettings::loadMonth(QSettings { }, corruptLegacyDate, { })
+                       .corruptDates.contains(corruptLegacyDate));
         expectFalse("corrupt committed legacy record has no active slot",
                     settings.contains(corruptLegacyGroup + u"/activeSlot"_s));
         expectTrue("corrupt committed legacy value is preserved",
                    settings.value(corruptLegacyGroup + u"/workStart"_s).toString() == u"invalid"_s);
 
+        settings.clear();
+    }
+
+    void testPunchWithDamagedLegacyData()
+    {
+        QSettings settings;
+        settings.clear();
+        const QDate damaged(2000, 1, 1);
+        const QDate valid = damaged.addDays(1);
+        settings.setValue(u"2000-01-01/complete"_s, false);
+        settings.setValue(u"2000-01-01/needAverageCal"_s, u"bad"_s);
+        settings.setValue(u"2000-01-02/arrival"_s, u"08:00"_s);
+        settings.setValue(u"2000-01-02/departure"_s, u"17:00"_s);
+        const QDateTime start(QDate(2026, 6, 1), QTime(9, 0));
+        expectTrue("unrelated punch migrates healthy dates", AttendanceSettings::punchIn(settings, start, { }));
+        QSettings reopened;
+        expectEqual("version protects new punch", reopened.value(u"metadata/storageVersion"_s).toInt(), 3);
+        const auto pending = AttendanceSettings::loadRecord(reopened, start.date(), { });
+        expectTrue("pending punch reopens", pending && pending->state == RecordState::Pending);
+        const auto month = AttendanceSettings::loadMonth(reopened, damaged, { });
+        expectTrue("interrupted legacy date listed as corrupt", month.corruptDates.contains(damaged));
+        expectTrue("healthy date migrated",
+                   month.records.value(valid).arrivalTime == QTime(8, 0) &&
+                       reopened.contains(u"2000-01-02/activeSlot"_s));
+        expectFalse("damaged legacy date cannot be overwritten",
+                    AttendanceSettings::saveRecord(reopened, damaged, { }));
+        expectTrue("invalid field preserved", reopened.value(u"2000-01-01/needAverageCal"_s).toString() == u"bad");
         settings.clear();
     }
 
@@ -270,8 +300,9 @@ namespace {
         const QString group = date.toString(Qt::ISODate);
         settings.setValue(group + u"/arrival"_s, u"09:00"_s);
         expectFalse("partial record has no record", AttendanceSettings::hasRecord(settings, date));
-        expectFalse("partial record does not load",
-                    AttendanceSettings::loadRecord(settings, date, WorkSchedule { }).has_value());
+        const auto partial = AttendanceSettings::loadRecord(settings, date, { });
+        expectTrue("partial legacy record is not an empty date",
+                   !partial && partial.error() == AttendanceSettings::RecordReadError::Corrupt);
 
         settings.setValue(group + u"/departure"_s, u"18:00"_s);
         expectTrue("complete legacy record loads",
@@ -454,6 +485,7 @@ int main(int argc, char* argv[])
 
     testSettingsStorage();
     testVersionedRecoveryAndStrictSnapshots();
+    testPunchWithDamagedLegacyData();
     testMissingOvertimeFlag();
     testIncompleteAndInvalidRecords();
     testUnsupportedDatesPreserveStorage();
