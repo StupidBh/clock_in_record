@@ -12,6 +12,7 @@
 #include "Settings/TimeSettingDialog.h"
 #include "Widgets/CollapsibleGroupBox.h"
 #include "Widgets/MonthlyStatisticsPanel.h"
+#include "Widgets/TodayAttendancePanel.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -321,6 +322,11 @@ void AttendanceMainWindow::setupUi()
     auto* const leftLayout = new QVBoxLayout();
     leftLayout->setContentsMargins(0, 0, 0, 0);
 
+    m_today = new TodayAttendancePanel(this);
+    leftLayout->addWidget(m_today);
+    connect(m_today, &TodayAttendancePanel::recordChanged, this, &AttendanceMainWindow::reloadMonthData);
+    connect(m_today, &TodayAttendancePanel::editRequested, this, &AttendanceMainWindow::onDateClicked);
+    connect(m_today, &TodayAttendancePanel::activateRequested, this, &AttendanceMainWindow::raiseAndActivate);
     m_calendar = new CustomCalendarWidget();
     m_calendar->setLocale(QLocale::Chinese);
     m_calendar->setFirstDayOfWeek(Qt::Monday);
@@ -713,6 +719,7 @@ void AttendanceMainWindow::updateMonthlyStatistics()
                                                    .offsetEnabled = m_overtimeOffsetsMissingWorkCheckBox->isChecked(),
                                                    .targetMinutesPerDay = m_targetMinutesPerDay });
     m_statistics->setReport(m_monthlyReport);
+    m_today->refresh(currentGlobalSettings());
     updateCalendarAppearance();
 }
 

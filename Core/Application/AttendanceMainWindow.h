@@ -14,6 +14,7 @@ class QTimer;
 class QTimeEdit;
 class CustomCalendarWidget;
 class MonthlyStatisticsPanel;
+class TodayAttendancePanel;
 
 // 主窗口
 class AttendanceMainWindow final : public QMainWindow {
@@ -54,6 +55,7 @@ private:
 
     CustomCalendarWidget* m_calendar = nullptr;
     MonthlyStatisticsPanel* m_statistics = nullptr;
+    TodayAttendancePanel* m_today = nullptr;
     QCheckBox* m_hoursView = nullptr;
     QLabel* m_globalSettingsStatusLabel = nullptr;
     QLabel* m_globalSettingsErrorLabel = nullptr;

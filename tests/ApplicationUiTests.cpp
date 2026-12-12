@@ -642,6 +642,43 @@ namespace {
     {
         QSettings settings;
         settings.clear();
+        const auto today = QDate::currentDate();
+        {
+            AttendanceMainWindow window;
+            window.resize(720, 520);
+            window.show();
+            QApplication::processEvents();
+            auto* start = window.findChild<QPushButton*>(u"punchIn"_s);
+            expectTrue("one click starts shift",
+                       start && start->isEnabled() && clickWithoutUnexpectedMessageBox(*start));
+            const auto draft = AttendanceSettings::loadRecord(settings, today, { });
+            expectTrue("draft saved without departure",
+                       draft && draft->state == RecordState::Pending && !start->isEnabled());
+            auto* forecast = window.findChild<QLabel*>(u"todayProjection"_s);
+            expectTrue("live projection", forecast && forecast->text().contains(u"餐补 21:00"));
+            expectTrue("draft not counted",
+                       window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s)->text() == u"0 / 0 天");
+            window.findChild<QCheckBox*>(u"hoursView"_s)->click();
+            expectTrue("small window with forecast", window.width() == 720 && window.height() == 520);
+        }
+        {
+            TimeSettingDialog dialog(today);
+            auto* mode = dialog.findChild<QComboBox*>(u"recordState"_s);
+            expectTrue("draft reopens", mode && mode->currentIndex() == 1);
+            if (!mode) {
+                return;
+            }
+            mode->setCurrentIndex(0);
+            dialog.findChild<QTimeEdit*>(u"arrivalEdit"_s)->setTime(QTime(9, 0));
+            dialog.findChild<QCheckBox*>(u"nextDay"_s)->click();
+            dialog.findChild<QTimeEdit*>(u"departureEdit"_s)->setTime(QTime(1, 0));
+            expectTrue("overnight preview",
+                       dialog.findChild<QLabel*>(u"actualWorkValueLabel"_s)->text() == u"14小时30分钟");
+            expectTrue("manual finish",
+                       clickWithoutUnexpectedMessageBox(*dialog.findChild<QPushButton*>(u"primaryButton"_s)));
+        }
+        const auto closed = AttendanceSettings::loadRecord(settings, today, { });
+        expectTrue("manual finish persists", closed && closed->nextDay && closed->state == RecordState::Complete);
         const QDate first(2024, 2, 1);
         TimeSettingDialog leave(first);
         leave.findChild<QComboBox*>(u"dayType"_s)->setCurrentIndex(static_cast<int>(DayType::Leave));
