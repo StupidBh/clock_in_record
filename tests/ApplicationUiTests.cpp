@@ -1,4 +1,5 @@
 #include "Application/AttendanceMainWindow.h"
+#include "Application/Theme.h"
 #include "Calendar/CustomCalendarWidget.h"
 #include "Settings/AttendanceSettings.h"
 #include "Settings/TimeSettingDialog.h"
@@ -8,6 +9,8 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
+#include <QTableWidget>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFile>
@@ -687,6 +690,50 @@ namespace {
         const auto marker = AttendanceSettings::loadRecord(settings, first, { });
         expectTrue("leave has no punches",
                    marker && marker->state == RecordState::Marker && !marker->arrivalTime.isValid());
+        AttendanceMainWindow window;
+        window.show();
+        auto* calendar = window.findChild<CustomCalendarWidget*>();
+        calendar->setCurrentPage(2024, 2);
+        QApplication::processEvents();
+        auto* batch = window.findChild<QPushButton*>(u"batchEdit"_s);
+        QTimer::singleShot(0, &window, [&]() {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) {
+                return;
+            }
+            QTimer::singleShot(0, dialog, [&]() {
+                auto* confirm = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                expectTrue("preview skips leave and weekends", confirm && confirm->text().contains(u"20 天"));
+                if (confirm && confirm->button(QMessageBox::Yes)) {
+                    confirm->button(QMessageBox::Yes)->click();
+                }
+            });
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
+            dialog->close();
+        });
+        batch->click();
+        expectTrue("batch fills 20 remaining weekdays",
+                   window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s)->text() == u"20 / 20 天");
+        expectTrue("weekend skipped", !AttendanceSettings::hasRecord(settings, first.addDays(2)));
+        for (const auto scheme : { Qt::ColorScheme::Light, Qt::ColorScheme::Dark }) {
+            AttendanceTheme::apply(*qApp, scheme);
+            QApplication::processEvents();
+            const auto color = calendar->dateTextFormat(first.addDays(1)).background().color();
+            expectTrue("existing cells follow theme change",
+                       color ==
+                           AttendanceTheme::attendanceBackground(qApp->palette(), AttendanceTheme::DayTone::Normal));
+        }
+        QTimer::singleShot(0, &window, [&]() {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) {
+                return;
+            }
+            auto* table = dialog->findChild<QTableWidget*>(u"annualTable"_s);
+            expectTrue("annual has monthly hours",
+                       table && table->rowCount() == 12 && table->item(1, 2)->text() == u"160小时");
+            dialog->accept();
+        });
+        window.findChild<QPushButton*>(u"annualReport"_s)->click();
         settings.clear();
     }
 

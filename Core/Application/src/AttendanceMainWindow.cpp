@@ -13,6 +13,7 @@
 #include "Widgets/CollapsibleGroupBox.h"
 #include "Widgets/MonthlyStatisticsPanel.h"
 #include "Widgets/TodayAttendancePanel.h"
+#include "Widgets/AttendanceTools.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -313,7 +314,26 @@ void AttendanceMainWindow::setupUi()
     m_hoursView = new QCheckBox(u"工时视图"_s);
     m_hoursView->setObjectName(u"hoursView"_s);
     toolbar->addWidget(m_hoursView);
+    auto* batch = new QPushButton(u"批量编辑"_s);
+    batch->setObjectName(u"batchEdit"_s);
+    toolbar->addWidget(batch);
+    auto* annual = new QPushButton(u"年度统计"_s);
+    annual->setObjectName(u"annualReport"_s);
+    toolbar->addWidget(annual);
     mainLayout->addLayout(toolbar);
+    connect(batch, &QPushButton::clicked, this, [this]() {
+        if (!WorkTimeCalculator::hasValidSchedule(currentSchedule())) {
+            QMessageBox::warning(this, u"作息无效"_s, u"请先修正全局作息。"_s);
+            return;
+        }
+        const QDate first(m_calendar->yearShown(), m_calendar->monthShown(), 1);
+        if (AttendanceTools::editRange(this, first, currentSchedule())) {
+            reloadMonthData();
+        }
+    });
+    connect(annual, &QPushButton::clicked, this, [this]() {
+        AttendanceTools::showYear(this, m_calendar->yearShown(), currentGlobalSettings());
+    });
     connect(m_hoursView, &QCheckBox::toggled, this, &AttendanceMainWindow::updateCalendarAppearance);
 
     auto* const splitter = new QSplitter(Qt::Horizontal);

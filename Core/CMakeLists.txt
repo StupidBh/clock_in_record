@@ -29,6 +29,7 @@ target_sources(attendance_core
         Widgets/src/CollapsibleGroupBox.cpp
         Widgets/src/MonthlyStatisticsPanel.cpp
         Widgets/src/TodayAttendancePanel.cpp
+        Widgets/src/AttendanceTools.cpp
         PUBLIC
         FILE_SET public_headers
         TYPE HEADERS
@@ -43,6 +44,7 @@ target_sources(attendance_core
         Widgets/CollapsibleGroupBox.h
         Widgets/MonthlyStatisticsPanel.h
         Widgets/TodayAttendancePanel.h
+        Widgets/AttendanceTools.h
 )
 
 target_link_libraries(attendance_core PUBLIC
