@@ -16,7 +16,7 @@
 - `TimeSettingDialog` 编辑当天记录并预览计算结果。`AttendanceSettings` 通过 `QSettings`
   保存全局设置和每条记录的作息快照，负责旧格式迁移，并在活动存储槽损坏时尝试从备用槽恢复。[Settings/](Settings/)
 - `TodayAttendancePanel` 管理打卡和托盘提醒，`MonthlyStatisticsPanel` 展示统计与抵扣明细，`AttendanceTools` 负责批量编辑和年报。
-  `CollapsibleGroupBox` 展开和收起全局设置与单日作息详情。[Widgets/](Widgets/)
+  `CollapsibleGroupBox` 展开和收起单日作息详情。全局设置由主窗口的独立对话框维护，关闭时写入待保存的有效修改或恢复已保存设置。[Widgets/](Widgets/)
 - `WorkTimeCalculator` 计算单日原始工时。`MonthlyStatisticsCalculator` 按月汇总，`AttendanceFormatter` 生成界面文本，
   `MonthlyCsv` 将同一份月报写成 CSV 明细和合计。[Attendance/src/](Attendance/src/)
 

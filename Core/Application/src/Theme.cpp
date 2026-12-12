@@ -122,7 +122,7 @@ QLabel[statisticsRole="value"],
 QLabel[resultRole="value"] {
     font-weight: 600;
 }
-QLabel#statsMissingWorkValueLabel[tone="error"] {
+QLabel[tone="error"] {
     color: @ERROR@;
 }
 QLabel#statsTargetValueLabel[tone="warning"],
@@ -176,9 +176,6 @@ QScrollArea#inspectorScrollArea {
 QScrollArea#globalSettingsScrollArea,
 QScrollArea#globalSettingsScrollArea > QWidget > QWidget {
     background-color: transparent;
-}
-QFrame#inspectorSeparator {
-    color: @BORDER@;
 }
 QPushButton {
     color: @TEXT@;

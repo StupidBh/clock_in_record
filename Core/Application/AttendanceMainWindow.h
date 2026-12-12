@@ -10,6 +10,7 @@
 class QCheckBox;
 class QDoubleSpinBox;
 class QLabel;
+class QPushButton;
 class QTimer;
 class QTimeEdit;
 class CustomCalendarWidget;
@@ -38,6 +39,9 @@ private slots:
 
 private:
     void setupUi();
+    void setupSettingsDialog();
+    bool updateSettingsValidation();
+    void showSettingsError(const QString& message);
 
     void deleteAttendanceRecord(const QDate& date);
     void reloadMonthData();
@@ -59,6 +63,11 @@ private:
     QCheckBox* m_hoursView = nullptr;
     QLabel* m_globalSettingsStatusLabel = nullptr;
     QLabel* m_globalSettingsErrorLabel = nullptr;
+    QPushButton* m_settingsButton = nullptr;
+    QLabel* m_workError = nullptr;
+    QLabel* m_lunchError = nullptr;
+    QLabel* m_dinnerError = nullptr;
+    bool m_loadingSettings = false;
     QTimeEdit* m_globalWorkStartEdit = nullptr;
     QTimeEdit* m_globalWorkEndEdit = nullptr;
     QTimeEdit* m_globalLunchStartEdit = nullptr;

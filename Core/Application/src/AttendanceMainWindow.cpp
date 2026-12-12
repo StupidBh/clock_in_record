@@ -10,13 +10,13 @@
 #include "Calendar/CustomCalendarWidget.h"
 #include "Settings/AttendanceSettings.h"
 #include "Settings/TimeSettingDialog.h"
-#include "Widgets/CollapsibleGroupBox.h"
 #include "Widgets/MonthlyStatisticsPanel.h"
 #include "Widgets/TodayAttendancePanel.h"
 #include "Widgets/AttendanceTools.h"
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QDialog>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -172,11 +172,23 @@ namespace {
 
     QTimeEdit* addTimeEditor(QGridLayout& layout, const QStringView label, const int row)
     {
-        layout.addWidget(new QLabel(label.toString()), row, 0);
+        auto* caption = new QLabel(label.toString());
+        layout.addWidget(caption, row, 0);
         auto* const editor = new FocusWheelTimeEdit();
+        caption->setBuddy(editor);
         editor->setDisplayFormat(u"hh:mm"_s);
         layout.addWidget(editor, row, 1);
         return editor;
+    }
+
+    QLabel* addInlineError(QGridLayout& layout, int row, const QString& message)
+    {
+        auto* label = new QLabel(message);
+        label->setProperty("tone", u"error"_s);
+        label->setWordWrap(true);
+        label->hide();
+        layout.addWidget(label, row, 0, 1, 2);
+        return label;
     }
 
     void setStyleProperty(QWidget& widget, const char* const name, const QVariant& value)
@@ -320,6 +332,9 @@ void AttendanceMainWindow::setupUi()
     auto* annual = new QPushButton(u"年度统计"_s);
     annual->setObjectName(u"annualReport"_s);
     toolbar->addWidget(annual);
+    m_settingsButton = new QPushButton(u"全局设置"_s);
+    m_settingsButton->setObjectName(u"openSettings"_s);
+    toolbar->addWidget(m_settingsButton);
     mainLayout->addLayout(toolbar);
     connect(batch, &QPushButton::clicked, this, [this]() {
         if (!WorkTimeCalculator::hasValidSchedule(currentSchedule())) {
@@ -368,72 +383,8 @@ void AttendanceMainWindow::setupUi()
     connect(m_statistics, &MonthlyStatisticsPanel::editRequested, this, &AttendanceMainWindow::onDateClicked);
     connect(m_statistics, &MonthlyStatisticsPanel::exportRequested, this, &AttendanceMainWindow::exportMonthlyCsv);
 
-    auto* const separator = new QFrame();
-    separator->setObjectName(u"inspectorSeparator"_s);
-    separator->setFrameShape(QFrame::HLine);
-    rightLayout->addWidget(separator);
-
-    auto* const globalSettingsGroup = new CollapsibleGroupBox(u"全局工作时间设置"_s);
-    globalSettingsGroup->setObjectName(u"globalSettingsGroup"_s);
-
-    auto* const globalDetailsWidget = new QWidget();
-    auto* const globalDetailsLayout = new QVBoxLayout(globalDetailsWidget);
-    globalDetailsLayout->setContentsMargins(0, 0, 0, 0);
-    globalDetailsLayout->setSpacing(10);
-
-    const SettingsSection schedule = createSettingsSection(u"新记录的默认作息"_s);
-    m_globalWorkStartEdit = addTimeEditor(*schedule.layout, u"上班时间"_s, 1);
-    m_globalWorkStartEdit->setObjectName(u"globalWorkStartEdit"_s);
-    m_globalWorkEndEdit = addTimeEditor(*schedule.layout, u"下班时间"_s, 2);
-    m_globalLunchStartEdit = addTimeEditor(*schedule.layout, u"午餐开始"_s, 3);
-    m_globalLunchEndEdit = addTimeEditor(*schedule.layout, u"午餐结束"_s, 4);
-    m_globalDinnerStartEdit = addTimeEditor(*schedule.layout, u"晚餐开始"_s, 5);
-    m_globalDinnerEndEdit = addTimeEditor(*schedule.layout, u"晚餐结束"_s, 6);
-    m_globalMealSubsidyTimeEdit = addTimeEditor(*schedule.layout, u"餐补起算时间"_s, 7);
-    globalDetailsLayout->addWidget(schedule.widget);
-
-    const SettingsSection rules = createSettingsSection(u"适用于历史记录的统计规则"_s);
-    m_mealSubsidyEnabledCheckBox = new QCheckBox(u"启用餐补统计"_s);
-    rules.layout->addWidget(m_mealSubsidyEnabledCheckBox, 1, 0, 1, 2);
-    rules.layout->addWidget(new QLabel(u"日均加班目标"_s), 2, 0);
-    m_targetOvertimeHoursSpinBox = new FocusWheelDoubleSpinBox();
-    m_targetOvertimeHoursSpinBox->setObjectName(u"targetOvertimeHoursSpinBox"_s);
-    m_targetOvertimeHoursSpinBox->setRange(0.0, 24.0);
-    m_targetOvertimeHoursSpinBox->setDecimals(2);
-    m_targetOvertimeHoursSpinBox->setSingleStep(0.5);
-    m_targetOvertimeHoursSpinBox->setSuffix(u" 小时"_s);
-    rules.layout->addWidget(m_targetOvertimeHoursSpinBox, 2, 1);
-    m_overtimeOffsetsMissingWorkCheckBox = new QCheckBox(u"加班抵扣缺少的标准工时"_s);
-    m_overtimeOffsetsMissingWorkCheckBox->setObjectName(u"overtimeOffsetsMissingWorkCheckBox"_s);
-    rules.layout->addWidget(m_overtimeOffsetsMissingWorkCheckBox, 3, 0, 1, 2);
-    globalDetailsLayout->addWidget(rules.widget);
-
-    m_globalSettingsStatusLabel = new QLabel(u"设置自动保存"_s);
-    m_globalSettingsStatusLabel->setObjectName(u"settingsStatusLabel"_s);
-    globalDetailsLayout->addWidget(m_globalSettingsStatusLabel);
-
-    m_globalSettingsErrorLabel = new QLabel();
-    m_globalSettingsErrorLabel->setObjectName(u"settingsErrorLabel"_s);
-    m_globalSettingsErrorLabel->setWordWrap(true);
-    m_globalSettingsErrorLabel->setVisible(false);
-    globalDetailsLayout->addWidget(m_globalSettingsErrorLabel);
-
-    auto* const globalSettingsScrollArea = new QScrollArea();
-    globalSettingsScrollArea->setObjectName(u"globalSettingsScrollArea"_s);
-    globalSettingsScrollArea->setWidgetResizable(true);
-    globalSettingsScrollArea->setFrameShape(QFrame::NoFrame);
-    globalSettingsScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    globalSettingsScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    globalSettingsScrollArea->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
-    globalSettingsScrollArea->setMinimumHeight(120);
-    globalSettingsScrollArea->setWidget(globalDetailsWidget);
-
-    auto* const globalSettingsContentLayout = new QVBoxLayout();
-    globalSettingsContentLayout->setContentsMargins(0, 0, 0, 0);
-    globalSettingsContentLayout->addWidget(globalSettingsScrollArea);
-    globalSettingsGroup->setContentLayout(globalSettingsContentLayout);
-    rightLayout->addWidget(globalSettingsGroup, 1);
-    rightLayout->setAlignment(globalSettingsGroup, Qt::AlignTop);
+    rightLayout->addStretch();
+    setupSettingsDialog();
 
     auto* const inspectorScrollArea = new QScrollArea();
     inspectorScrollArea->setObjectName(u"inspectorScrollArea"_s);
@@ -455,6 +406,96 @@ void AttendanceMainWindow::setupUi()
     connect(m_calendar, &CustomCalendarWidget::editRequested, this, &AttendanceMainWindow::onDateClicked);
     connect(m_calendar, &QCalendarWidget::currentPageChanged, this, &AttendanceMainWindow::onMonthChanged);
     connect(m_calendar, &CustomCalendarWidget::deleteRequested, this, &AttendanceMainWindow::onDeleteRequested);
+    reloadMonthData();
+}
+
+void AttendanceMainWindow::setupSettingsDialog()
+{
+    auto* dialog = new QDialog(this);
+    dialog->setObjectName(u"globalSettingsDialog"_s);
+    dialog->setWindowTitle(u"全局设置"_s);
+    dialog->resize(420, 600);
+    auto* layout = new QVBoxLayout(dialog);
+    layout->setContentsMargins(16, 12, 16, 12);
+    layout->setSpacing(12);
+    connect(m_settingsButton, &QPushButton::clicked, dialog, &QDialog::open);
+
+    auto* const globalDetailsWidget = new QWidget();
+    auto* const globalDetailsLayout = new QVBoxLayout(globalDetailsWidget);
+    globalDetailsLayout->setContentsMargins(0, 0, 0, 0);
+    globalDetailsLayout->setSpacing(10);
+
+    const SettingsSection schedule = createSettingsSection(u"新记录的默认作息"_s);
+    m_globalWorkStartEdit = addTimeEditor(*schedule.layout, u"上班时间"_s, 1);
+    m_globalWorkStartEdit->setObjectName(u"globalWorkStartEdit"_s);
+    m_globalWorkEndEdit = addTimeEditor(*schedule.layout, u"下班时间"_s, 2);
+    m_workError = addInlineError(*schedule.layout, 3, u"下班时间必须晚于上班时间。"_s);
+    m_globalLunchStartEdit = addTimeEditor(*schedule.layout, u"午餐开始"_s, 4);
+    m_globalLunchEndEdit = addTimeEditor(*schedule.layout, u"午餐结束"_s, 5);
+    m_lunchError = addInlineError(*schedule.layout, 6, u"午餐结束时间必须晚于开始时间。"_s);
+    m_globalDinnerStartEdit = addTimeEditor(*schedule.layout, u"晚餐开始"_s, 7);
+    m_globalDinnerEndEdit = addTimeEditor(*schedule.layout, u"晚餐结束"_s, 8);
+    m_dinnerError = addInlineError(*schedule.layout, 9, u"晚餐结束时间必须晚于开始时间。"_s);
+    m_globalMealSubsidyTimeEdit = addTimeEditor(*schedule.layout, u"餐补起算时间"_s, 10);
+    globalDetailsLayout->addWidget(schedule.widget);
+
+    const SettingsSection rules = createSettingsSection(u"适用于历史记录的统计规则"_s);
+    m_mealSubsidyEnabledCheckBox = new QCheckBox(u"启用餐补统计"_s);
+    rules.layout->addWidget(m_mealSubsidyEnabledCheckBox, 1, 0, 1, 2);
+    auto* targetLabel = new QLabel(u"日均加班目标"_s);
+    rules.layout->addWidget(targetLabel, 2, 0);
+    m_targetOvertimeHoursSpinBox = new FocusWheelDoubleSpinBox();
+    targetLabel->setBuddy(m_targetOvertimeHoursSpinBox);
+    m_targetOvertimeHoursSpinBox->setObjectName(u"targetOvertimeHoursSpinBox"_s);
+    m_targetOvertimeHoursSpinBox->setRange(0.0, 24.0);
+    m_targetOvertimeHoursSpinBox->setDecimals(2);
+    m_targetOvertimeHoursSpinBox->setSingleStep(0.5);
+    m_targetOvertimeHoursSpinBox->setSuffix(u" 小时"_s);
+    rules.layout->addWidget(m_targetOvertimeHoursSpinBox, 2, 1);
+    m_overtimeOffsetsMissingWorkCheckBox = new QCheckBox(u"加班抵扣缺少的标准工时"_s);
+    m_overtimeOffsetsMissingWorkCheckBox->setObjectName(u"overtimeOffsetsMissingWorkCheckBox"_s);
+    rules.layout->addWidget(m_overtimeOffsetsMissingWorkCheckBox, 3, 0, 1, 2);
+    globalDetailsLayout->addWidget(rules.widget);
+
+    m_globalSettingsStatusLabel = new QLabel(u"设置自动保存"_s);
+    m_globalSettingsStatusLabel->setObjectName(u"settingsStatusLabel"_s);
+
+    m_globalSettingsErrorLabel = new QLabel();
+    m_globalSettingsErrorLabel->setObjectName(u"settingsErrorLabel"_s);
+    m_globalSettingsErrorLabel->setWordWrap(true);
+    m_globalSettingsErrorLabel->setVisible(false);
+
+    auto* const globalSettingsScrollArea = new QScrollArea();
+    globalSettingsScrollArea->setObjectName(u"globalSettingsScrollArea"_s);
+    globalSettingsScrollArea->setWidgetResizable(true);
+    globalSettingsScrollArea->setFrameShape(QFrame::NoFrame);
+    globalSettingsScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    globalSettingsScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    globalSettingsScrollArea->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
+    globalSettingsScrollArea->setMinimumHeight(120);
+    globalSettingsScrollArea->setWidget(globalDetailsWidget);
+
+    dialog->setMinimumWidth(360);
+    layout->addWidget(globalSettingsScrollArea, 1);
+    auto* footer = new QHBoxLayout();
+    footer->addWidget(m_globalSettingsStatusLabel, 1);
+    footer->addWidget(m_globalSettingsErrorLabel, 1);
+    auto* close = new QPushButton(u"关闭"_s);
+    footer->addWidget(close);
+    layout->addLayout(footer);
+    connect(close, &QPushButton::clicked, dialog, &QDialog::accept);
+    connect(dialog, &QDialog::finished, this, [this]() {
+        if (!WorkTimeCalculator::hasValidSchedule(currentSchedule())) {
+            loadGlobalSettings();
+            updateSettingsValidation();
+            m_globalSettingsStatusLabel->setText(u"已恢复上次保存的设置"_s);
+            if (!m_settingsButton->toolTip().isEmpty()) {
+                showSettingsError(m_settingsButton->toolTip());
+            }
+            scheduleMonthlyStatisticsUpdate();
+        }
+        flushPendingGlobalSettings();
+    });
 
     m_globalSettingsSaveTimer = new QTimer(this);
     m_globalSettingsSaveTimer->setObjectName(u"globalSettingsSaveTimer"_s);
@@ -464,9 +505,7 @@ void AttendanceMainWindow::setupUi()
 
     loadGlobalSettings();
     if (!migrateLegacyRecordsToCurrentSchedule()) {
-        m_globalSettingsStatusLabel->setVisible(false);
-        m_globalSettingsErrorLabel->setVisible(true);
-        m_globalSettingsErrorLabel->setText(u"历史考勤记录无法完成迁移，请检查设置存储权限。"_s);
+        showSettingsError(u"历史考勤记录无法完成迁移，请检查设置存储权限。"_s);
     }
 
     const std::array timeEditors {
@@ -483,11 +522,12 @@ void AttendanceMainWindow::setupUi()
             this,
             &AttendanceMainWindow::onGlobalSettingsChanged);
     connect(m_targetOvertimeHoursSpinBox, &QDoubleSpinBox::valueChanged, this, [this](double hours) {
+        if (m_loadingSettings) {
+            return;
+        }
         m_targetMinutesPerDay = qRound(hours * 60.0);
         onGlobalSettingsChanged();
     });
-
-    reloadMonthData();
 }
 
 void AttendanceMainWindow::deleteAttendanceRecord(const QDate& date)
@@ -503,6 +543,7 @@ void AttendanceMainWindow::deleteAttendanceRecord(const QDate& date)
 
 void AttendanceMainWindow::loadGlobalSettings()
 {
+    m_loadingSettings = true;
     QSettings settings;
     const AttendanceSettings::GlobalSettings globalSettings = AttendanceSettings::loadGlobalSettings(settings);
     const WorkSchedule& globalDefaults = globalSettings.schedule;
@@ -519,12 +560,11 @@ void AttendanceMainWindow::loadGlobalSettings()
     m_overtimeOffsetsMissingWorkCheckBox->setChecked(globalSettings.overtimeOffsetsMissingWork);
     m_targetMinutesPerDay = globalSettings.targetOvertimeMinutes;
     m_targetOvertimeHoursSpinBox->setValue(globalSettings.targetOvertimeMinutes / 60.0);
+    m_loadingSettings = false;
 
     if (globalSettings.requiresRepair) {
         if (!saveGlobalSettings()) {
-            m_globalSettingsStatusLabel->setVisible(false);
-            m_globalSettingsErrorLabel->setVisible(true);
-            m_globalSettingsErrorLabel->setText(u"全局设置无法保存，请检查设置存储权限。"_s);
+            showSettingsError(u"全局设置无法保存，请检查设置存储权限。"_s);
         }
     }
 }
@@ -545,9 +585,17 @@ bool AttendanceMainWindow::saveGlobalSettings()
     return AttendanceSettings::saveGlobalSettings(settings, currentGlobalSettings());
 }
 
-void AttendanceMainWindow::onGlobalSettingsChanged()
+bool AttendanceMainWindow::updateSettingsValidation()
 {
     const auto errors = WorkTimeCalculator::validateSchedule(currentSchedule());
+    m_workError->setVisible(errors.workRange);
+    m_lunchError->setVisible(errors.lunchRange);
+    m_dinnerError->setVisible(errors.dinnerRange);
+    const bool overlap = errors.lunchRange && errors.dinnerRange &&
+                         m_globalLunchStartEdit->time() < m_globalLunchEndEdit->time() &&
+                         m_globalDinnerStartEdit->time() < m_globalDinnerEndEdit->time();
+    m_lunchError->setText(overlap ? u"午餐与晚餐时间不能重叠。"_s : u"午餐结束时间必须晚于开始时间。"_s);
+    m_dinnerError->setText(overlap ? u"午餐与晚餐时间不能重叠。"_s : u"晚餐结束时间必须晚于开始时间。"_s);
     setStyleProperty(*m_globalWorkStartEdit, "validationError", errors.workRange);
     setStyleProperty(*m_globalWorkEndEdit, "validationError", errors.workRange);
     setStyleProperty(*m_globalLunchStartEdit, "validationError", errors.lunchRange);
@@ -558,9 +606,17 @@ void AttendanceMainWindow::onGlobalSettingsChanged()
     const bool isValid = !errors.any();
     m_globalSettingsErrorLabel->setVisible(!isValid);
     m_globalSettingsStatusLabel->setVisible(isValid);
-    if (!isValid) {
+    return isValid;
+}
+
+void AttendanceMainWindow::onGlobalSettingsChanged()
+{
+    if (m_loadingSettings) {
+        return;
+    }
+    if (!updateSettingsValidation()) {
         m_globalSettingsSaveTimer->stop();
-        m_globalSettingsErrorLabel->setText(u"结束时间必须晚于开始时间，且午餐与晚餐时间不能重叠。"_s);
+        m_globalSettingsErrorLabel->setText(u"作息无效，关闭将放弃未保存的更改。"_s);
         return;
     }
 
@@ -570,15 +626,24 @@ void AttendanceMainWindow::onGlobalSettingsChanged()
     scheduleMonthlyStatisticsUpdate();
 }
 
+void AttendanceMainWindow::showSettingsError(const QString& message)
+{
+    m_globalSettingsStatusLabel->hide();
+    m_globalSettingsErrorLabel->show();
+    m_globalSettingsErrorLabel->setText(message);
+    m_settingsButton->setText(u"设置异常"_s);
+    m_settingsButton->setToolTip(message);
+}
+
 void AttendanceMainWindow::persistGlobalSettings()
 {
     if (!saveGlobalSettings()) {
-        m_globalSettingsStatusLabel->setVisible(false);
-        m_globalSettingsErrorLabel->setVisible(true);
-        m_globalSettingsErrorLabel->setText(u"全局设置无法保存，请检查设置存储权限。"_s);
+        showSettingsError(u"全局设置无法保存，请检查设置存储权限。"_s);
         return;
     }
 
+    m_settingsButton->setText(u"全局设置"_s);
+    m_settingsButton->setToolTip({ });
     m_globalSettingsStatusLabel->setText(u"已保存"_s);
 }
 

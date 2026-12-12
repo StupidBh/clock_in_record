@@ -3,6 +3,7 @@
 #include "Calendar/CustomCalendarWidget.h"
 #include "Settings/AttendanceSettings.h"
 #include "Settings/TimeSettingDialog.h"
+#include "Widgets/MonthlyStatisticsPanel.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -160,15 +161,10 @@ namespace {
                        settingsScrollArea->verticalScrollBarPolicy() == Qt::ScrollBarAsNeeded);
         }
 
-        auto* const globalSettingsGroup = window.findChild<QWidget*>(u"globalSettingsGroup"_s);
-        auto* const inspectorSeparator = window.findChild<QWidget*>(u"inspectorSeparator"_s);
-        expectTrue("global settings group exists", globalSettingsGroup != nullptr);
-        if (globalSettingsGroup && settingsScrollArea) {
-            expectTrue("settings scroll area stays inside global settings",
-                       globalSettingsGroup->isAncestorOf(settingsScrollArea));
-            expectTrue("collapsed settings use fixed height",
-                       globalSettingsGroup->sizePolicy().verticalPolicy() == QSizePolicy::Fixed);
-        }
+        auto* const settingsDialog = window.findChild<QDialog*>(u"globalSettingsDialog"_s);
+        expectTrue("settings scroll independently of inspector",
+                   settingsDialog && settingsScrollArea && inspector &&
+                       settingsScrollArea->window() == settingsDialog && !inspector->isAncestorOf(settingsScrollArea));
 
         auto* counts = window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s);
         expectTrue("attendance and target counts displayed", counts && counts->text() == u"0 / 0 天");
@@ -292,27 +288,16 @@ namespace {
         auto* const settingsStatus = window.findChild<QLabel*>(u"settingsStatusLabel"_s);
         expectTrue("settings persistence status exists", settingsStatus != nullptr);
 
-        auto* const settingsToggle = window.findChild<QToolButton*>(u"collapsibleToggleButton"_s);
-        expectTrue("settings toggle exists", settingsToggle != nullptr);
-        if (settingsToggle) {
-            expectTrue("settings initially collapsed", settingsToggle->arrowType() == Qt::RightArrow);
+        auto* const settingsToggle = window.findChild<QPushButton*>(u"openSettings"_s);
+        expectTrue("settings command exists", settingsToggle && settingsDialog);
+        if (settingsToggle && settingsDialog) {
+            expectTrue("settings initially hidden", settingsDialog->isHidden());
             window.resize(window.minimumSize());
             window.show();
+            settingsDialog->resize(380, 320);
+            settingsToggle->click();
             QApplication::processEvents();
-            if (globalSettingsGroup && inspectorSeparator) {
-                const int distanceFromSeparator = globalSettingsGroup->y() - inspectorSeparator->geometry().bottom();
-                expectTrue("collapsed settings stay directly below statistics",
-                           distanceFromSeparator > 0 && distanceFromSeparator <= 24);
-            }
-            const int collapsedToggleY = settingsToggle->mapTo(&window, QPoint()).y();
-            settingsToggle->setChecked(true);
-            QApplication::processEvents();
-            expectTrue("settings expands with standard arrow", settingsToggle->arrowType() == Qt::DownArrow);
-            expectTrue("expanded settings use remaining height",
-                       globalSettingsGroup &&
-                           globalSettingsGroup->sizePolicy().verticalPolicy() == QSizePolicy::Expanding);
-            expectTrue("settings header stays in place when expanded",
-                       settingsToggle->mapTo(&window, QPoint()).y() == collapsedToggleY);
+            expectTrue("settings opens independently", settingsDialog->isVisible() && settingsDialog->isModal());
             if (inspector && settingsScrollArea) {
                 expectTrue("normal window keeps inspector fixed", inspector->verticalScrollBar()->maximum() == 0);
                 expectTrue("expanded settings scroll internally",
@@ -343,7 +328,7 @@ namespace {
                                overtimeTarget->value() == originalOvertimeTarget);
 
                     settingsScrollArea->ensureWidgetVisible(workStartEdit);
-                    window.raiseAndActivate();
+                    settingsDialog->activateWindow();
                     workStartEdit->setFocus();
                     QElapsedTimer wait;
                     wait.start();
@@ -351,18 +336,44 @@ namespace {
                         QApplication::processEvents(QEventLoop::AllEvents, 20);
                     }
                     expectTrue("focused wheel test acquired editor focus",
-                               window.isActiveWindow() && workStartEdit->hasFocus());
+                               settingsDialog->isActiveWindow() && workStartEdit->hasFocus());
                     workStartEdit->setCurrentSection(QDateTimeEdit::MinuteSection);
                     sendWheelEvent(*workStartEdit, 120);
                     expectTrue("focused time editor accepts wheel", workStartEdit->time() != originalWorkStart);
                     workStartEdit->setTime(originalWorkStart);
+                    workStartEdit->setTime(QTime(23, 59));
+                    QApplication::processEvents();
+                    auto* error = settingsDialog->findChild<QLabel*>(u"settingsErrorLabel"_s);
+                    settingsScrollArea->verticalScrollBar()->setValue(
+                        settingsScrollArea->verticalScrollBar()->maximum());
+                    expectTrue("invalid schedule visible outside scroll area",
+                               error && error->isVisible() && !error->visibleRegion().isEmpty() &&
+                                   !settingsScrollArea->isAncestorOf(error) &&
+                                   workStartEdit->property("validationError").toBool());
+                    settingsDialog->reject();
+                    settingsToggle->click();
+                    expectTrue("reopening restores saved schedule",
+                               workStartEdit->time() == originalWorkStart && error->isHidden() &&
+                                   !window.findChild<QTimer*>(u"globalSettingsSaveTimer"_s)->isActive());
                 }
 
-                window.setMinimumSize(300, 300);
-                window.resize(720, 300);
+                settingsDialog->close();
+                inspector->setMaximumHeight(200);
+                QApplication::processEvents(); // Finish the settings rollback before installing the long report.
+                MonthlyReport longReport;
+                longReport.month = QDate(2026, 1, 1);
+                for (int i = 0; i < 31; ++i) {
+                    longReport.days.insert(longReport.month.addDays(i), std::nullopt);
+                }
+                window.findChild<MonthlyStatisticsPanel*>()->setReport(longReport);
                 QApplication::processEvents();
-                expectTrue("short window enables inspector fallback scrolling",
-                           inspector->verticalScrollBar()->maximum() > 0);
+                auto* warning = inspector->findChild<QLabel*>(u"unreadableDatesLabel"_s);
+                inspector->verticalScrollBar()->setValue(inspector->verticalScrollBar()->maximum());
+                expectTrue("long unreadable list enables inspector fallback scrolling",
+                           inspector->verticalScrollBar()->maximum() > 0 && warning->isVisible() &&
+                               warning->height() >= warning->heightForWidth(warning->width()) &&
+                               warning->mapTo(inspector->viewport(), warning->rect().bottomLeft()).y() <
+                                   inspector->viewport()->height());
             }
         }
     }
