@@ -1,0 +1,30 @@
+#pragma once
+#include "Attendance/MonthlyStatisticsCalculator.h"
+#include <QWidget>
+
+class QLabel;
+class QProgressBar;
+class QPushButton;
+
+class MonthlyStatisticsPanel final : public QWidget {
+    Q_OBJECT
+public:
+    explicit MonthlyStatisticsPanel(QWidget* parent = nullptr);
+    void setReport(const MonthlyReport& report);
+signals:
+    void exportRequested();
+    void editRequested(QDate date);
+
+private:
+    QLabel* m_period;
+    QLabel* m_days;
+    QLabel* m_actual;
+    QLabel* m_total;
+    QLabel* m_average;
+    QLabel* m_missing;
+    QLabel* m_meals;
+    QLabel* m_target;
+    QLabel* m_warning;
+    QProgressBar* m_progress;
+    QPushButton* m_details;
+};

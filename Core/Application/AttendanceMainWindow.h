@@ -13,6 +13,7 @@ class QLabel;
 class QTimer;
 class QTimeEdit;
 class CustomCalendarWidget;
+class MonthlyStatisticsPanel;
 
 // 主窗口
 class AttendanceMainWindow final : public QMainWindow {
@@ -52,15 +53,7 @@ private:
     [[nodiscard]] AttendanceSettings::GlobalSettings currentGlobalSettings() const;
 
     CustomCalendarWidget* m_calendar = nullptr;
-    QLabel* m_statsPeriodLabel = nullptr;
-    QLabel* m_unreadableDatesLabel = nullptr;
-    QLabel* m_statsOvertimeLabel = nullptr;
-    QLabel* m_statsOvertimeValueLabel = nullptr;
-    QLabel* m_statsTargetLabel = nullptr;
-    QLabel* m_statsTargetValueLabel = nullptr;
-    QLabel* m_statsMissingWorkValueLabel = nullptr;
-    QLabel* m_statsMealLabel = nullptr;
-    QLabel* m_statsMealValueLabel = nullptr;
+    MonthlyStatisticsPanel* m_statistics = nullptr;
     QLabel* m_globalSettingsStatusLabel = nullptr;
     QLabel* m_globalSettingsErrorLabel = nullptr;
     QTimeEdit* m_globalWorkStartEdit = nullptr;

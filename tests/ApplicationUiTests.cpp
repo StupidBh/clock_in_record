@@ -165,8 +165,8 @@ namespace {
                        globalSettingsGroup->sizePolicy().verticalPolicy() == QSizePolicy::Fixed);
         }
 
-        expectFalse("target day count is displayed",
-                    window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s) != nullptr);
+        auto* counts = window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s);
+        expectTrue("attendance and target counts displayed", counts && counts->text() == u"0 / 0 天");
         auto* const statisticsValue = window.findChild<QLabel*>(u"statsOvertimeValueLabel"_s);
         expectTrue("structured statistics exist", statisticsValue != nullptr);
         if (statisticsValue) {

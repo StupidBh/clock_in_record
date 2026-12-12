@@ -11,6 +11,7 @@
 #include "Settings/AttendanceSettings.h"
 #include "Settings/TimeSettingDialog.h"
 #include "Widgets/CollapsibleGroupBox.h"
+#include "Widgets/MonthlyStatisticsPanel.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -144,24 +145,6 @@ namespace {
             return std::nullopt;
         }
         return requestedMonth;
-    }
-
-    struct StatisticRow
-    {
-        QLabel* label;
-        QLabel* value;
-    };
-
-    [[nodiscard]] StatisticRow addStatisticRow(QGridLayout& layout, const QStringView text, const int row)
-    {
-        auto* const label = new QLabel(text.toString());
-        label->setProperty("statisticsRole", u"metric"_s);
-        auto* const value = new QLabel();
-        value->setProperty("statisticsRole", u"value"_s);
-        value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        layout.addWidget(label, row, 0);
-        layout.addWidget(value, row, 1);
-        return { .label = label, .value = value };
     }
 
     struct SettingsSection
@@ -346,53 +329,10 @@ void AttendanceMainWindow::setupUi()
     rightLayout->setContentsMargins(16, 14, 16, 16);
     rightLayout->setSpacing(12);
 
-    auto* const statsHeaderLayout = new QHBoxLayout();
-    statsHeaderLayout->setContentsMargins(0, 0, 0, 0);
-    auto* const statsTitleLabel = new QLabel(u"月度统计"_s);
-    statsTitleLabel->setObjectName(u"sectionTitleLabel"_s);
-    statsHeaderLayout->addWidget(statsTitleLabel);
-    statsHeaderLayout->addStretch();
-    m_statsPeriodLabel = new QLabel();
-    m_statsPeriodLabel->setObjectName(u"statisticsPeriodLabel"_s);
-    statsHeaderLayout->addWidget(m_statsPeriodLabel);
-    auto* exportButton = new QPushButton(u"导出 CSV"_s);
-    exportButton->setObjectName(u"exportMonthlyCsvButton"_s);
-    statsHeaderLayout->addWidget(exportButton);
-    connect(exportButton, &QPushButton::clicked, this, &AttendanceMainWindow::exportMonthlyCsv);
-    rightLayout->addLayout(statsHeaderLayout);
-
-    auto* const statisticsWidget = new QWidget();
-    statisticsWidget->setObjectName(u"statisticsGrid"_s);
-    auto* const statisticsLayout = new QGridLayout(statisticsWidget);
-    statisticsLayout->setContentsMargins(0, 2, 0, 4);
-    statisticsLayout->setHorizontalSpacing(16);
-    statisticsLayout->setVerticalSpacing(8);
-    statisticsLayout->setColumnStretch(1, 1);
-
-    const StatisticRow overtimeRow = addStatisticRow(*statisticsLayout, u"日均加班"_s, 1);
-    m_statsOvertimeLabel = overtimeRow.label;
-    m_statsOvertimeLabel->setObjectName(u"statsOvertimeLabel"_s);
-    m_statsOvertimeValueLabel = overtimeRow.value;
-    m_statsOvertimeValueLabel->setObjectName(u"statsOvertimeValueLabel"_s);
-    const StatisticRow targetRow = addStatisticRow(*statisticsLayout, u"本月加班目标"_s, 0);
-    m_statsTargetLabel = targetRow.label;
-    m_statsTargetValueLabel = targetRow.value;
-    m_statsTargetValueLabel->setObjectName(u"statsTargetValueLabel"_s);
-    m_statsMissingWorkValueLabel = addStatisticRow(*statisticsLayout, u"标准工时缺口"_s, 2).value;
-    m_statsMissingWorkValueLabel->setObjectName(u"statsMissingWorkValueLabel"_s);
-    const StatisticRow mealRow = addStatisticRow(*statisticsLayout, u"餐补"_s, 3);
-    m_statsMealLabel = mealRow.label;
-    m_statsMealValueLabel = mealRow.value;
-    m_statsMealValueLabel->setObjectName(u"statsMealValueLabel"_s);
-    rightLayout->addWidget(statisticsWidget);
-    m_unreadableDatesLabel = new QLabel();
-    m_unreadableDatesLabel->setObjectName(u"unreadableDatesLabel"_s);
-    m_unreadableDatesLabel->setWordWrap(true);
-    m_unreadableDatesLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
-    rightLayout->addWidget(m_unreadableDatesLabel);
-    connect(m_unreadableDatesLabel, &QLabel::linkActivated, this, [this](const QString& isoDate) {
-        onDateClicked(QDate::fromString(isoDate, Qt::ISODate));
-    });
+    m_statistics = new MonthlyStatisticsPanel();
+    rightLayout->addWidget(m_statistics);
+    connect(m_statistics, &MonthlyStatisticsPanel::editRequested, this, &AttendanceMainWindow::onDateClicked);
+    connect(m_statistics, &MonthlyStatisticsPanel::exportRequested, this, &AttendanceMainWindow::exportMonthlyCsv);
 
     auto* const separator = new QFrame();
     separator->setObjectName(u"inspectorSeparator"_s);
@@ -718,60 +658,7 @@ void AttendanceMainWindow::updateMonthlyStatistics()
                                                  { .mealEnabled = m_mealSubsidyEnabledCheckBox->isChecked(),
                                                    .offsetEnabled = m_overtimeOffsetsMissingWorkCheckBox->isChecked(),
                                                    .targetMinutesPerDay = m_targetMinutesPerDay });
-    const auto& statistics = m_monthlyReport.totals;
-    const bool mealSubsidyEnabled = m_monthlyReport.rules.mealEnabled;
-    const int targetMinutesPerDay = m_monthlyReport.rules.targetMinutesPerDay;
-
-    QStringList unreadableDates;
-    for (const auto& [date, day] : std::as_const(m_monthlyReport.days).asKeyValueRange()) {
-        if (!day) {
-            unreadableDates.append(u"<a href=\"%1\">%1</a>"_s.arg(date.toString(Qt::ISODate)));
-        }
-    }
-    m_unreadableDatesLabel->setText(
-        u"本月有 %1 条记录无法读取，统计仅包含可读记录。<br>%2"_s.arg(unreadableDates.size())
-            .arg(unreadableDates.join(u"、")));
-    m_unreadableDatesLabel->setVisible(!unreadableDates.isEmpty());
-    m_statsPeriodLabel->setText(u"%1年%2月"_s.arg(month.year()).arg(month.month()));
-    m_statsMissingWorkValueLabel->setText(AttendanceFormatter::formatMinutes(statistics.missingWorkMinutes));
-    setStyleProperty(*m_statsMissingWorkValueLabel,
-                     "tone",
-                     statistics.missingWorkMinutes > 0 ? u"error"_s : u"neutral"_s);
-
-    const bool hasOvertimeTarget = targetMinutesPerDay > 0;
-    m_statsTargetLabel->setVisible(hasOvertimeTarget);
-    m_statsTargetValueLabel->setVisible(hasOvertimeTarget);
-    if (const auto average = statistics.averageOvertimeMinutes(); hasOvertimeTarget && average) {
-        m_statsOvertimeLabel->setText(u"日均加班"_s);
-        const int averageOvertimeMinutes = qRound(*average);
-        m_statsOvertimeValueLabel->setText(AttendanceFormatter::formatMinutes(averageOvertimeMinutes));
-
-        const int targetDifference = statistics.targetDifference(targetMinutesPerDay);
-        if (targetDifference < 0) {
-            m_statsTargetValueLabel->setText(u"还差 %1"_s.arg(AttendanceFormatter::formatMinutes(-targetDifference)));
-            setStyleProperty(*m_statsTargetValueLabel, "tone", u"warning"_s);
-        }
-        else if (targetDifference > 0) {
-            m_statsTargetValueLabel->setText(u"超出 %1"_s.arg(AttendanceFormatter::formatMinutes(targetDifference)));
-            setStyleProperty(*m_statsTargetValueLabel, "tone", u"positive"_s);
-        }
-        else {
-            m_statsTargetValueLabel->setText(u"已达标"_s);
-            setStyleProperty(*m_statsTargetValueLabel, "tone", u"positive"_s);
-        }
-    }
-    else {
-        m_statsOvertimeLabel->setText(u"总加班"_s);
-        m_statsOvertimeValueLabel->setText(AttendanceFormatter::formatMinutes(statistics.overtimeMinutes));
-        if (hasOvertimeTarget) {
-            m_statsTargetValueLabel->setText(u"--"_s);
-            setStyleProperty(*m_statsTargetValueLabel, "tone", u"neutral"_s);
-        }
-    }
-
-    m_statsMealLabel->setVisible(mealSubsidyEnabled);
-    m_statsMealValueLabel->setVisible(mealSubsidyEnabled);
-    m_statsMealValueLabel->setText(u"%1次"_s.arg(statistics.mealSubsidyCount));
+    m_statistics->setReport(m_monthlyReport);
 }
 
 void AttendanceMainWindow::scheduleMonthlyStatisticsUpdate()

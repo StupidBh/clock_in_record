@@ -27,6 +27,7 @@ target_sources(attendance_core
         Settings/src/AttendanceSettings.cpp
         Settings/src/TimeSettingDialog.cpp
         Widgets/src/CollapsibleGroupBox.cpp
+        Widgets/src/MonthlyStatisticsPanel.cpp
         PUBLIC
         FILE_SET public_headers
         TYPE HEADERS
@@ -39,6 +40,7 @@ target_sources(attendance_core
         Settings/AttendanceSettings.h
         Settings/TimeSettingDialog.h
         Widgets/CollapsibleGroupBox.h
+        Widgets/MonthlyStatisticsPanel.h
 )
 
 target_link_libraries(attendance_core PUBLIC
