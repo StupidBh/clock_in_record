@@ -11,8 +11,9 @@
 | [ApplicationThemeTests](ApplicationThemeTests.cpp)     | 明暗主题。检查窗口、统计标签、选中项、周末和考勤日期的前景与背景对比度，并加载对应主题的上下箭头 SVG。                                                                                   |
 | [SingleInstanceTests](SingleInstanceTests.cpp)         | 单实例启动。使用两个测试子进程检查并发启动时的主实例与激活确认，同时验证用户范围的服务名、访问选项、激活回调和异常服务响应。                                                             |
 
-`WorkTimeCalculatorTests` 另按分钟组合检查跨日、休息及抵扣守恒；`AttendanceSummaryTests` 检查预测、草稿与跨日 CSV；
-`AttendanceSettingsTests` 检查旧槽迁移、损坏字段恢复、打卡重开与日期类型；`ApplicationUiTests` 检查打卡和手动补卡、请假、批量预览、主题切换及年度统计；
+`WorkTimeCalculatorTests` 另按分钟组合检查跨日、休息及抵扣守恒；`AttendanceSummaryTests` 检查预测、草稿、跨日 CSV 和零目标下的日均加班导出；
+`AttendanceSettingsTests` 检查旧槽兼容、损坏日期与正常日期混合迁移、版本 3 全加班字段缺失时的恢复、打卡重开与日期类型；
+`ApplicationUiTests` 检查昨日下班与今日打卡独立操作、预测切换、请假切回后的记录状态和统计选项、手动补卡、批量预览、主题切换及年度统计；
 `ApplicationThemeTests` 检查各类日期背景的明暗主题对比度。
 
 ## 运行方法
