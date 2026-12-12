@@ -23,20 +23,34 @@ namespace {
         if (day.countsMeal) {
             ++totals.mealSubsidyCount;
         }
-        if (record.needAverageCal && WorkTimeCalculator::hasValidAttendanceRange(record) &&
-            WorkTimeCalculator::hasValidSchedule(record.schedule)) {
-            ++totals.workDays;
+        if (record.state == RecordState::Pending) {
+            ++totals.pendingDays;
         }
-        totals.overtimeMinutes += day.rawWork.overtimeMinutes;
-        totals.missingWorkMinutes += day.rawWork.missingWorkMinutes;
+        if (WorkTimeCalculator::hasValidAttendanceRange(record) &&
+            WorkTimeCalculator::hasValidSchedule(record.schedule)) {
+            ++totals.attendanceDays;
+            totals.actualWorkMinutes += day.rawWork.actualWorkMinutes;
+            if (record.needAverageCal) {
+                ++totals.workDays;
+            }
+            totals.overtimeMinutes += day.rawWork.overtimeMinutes;
+            totals.missingWorkMinutes += day.rawWork.missingWorkMinutes;
+        }
         return day;
+    }
+
+    WorkTimeResult combined(const MonthlyStatistics& totals, const WorkTimeResult& day, bool offsetEnabled)
+    {
+        return WorkTimeCalculator::applyOvertimeOffset(
+            { .overtimeMinutes = totals.overtimeMinutes + day.overtimeMinutes,
+              .missingWorkMinutes = totals.missingWorkMinutes + day.missingWorkMinutes },
+            offsetEnabled);
     }
 
     void finishMonth(MonthlyStatistics& totals, bool offsetEnabled)
     {
-        const auto adjusted = WorkTimeCalculator::applyOvertimeOffset(
-            { .overtimeMinutes = totals.overtimeMinutes, .missingWorkMinutes = totals.missingWorkMinutes },
-            offsetEnabled);
+        const auto adjusted = combined(totals, { }, offsetEnabled);
+        totals.offsetMinutes = totals.overtimeMinutes - adjusted.overtimeMinutes;
         totals.overtimeMinutes = adjusted.overtimeMinutes;
         totals.missingWorkMinutes = adjusted.missingWorkMinutes;
     }
@@ -46,7 +60,7 @@ namespace MonthlyStatisticsCalculator {
     bool countsMealSubsidy(const AttendanceRecord& record, bool mealSubsidyEnabled)
     {
         return mealSubsidyEnabled && WorkTimeCalculator::hasValidAttendanceRange(record) &&
-               record.departureTime >= record.schedule.mealSubsidyTime;
+               (record.nextDay || record.departureTime >= record.schedule.mealSubsidyTime);
     }
 
     MonthlyStatistics

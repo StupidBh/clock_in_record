@@ -1,4 +1,5 @@
 #include "Attendance/MonthlyCsv.h"
+#include "Attendance/AttendanceFormatter.h"
 #include "Attendance/MonthlyStatisticsCalculator.h"
 
 #include <array>
@@ -95,9 +96,18 @@ QByteArray MonthlyCsv::render(const MonthlyReport& report)
         if (!day) {
             row[Note] = u"记录损坏，未计入月度统计"_s;
         }
-        else {
+        else if (day->record.state != RecordState::Complete) {
             row[Arrival] = day->record.arrivalTime.toString(u"HH:mm"_s);
-            row[Departure] = day->record.departureTime.toString(u"HH:mm"_s);
+            row[Note] = day->record.state == RecordState::Pending
+                            ? u"待下班，未计入月度统计"_s
+                            : AttendanceFormatter::dayTypeName(day->record.dayType);
+        }
+        else {
+            if (day->record.dayType != DayType::Automatic) {
+                row[Note] = AttendanceFormatter::dayTypeName(day->record.dayType);
+            }
+            row[Arrival] = day->record.arrivalTime.toString(u"HH:mm"_s);
+            row[Departure] = AttendanceFormatter::departureText(day->record);
             row[ActualMinutes] = QString::number(day->rawWork.actualWorkMinutes);
             row[RawOvertimeMinutes] = QString::number(day->rawWork.overtimeMinutes);
             row[RawMissingMinutes] = QString::number(day->rawWork.missingWorkMinutes);
@@ -116,6 +126,12 @@ QByteArray MonthlyCsv::render(const MonthlyReport& report)
         row[Value] = value;
         appendRow(csv, row);
     };
+    appendMetric(u"出勤天数"_s, QString::number(totals.attendanceDays));
+    appendMetric(u"待下班天数"_s, QString::number(totals.pendingDays));
+    appendMetric(u"实际工时（分钟）"_s, QString::number(totals.actualWorkMinutes));
+    appendMetric(u"抵扣前加班（分钟）"_s, QString::number(totals.overtimeMinutes + totals.offsetMinutes));
+    appendMetric(u"抵扣前缺口（分钟）"_s, QString::number(totals.missingWorkMinutes + totals.offsetMinutes));
+    appendMetric(u"已抵扣（分钟）"_s, QString::number(totals.offsetMinutes));
     appendMetric(u"计入目标天数"_s, QString::number(totals.workDays));
     appendMetric(u"启用加班抵扣缺口"_s, yesOrNo(offsetEnabled));
     appendMetric(u"月度加班（分钟）"_s, QString::number(totals.overtimeMinutes));

@@ -195,11 +195,44 @@ namespace {
                         empty.contains(u",月度加班（分钟）,0\r\n"),
                     true);
     }
+
+    void testForecastAndPending()
+    {
+        using namespace Qt::StringLiterals;
+        const QDate date(2026, 8, 1);
+        AttendanceRecord night;
+        night.departureTime = QTime(1, 0);
+        night.nextDay = true;
+        auto draft = night;
+        draft.state = RecordState::Pending;
+        draft.departureTime = { };
+        draft.nextDay = false;
+        auto marker = draft;
+        marker.state = RecordState::Marker;
+        marker.dayType = DayType::Leave;
+        marker.arrivalTime = { };
+        const MonthlyRules rules { true, true, 150 };
+        const auto report = MonthlyStatisticsCalculator::buildReport(
+            date,
+            { { date, night }, { date.addDays(1), draft }, { date.addDays(2), marker } },
+            { },
+            rules);
+        expectEqual("pending count", report.totals.pendingDays, 1);
+        expectEqual("attendance excludes markers and drafts", report.totals.attendanceDays, 1);
+        expectEqual("targets exclude markers and drafts", report.totals.workDays, 1);
+        expectEqual("overnight meal", report.totals.mealSubsidyCount, 1);
+        expectEqual("actual total", report.totals.actualWorkMinutes, 870);
+        const auto csv = QString::fromUtf8(MonthlyCsv::render(report));
+        expectEqual("export notes and overnight",
+                    csv.contains(u"次日 01:00") && csv.contains(u"待下班") && csv.contains(u"请假"),
+                    true);
+    }
 } // namespace
 
 int main()
 {
     testMonthlyCalculation();
+    testForecastAndPending();
     testWeekendReport();
     testFormatting();
     testMonthlyCsv();

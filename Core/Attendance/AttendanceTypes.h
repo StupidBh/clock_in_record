@@ -18,6 +18,26 @@ struct WorkSchedule
     QTime mealSubsidyTime { 21, 0 };  // 餐补起算时间
 };
 
+enum class DayType
+{
+    Automatic,
+    Workday,
+    Rest,
+    Holiday,
+    Leave
+};
+enum class RecordState
+{
+    Complete,
+    Pending,
+    Marker
+};
+
+[[nodiscard]] inline bool isWorkday(QDate date, DayType type)
+{
+    return type == DayType::Automatic ? !isWeekend(date) : type == DayType::Workday;
+}
+
 struct AttendanceRecord
 {
     WorkSchedule schedule;
@@ -25,6 +45,9 @@ struct AttendanceRecord
     bool allWorkIsOvertime = false;
     QTime arrivalTime { 9, 0 };
     QTime departureTime { 18, 0 };
+    DayType dayType = DayType::Automatic;
+    RecordState state = RecordState::Complete;
+    bool nextDay = false;
 };
 
 // 工作时间计算结果

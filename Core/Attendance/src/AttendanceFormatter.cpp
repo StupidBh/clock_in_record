@@ -3,6 +3,25 @@
 using namespace Qt::StringLiterals;
 
 namespace AttendanceFormatter {
+    QString dayTypeName(DayType type)
+    {
+        switch (type) {
+        case DayType::Workday: return u"调班工作日"_s;
+        case DayType::Rest   : return u"调休日"_s;
+        case DayType::Holiday: return u"节假日"_s;
+        case DayType::Leave  : return u"请假"_s;
+        default              : return u"按星期"_s;
+        }
+    }
+
+    QString departureText(const AttendanceRecord& record)
+    {
+        if (record.state == RecordState::Pending) {
+            return u"待下班"_s;
+        }
+        return (record.nextDay ? u"次日 "_s : QString()) + record.departureTime.toString(u"HH:mm"_s);
+    }
+
     QString formatMinutes(const int minutes)
     {
         const int absoluteMinutes = minutes < 0 ? -minutes : minutes;

@@ -166,11 +166,48 @@ namespace {
         expectEqual("weekend late", result.lateMinutes, 0);
         expectEqual("weekend early leave", result.earlyLeaveMinutes, 0);
     }
+
+    void testOvernightAndInvariants()
+    {
+        AttendanceRecord record;
+        record.departureTime = QTime(1, 0);
+        record.nextDay = true;
+        const auto night = WorkTimeCalculator::calculateWorkTimeResult(record);
+        expectEqual("night actual", night.actualWorkMinutes, 870);
+        expectEqual("night overtime", night.overtimeMinutes, 390);
+        record.arrivalTime = QTime(14, 0);
+        record.departureTime = QTime(13, 0);
+        expectEqual("following lunch partially overlaps",
+                    WorkTimeCalculator::calculateWorkTimeResult(record).totalBreakMinutes,
+                    60);
+        record.departureTime = QTime(14, 1);
+        expectFalse("over 24h", WorkTimeCalculator::hasValidAttendanceRange(record));
+        for (int start = 0; start < 1440; start += 17) {
+            record.arrivalTime = QTime(0, 0).addSecs(start * 60);
+            for (int duration = 1; duration <= 1440; duration += 13) {
+                record.nextDay = start + duration >= 1440;
+                record.departureTime = record.arrivalTime.addSecs(duration * 60);
+                for (bool all : { false, true }) {
+                    record.allWorkIsOvertime = all;
+                    const auto raw = WorkTimeCalculator::calculateWorkTimeResult(record);
+                    const auto net = WorkTimeCalculator::applyOvertimeOffset(raw, true);
+                    expectEqual("elapsed conserved", raw.actualWorkMinutes + raw.totalBreakMinutes, duration);
+                    expectEqual("work conserved",
+                                raw.actualWorkMinutes,
+                                raw.standardWorkMinutes - raw.missingWorkMinutes + raw.overtimeMinutes);
+                    expectEqual("offset balance",
+                                raw.overtimeMinutes - raw.missingWorkMinutes,
+                                net.overtimeMinutes - net.missingWorkMinutes);
+                }
+            }
+        }
+    }
 } // namespace
 
 int main()
 {
     testDefaultSchedule();
+    testOvernightAndInvariants();
     testEarlyAndLateOvertime();
     testMissingWorkAndOvertimeRemainSeparate();
     testLateArrivalAndEarlyDeparture();

@@ -1,82 +1,56 @@
 #include "Attendance/WorkTimeCalculator.h"
 
 #include <algorithm>
-#include <array>
 
 namespace {
-    struct TimeRange
-    {
-        QTime start;
-        QTime end;
-    };
+    constexpr int MinutesPerDay = 24 * 60;
 
-    bool rangesOverlap(const TimeRange& first, const TimeRange& second)
+    int minute(QTime time)
     {
-        return first.start < second.end && second.start < first.end;
+        return time.hour() * 60 + time.minute();
     }
 
-    QTime laterTime(const QTime& first, const QTime& second)
+    int overlap(int start, int end, int otherStart, int otherEnd)
     {
-        return first > second ? first : second;
+        return std::max(0, std::min(end, otherEnd) - std::max(start, otherStart));
     }
 
-    QTime earlierTime(const QTime& first, const QTime& second)
+    int breakMinutes(const WorkSchedule& schedule, int start, int end)
     {
-        return first < second ? first : second;
-    }
-
-    std::array<TimeRange, 2> breakRanges(const WorkSchedule& record)
-    {
-        return { TimeRange { .start = record.lunchBreakStart, .end = record.lunchBreakEnd },
-                 TimeRange { .start = record.dinnerBreakStart, .end = record.dinnerBreakEnd } };
-    }
-
-    int calculateBreakMinutes(const AttendanceRecord& record, const TimeRange& range)
-    {
-        if (!range.start.isValid() || !range.end.isValid() || range.start >= range.end) {
-            return 0;
+        int minutes = 0;
+        for (int offset : { 0, MinutesPerDay }) {
+            minutes +=
+                overlap(start, end, offset + minute(schedule.lunchBreakStart), offset + minute(schedule.lunchBreakEnd));
+            minutes += overlap(start,
+                               end,
+                               offset + minute(schedule.dinnerBreakStart),
+                               offset + minute(schedule.dinnerBreakEnd));
         }
-
-        int breakMinutes = 0;
-        for (const auto& breakRange : breakRanges(record.schedule)) {
-            if (!rangesOverlap(range, breakRange)) {
-                continue;
-            }
-
-            const QTime overlapStart = laterTime(range.start, breakRange.start);
-            const QTime overlapEnd = earlierTime(range.end, breakRange.end);
-            breakMinutes += overlapStart.secsTo(overlapEnd) / 60;
-        }
-        return breakMinutes;
-    }
-
-    int calculateWorkingMinutes(const AttendanceRecord& record, const TimeRange& range)
-    {
-        if (!range.start.isValid() || !range.end.isValid() || range.start >= range.end) {
-            return 0;
-        }
-
-        return range.start.secsTo(range.end) / 60 - calculateBreakMinutes(record, range);
+        return minutes;
     }
 } // namespace
 
 namespace WorkTimeCalculator {
     bool hasValidAttendanceRange(const AttendanceRecord& record)
     {
-        return record.arrivalTime.isValid() && record.departureTime.isValid() &&
-               record.arrivalTime < record.departureTime;
+        return record.state == RecordState::Complete && record.dayType != DayType::Leave &&
+               record.arrivalTime.isValid() && record.departureTime.isValid() &&
+               (record.nextDay ? minute(record.departureTime) <= minute(record.arrivalTime)
+                               : minute(record.departureTime) > minute(record.arrivalTime));
     }
 
     ScheduleErrors validateSchedule(const WorkSchedule& schedule)
     {
-        const auto invalidRange = [](const QTime& start, const QTime& end) {
-            return !start.isValid() || !end.isValid() || start >= end;
+        const auto invalidRange = [](QTime start, QTime end) {
+            return !start.isValid() || !end.isValid() || minute(start) >= minute(end);
         };
-        const auto breaks = breakRanges(schedule);
-        const bool overlap = rangesOverlap(breaks[0], breaks[1]);
+        const bool breaksOverlap = overlap(minute(schedule.lunchBreakStart),
+                                           minute(schedule.lunchBreakEnd),
+                                           minute(schedule.dinnerBreakStart),
+                                           minute(schedule.dinnerBreakEnd)) > 0;
         return { .workRange = invalidRange(schedule.workStartTime, schedule.workEndTime),
-                 .lunchRange = invalidRange(breaks[0].start, breaks[0].end) || overlap,
-                 .dinnerRange = invalidRange(breaks[1].start, breaks[1].end) || overlap,
+                 .lunchRange = invalidRange(schedule.lunchBreakStart, schedule.lunchBreakEnd) || breaksOverlap,
+                 .dinnerRange = invalidRange(schedule.dinnerBreakStart, schedule.dinnerBreakEnd) || breaksOverlap,
                  .mealSubsidyTime = !schedule.mealSubsidyTime.isValid() };
     }
 
@@ -88,45 +62,30 @@ namespace WorkTimeCalculator {
     WorkTimeResult calculateWorkTimeResult(const AttendanceRecord& record)
     {
         WorkTimeResult result;
-
         const auto& schedule = record.schedule;
         if (!hasValidAttendanceRange(record) || !hasValidSchedule(schedule)) {
             return result;
         }
 
-        const TimeRange attendanceRange { .start = record.arrivalTime, .end = record.departureTime };
-        result.totalBreakMinutes = calculateBreakMinutes(record, attendanceRange);
-        result.actualWorkMinutes = attendanceRange.start.secsTo(attendanceRange.end) / 60 - result.totalBreakMinutes;
+        // Anchor the standard shift to the arrival date. Only the breaks repeat after midnight.
+        const int arrival = minute(record.arrivalTime);
+        const int departure = minute(record.departureTime) + (record.nextDay ? MinutesPerDay : 0);
+        result.totalBreakMinutes = breakMinutes(schedule, arrival, departure);
+        result.actualWorkMinutes = departure - arrival - result.totalBreakMinutes;
         if (record.allWorkIsOvertime) {
             result.overtimeMinutes = result.actualWorkMinutes;
             return result;
         }
 
-        // 计算迟到时间
-        if (record.arrivalTime > schedule.workStartTime) {
-            result.lateMinutes = schedule.workStartTime.secsTo(record.arrivalTime) / 60;
-        }
-
-        // 计算早退时间
-        if (record.departureTime < schedule.workEndTime) {
-            result.earlyLeaveMinutes = record.departureTime.secsTo(schedule.workEndTime) / 60;
-        }
-
-        result.standardWorkMinutes =
-            calculateWorkingMinutes(record, { .start = schedule.workStartTime, .end = schedule.workEndTime });
-
-        const QTime standardAttendanceStart = laterTime(record.arrivalTime, schedule.workStartTime);
-        const QTime standardAttendanceEnd = earlierTime(record.departureTime, schedule.workEndTime);
-        const int standardAttendanceMinutes =
-            calculateWorkingMinutes(record, { .start = standardAttendanceStart, .end = standardAttendanceEnd });
-        result.missingWorkMinutes = result.standardWorkMinutes - standardAttendanceMinutes;
-
-        const QTime earlyOvertimeEnd = earlierTime(record.departureTime, schedule.workStartTime);
-        const QTime lateOvertimeStart = laterTime(record.arrivalTime, schedule.workEndTime);
-        result.overtimeMinutes =
-            calculateWorkingMinutes(record, { .start = record.arrivalTime, .end = earlyOvertimeEnd }) +
-            calculateWorkingMinutes(record, { .start = lateOvertimeStart, .end = record.departureTime });
-
+        const int start = minute(schedule.workStartTime);
+        const int end = minute(schedule.workEndTime);
+        result.lateMinutes = std::max(0, arrival - start);
+        result.earlyLeaveMinutes = std::max(0, end - departure);
+        result.standardWorkMinutes = end - start - breakMinutes(schedule, start, end);
+        const int covered = overlap(arrival, departure, start, end) -
+                            breakMinutes(schedule, std::max(arrival, start), std::min(departure, end));
+        result.missingWorkMinutes = result.standardWorkMinutes - covered;
+        result.overtimeMinutes = result.actualWorkMinutes - covered;
         return result;
     }
 
@@ -137,7 +96,6 @@ namespace WorkTimeCalculator {
             result.overtimeMinutes -= offsetMinutes;
             result.missingWorkMinutes -= offsetMinutes;
         }
-
         return result;
     }
 } // namespace WorkTimeCalculator

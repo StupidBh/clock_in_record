@@ -14,6 +14,10 @@ struct MonthlyStatistics
     int overtimeMinutes = 0;
     int missingWorkMinutes = 0;
     int mealSubsidyCount = 0;
+    int attendanceDays = 0;
+    int actualWorkMinutes = 0;
+    int offsetMinutes = 0;
+    int pendingDays = 0;
 
     [[nodiscard]] std::optional<double> averageOvertimeMinutes() const;
     [[nodiscard]] int targetDifference(int targetMinutesPerDay) const;
