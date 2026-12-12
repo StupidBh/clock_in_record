@@ -15,7 +15,7 @@ namespace {
     constexpr auto SlotsGroup = "slots"_L1;
     constexpr auto StorageVersionKey = "metadata/storageVersion"_L1;
     constexpr int SlotCount = 2;
-    constexpr int CurrentStorageVersion = 2;
+    constexpr int CurrentStorageVersion = 3;
 
     struct ScheduleField
     {
@@ -138,10 +138,30 @@ namespace {
         return slot;
     }
 
+    bool validRecord(QDate date, const AttendanceRecord& record)
+    {
+        if (!WorkTimeCalculator::hasValidSchedule(record.schedule) || record.dayType < DayType::Automatic ||
+            record.dayType > DayType::Leave || (record.allWorkIsOvertime && isWorkday(date, record.dayType))) {
+            return false;
+        }
+        if (record.state == RecordState::Marker) {
+            return record.dayType != DayType::Automatic && !record.arrivalTime.isValid() &&
+                   !record.departureTime.isValid() && !record.nextDay;
+        }
+        if (record.state == RecordState::Pending) {
+            return record.dayType != DayType::Leave && record.arrivalTime.isValid() &&
+                   !record.departureTime.isValid() && !record.nextDay;
+        }
+        return WorkTimeCalculator::hasValidAttendanceRange(record);
+    }
+
     void writeRecordValues(QSettings& settings, const QString& group, const AttendanceRecord& record)
     {
         settings.setValue(groupKey(group, "needAverageCal"_L1), record.needAverageCal);
         settings.setValue(groupKey(group, "allWorkIsOvertime"_L1), record.allWorkIsOvertime);
+        settings.setValue(groupKey(group, "dayType"_L1), static_cast<int>(record.dayType));
+        settings.setValue(groupKey(group, "state"_L1), static_cast<int>(record.state));
+        settings.setValue(groupKey(group, "nextDay"_L1), record.nextDay);
         writeTime(settings, groupKey(group, "arrival"_L1), record.arrivalTime);
         writeTime(settings, groupKey(group, "departure"_L1), record.departureTime);
         saveSchedule(settings, group, record.schedule);
@@ -152,8 +172,7 @@ namespace {
     {
         const auto included = parseBool(settings.value(groupKey(storedGroup, "needAverageCal"_L1)));
         const auto allOvertime = parseBool(settings.value(groupKey(storedGroup, "allWorkIsOvertime"_L1), false));
-        if (parseBool(settings.value(completionKey(storedGroup))) != true || !included || !allOvertime ||
-            (*allOvertime && !isWeekend(date))) {
+        if (parseBool(settings.value(completionKey(storedGroup))) != true || !included || !allOvertime) {
             return std::nullopt;
         }
 
@@ -166,7 +185,21 @@ namespace {
         record.allWorkIsOvertime = *allOvertime;
         record.arrivalTime = parseTime(settings.value(groupKey(storedGroup, "arrival"_L1)));
         record.departureTime = parseTime(settings.value(groupKey(storedGroup, "departure"_L1)));
-        if (!WorkTimeCalculator::hasValidAttendanceRange(record)) {
+        // Old slots have none of the three v3 fields. Partially written v3 metadata is never a legacy slot.
+        const auto type = settings.value(groupKey(storedGroup, "dayType"_L1));
+        const auto state = settings.value(groupKey(storedGroup, "state"_L1));
+        const auto nextDay = settings.value(groupKey(storedGroup, "nextDay"_L1));
+        if (type.isValid() || state.isValid() || nextDay.isValid()) {
+            bool typeOk = false, stateOk = false;
+            record.dayType = static_cast<DayType>(type.toInt(&typeOk));
+            record.state = static_cast<RecordState>(state.toInt(&stateOk));
+            const auto overnight = parseBool(nextDay);
+            if (!typeOk || !stateOk || !overnight) {
+                return std::nullopt;
+            }
+            record.nextDay = *overnight;
+        }
+        if (!validRecord(date, record)) {
             return std::nullopt;
         }
         return record;
@@ -360,8 +393,47 @@ namespace AttendanceSettings {
         AttendanceRecord record { .schedule = schedule };
         record.arrivalTime = schedule.workStartTime;
         record.departureTime = schedule.workEndTime;
-        record.needAverageCal = !isWeekend(date);
+        setDayType(record, date, DayType::Automatic);
         return record;
+    }
+
+    void setDayType(AttendanceRecord& record, QDate date, DayType type)
+    {
+        record.dayType = type;
+        record.needAverageCal = isWorkday(date, type);
+        record.allWorkIsOvertime = type == DayType::Holiday || type == DayType::Rest;
+    }
+
+    bool punchIn(QSettings& settings, QDateTime now, const WorkSchedule& schedule)
+    {
+        if (!now.isValid()) {
+            return false;
+        }
+        const auto date = now.date();
+        const auto existing = loadRecord(settings, date, schedule);
+        if (existing ? (existing->state != RecordState::Marker || existing->dayType == DayType::Leave)
+                     : existing.error() != RecordReadError::Missing) {
+            return false;
+        }
+        auto record = existing.value_or(createRecord(date, schedule));
+        record.schedule = schedule;
+        record.state = RecordState::Pending;
+        record.arrivalTime = QTime(now.time().hour(), now.time().minute());
+        record.departureTime = { };
+        return saveRecord(settings, date, record);
+    }
+
+    bool punchOut(QSettings& settings, QDate date, QDateTime now)
+    {
+        auto record = loadRecord(settings, date, { });
+        const auto days = date.daysTo(now.date());
+        if (!now.isValid() || !record || record->state != RecordState::Pending || days < 0 || days > 1) {
+            return false;
+        }
+        record->state = RecordState::Complete;
+        record->nextDay = days == 1;
+        record->departureTime = QTime(now.time().hour(), now.time().minute());
+        return saveRecord(settings, date, *record);
     }
 
     RecordReadResult loadRecord(const QSettings& settings, const QDate& date, const WorkSchedule& scheduleFallback)
@@ -404,20 +476,45 @@ namespace AttendanceSettings {
         return record;
     }
 
+    RecordRange
+        loadRange(const QSettings& settings, QDate first, QDate last, const WorkSchedule& fallback, QDate exclude)
+    {
+        RecordRange range;
+        for (auto date = first; date.isValid() && date <= last; date = date.addDays(1)) {
+            if (date == exclude) {
+                continue;
+            }
+            const auto record = loadRecord(settings, date, fallback);
+            if (record) {
+                range.records.insert(date, *record);
+            }
+            else if (record.error() == RecordReadError::Corrupt) {
+                range.corruptDates.insert(date);
+            }
+        }
+        return range;
+    }
+
+    RecordRange loadMonth(const QSettings& settings, QDate month, const WorkSchedule& fallback, QDate exclude)
+    {
+        const QDate first(month.year(), month.month(), 1);
+        return loadRange(settings, first, first.addDays(first.daysInMonth() - 1), fallback, exclude);
+    }
+
     bool saveRecord(QSettings& settings, const QDate& date, const AttendanceRecord& record)
     {
         if (hasNewerStorageVersion(settings)) {
             return false;
         }
         const auto existing = loadRecord(settings, date, record.schedule);
-        if ((!existing && existing.error() != RecordReadError::Missing) ||
-            !WorkTimeCalculator::hasValidAttendanceRange(record) ||
-            !WorkTimeCalculator::hasValidSchedule(record.schedule) || (record.allWorkIsOvertime && !isWeekend(date))) {
+        if ((!existing && existing.error() != RecordReadError::Missing) || !validRecord(date, record)) {
             return false;
         }
 
-        // Older clients must see the new storage version before a weekend override becomes visible.
-        if (record.allWorkIsOvertime && settings.value(StorageVersionKey).toInt() != CurrentStorageVersion &&
+        // Publish the version before any record an older client would misinterpret.
+        if ((record.allWorkIsOvertime || record.state != RecordState::Complete ||
+             record.dayType != DayType::Automatic || record.nextDay) &&
+            settings.value(StorageVersionKey).toInt() != CurrentStorageVersion &&
             !migrateLegacyRecords(settings, loadGlobalSettings(settings).schedule)) {
             return false;
         }
@@ -454,8 +551,8 @@ namespace AttendanceSettings {
         if (versionOk && storedVersion == CurrentStorageVersion) {
             return true;
         }
-        if (versionOk && storedVersion == 1) {
-            // Version 1 slots have no weekend override and are readable without a rewrite.
+        if (versionOk && (storedVersion == 1 || storedVersion == 2)) {
+            // Versions 1 and 2 are complete same-day records with automatic day type.
             settings.setValue(StorageVersionKey, CurrentStorageVersion);
             return syncSuccessfully(settings);
         }

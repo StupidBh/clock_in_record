@@ -125,7 +125,7 @@ namespace {
                    settings.value(activeSlotGroup(settings, legacyGroup) + u"/complete"_s).toBool());
         expectTrue("interrupted record completion marker",
                    settings.value(activeSlotGroup(settings, interruptedGroup) + u"/complete"_s).toBool());
-        expectEqual("record storage version", settings.value(u"metadata/storageVersion"_s).toInt(), 2);
+        expectEqual("record storage version", settings.value(u"metadata/storageVersion"_s).toInt(), 3);
         const auto migratedInterruptedRecord =
             AttendanceSettings::loadRecord(settings, interruptedDate, loadedGlobalSettings.schedule);
         expectTrue("interrupted record loads after migration", migratedInterruptedRecord.has_value());
@@ -513,8 +513,65 @@ int main(int argc, char* argv[])
     const auto fallback = AttendanceSettings::loadRecord(QSettings { }, saturday, { });
     expectTrue("invalid weekend flag recovers previous slot", fallback && !fallback->allWorkIsOvertime);
 
+    settings.clear();
+    WorkSchedule custom;
+    custom.workStartTime = QTime(8, 30);
+    custom.workEndTime = QTime(17, 30);
+    const QDate date(2026, 8, 31);
+    const auto fresh = AttendanceSettings::createRecord(date, custom);
+    expectTrue("prefill both times from schedule",
+               fresh.arrivalTime == QTime(8, 30) && fresh.departureTime == QTime(17, 30));
+    expectTrue("seed v2 slot", AttendanceSettings::saveRecord(settings, saturday, weekend));
+    const auto v2 = activeSlotGroup(settings, weekendGroup);
+    for (const auto& field : { u"/state"_s, u"/nextDay"_s, u"/dayType"_s }) {
+        settings.remove(v2 + field);
+    }
+    settings.setValue(u"metadata/storageVersion"_s, 2);
+    expectTrue("migrate v2 store", AttendanceSettings::migrateLegacyRecords(settings, custom));
+    const auto old = AttendanceSettings::loadRecord(QSettings { }, saturday, custom);
+    expectTrue("v2 override and snapshot preserved",
+               old && old->allWorkIsOvertime && old->state == RecordState::Complete && !old->nextDay &&
+                   old->schedule.workStartTime == QTime(9, 0));
+    const QDateTime start(date, QTime(8, 32, 59));
+    expectTrue("start shift", AttendanceSettings::punchIn(settings, start, custom));
+    expectFalse("duplicate start refused", AttendanceSettings::punchIn(settings, start, { }));
+    expectFalse("zero minute refused", AttendanceSettings::punchOut(settings, date, start));
+    expectFalse("long shift refused", AttendanceSettings::punchOut(settings, date, start.addDays(1).addSecs(60)));
+    const auto pending = AttendanceSettings::loadRecord(QSettings { }, date, { });
+    expectTrue("draft reopens without departure",
+               pending && pending->state == RecordState::Pending && pending->arrivalTime == QTime(8, 32) &&
+                   !pending->departureTime.isValid());
+    const QDateTime end(date.addDays(1), QTime(0, 30));
+    expectTrue("end across month", AttendanceSettings::punchOut(settings, date, end));
+    expectFalse("cannot replace completed shift", AttendanceSettings::punchOut(settings, date, end));
+    const auto closed = AttendanceSettings::loadRecord(QSettings { }, date, { });
+    expectTrue("overnight reopens",
+               closed && closed->state == RecordState::Complete && closed->nextDay &&
+                   closed->departureTime == QTime(0, 30) && closed->schedule.workEndTime == custom.workEndTime);
+    const auto slot = activeSlotGroup(settings, date.toString(Qt::ISODate));
+    settings.remove(slot + u"/nextDay");
+    settings.sync();
+    const auto recovered = AttendanceSettings::loadRecord(QSettings { }, date, { });
+    expectTrue("incomplete v3 falls back to draft", recovered && recovered->state == RecordState::Pending);
+    auto marker = fresh;
+    marker.state = RecordState::Marker;
+    marker.arrivalTime = { };
+    marker.departureTime = { };
+    const auto holiday = date.addDays(1);
+    AttendanceSettings::setDayType(marker, holiday, DayType::Leave);
+    expectTrue("save leave", AttendanceSettings::saveRecord(settings, holiday, marker));
+    expectFalse("punch cannot replace leave", AttendanceSettings::punchIn(settings, end, custom));
+    AttendanceSettings::setDayType(marker, holiday, DayType::Holiday);
+    expectTrue("save holiday", AttendanceSettings::saveRecord(settings, holiday, marker));
+    expectTrue("start on holiday", AttendanceSettings::punchIn(settings, end, custom));
+    const auto marked = AttendanceSettings::loadRecord(QSettings { }, holiday, { });
+    expectTrue("holiday override retained",
+               marked && marked->allWorkIsOvertime && !marked->needAverageCal && marked->dayType == DayType::Holiday);
+    AttendanceSettings::setDayType(marker, saturday, DayType::Workday);
+    expectTrue("adjusted weekend is workday", marker.needAverageCal && !marker.allWorkIsOvertime);
+
     const QDate futureDate(2026, 6, 1);
-    settings.setValue(u"metadata/storageVersion"_s, 3);
+    settings.setValue(u"metadata/storageVersion"_s, 4);
     settings.setValue(u"2026-06-01/futureField"_s, 42);
     const auto keys = settings.allKeys();
     expectTrue("detect newer version", AttendanceSettings::hasNewerStorageVersion(settings));
@@ -524,7 +581,7 @@ int main(int argc, char* argv[])
     expectFalse("future migration protected", AttendanceSettings::migrateLegacyRecords(settings, { }));
     expectTrue("future keys preserved",
                keys == settings.allKeys() && settings.value(u"2026-06-01/futureField"_s).toInt() == 42 &&
-                   settings.value(u"metadata/storageVersion"_s).toInt() == 3);
+                   settings.value(u"metadata/storageVersion"_s).toInt() == 4);
 
     return failures == 0 ? 0 : 1;
 }
