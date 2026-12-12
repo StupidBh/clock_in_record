@@ -701,6 +701,52 @@ namespace {
         settings.clear();
     }
 
+    void testClearDeparture()
+    {
+        QSettings store;
+        store.clear();
+        const QDate date(2026, 6, 4);
+        auto original = AttendanceSettings::createRecord(date, { });
+        original.nextDay = true;
+        original.departureTime = QTime(1, 35);
+        expectTrue("seed overnight record", AttendanceSettings::saveRecord(store, date, original));
+        TimeSettingDialog editor(date);
+        editor.show();
+        editor.findChild<QComboBox*>(u"recordState"_s)->setCurrentIndex(static_cast<int>(RecordState::Pending));
+        for (bool accept : { false, true }) {
+            bool prompted = false;
+            QTimer::singleShot(0, &editor, [&]() {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (!box) {
+                    return;
+                }
+                prompted = box->text().contains(u"次日 01:35") && box->defaultButton() == box->escapeButton();
+                for (auto* button : box->buttons()) {
+                    if (box->buttonRole(button) == (accept ? QMessageBox::DestructiveRole : QMessageBox::RejectRole)) {
+                        button->click();
+                        return;
+                    }
+                }
+                box->reject();
+            });
+            editor.findChild<QPushButton*>(u"primaryButton"_s)->click();
+            QApplication::processEvents();
+            expectTrue("explicit confirmation with original departure", prompted);
+            const auto saved = AttendanceSettings::loadRecord(QSettings { }, date, { });
+            if (accept) {
+                expectTrue("confirmed pending persists",
+                           saved && saved->state == RecordState::Pending && !saved->nextDay &&
+                               !saved->departureTime.isValid() && !editor.isVisible());
+            }
+            else {
+                expectTrue("cancel keeps overnight departure",
+                           saved && saved->nextDay && saved->departureTime == original.departureTime &&
+                               editor.isVisible());
+            }
+        }
+        store.clear();
+    }
+
     void testLeaveRoundTrip()
     {
         QSettings settings;
@@ -887,6 +933,7 @@ int main(int argc, char* argv[])
     testExportMonthlyCsv();
     testWeekendOption();
     testIndependentPunches();
+    testClearDeparture();
     testLeaveRoundTrip();
     testTodayAndReports();
 

@@ -13,7 +13,7 @@
 
 `WorkTimeCalculatorTests` 另按分钟组合检查跨日、休息及抵扣守恒；`AttendanceSummaryTests` 检查预测、草稿、跨日 CSV 和零目标下的日均加班导出；
 `AttendanceSettingsTests` 检查旧槽兼容、损坏日期与正常日期混合迁移、版本 3 全加班字段缺失时的恢复、打卡重开与日期类型；
-`ApplicationUiTests` 检查昨日下班与今日打卡独立操作、预测切换、请假切回后的记录状态和统计选项、手动补卡、批量预览、主题切换及年度统计；
+`ApplicationUiTests` 检查昨日下班与今日打卡独立操作、预测切换、清除次日离开时间的确认与取消、请假切回后的记录状态和统计选项、手动补卡、批量预览、主题切换及年度统计；
 `ApplicationThemeTests` 检查各类日期背景的明暗主题对比度。
 
 ## 运行方法

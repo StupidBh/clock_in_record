@@ -221,13 +221,20 @@ void TimeSettingDialog::saveAndClose()
         QMessageBox::warning(this, u"日期类型"_s, u"仅标注日期时请选择具体类型。"_s);
         return;
     }
-    if (m_hasAttendance && currentRecord.state == RecordState::Marker &&
-        QMessageBox::question(this,
-                              u"确认替换"_s,
-                              u"仅保留日期标注并清除原打卡时间？"_s,
-                              QMessageBox::Yes | QMessageBox::No,
-                              QMessageBox::No) != QMessageBox::Yes) {
-        return;
+    const bool removePunches = m_hasAttendance && currentRecord.state == RecordState::Marker;
+    const bool removeDeparture = !m_savedDeparture.isEmpty() && currentRecord.state == RecordState::Pending;
+    if (removePunches || removeDeparture) {
+        const auto message = removePunches ? u"保存后将清除原打卡时间，仅保留日期标注。"_s
+                                           : u"保存后将清除原离开时间（%1），记录改为待下班。"_s.arg(m_savedDeparture);
+        QMessageBox confirm(QMessageBox::Warning, u"确认清除打卡时间"_s, message, QMessageBox::NoButton, this);
+        auto* clear = confirm.addButton(u"清除并保存"_s, QMessageBox::DestructiveRole);
+        auto* cancel = confirm.addButton(u"取消"_s, QMessageBox::RejectRole);
+        confirm.setDefaultButton(cancel);
+        confirm.setEscapeButton(cancel);
+        confirm.exec();
+        if (confirm.clickedButton() != clear) {
+            return;
+        }
     }
     if (currentRecord.state == RecordState::Complete && !WorkTimeCalculator::hasValidAttendanceRange(currentRecord)) {
         QMessageBox::warning(this, u"时间无效"_s, u"离开时间须晚于到达，跨天请选次日，最长 24 小时。"_s);
@@ -446,6 +453,9 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
     resultLayout.addWidget(createScheduleDetails(m_schedule));
 
     m_hasAttendance = storedRecord && storedRecord->state != RecordState::Marker;
+    if (storedRecord && storedRecord->state == RecordState::Complete) {
+        m_savedDeparture = AttendanceFormatter::departureText(*storedRecord);
+    }
     m_dayType->setCurrentIndex(static_cast<int>(loadedRecord.dayType));
     m_state->setCurrentIndex(static_cast<int>(loadedRecord.state));
     m_nextDay->setChecked(loadedRecord.nextDay);
