@@ -282,7 +282,10 @@ void TimeSettingDialog::setupUi()
     m_state = new QComboBox();
     m_state->setObjectName(u"recordState"_s);
     m_state->addItems({ u"完整打卡"_s, u"仅上班"_s, u"仅标注日期"_s });
-    mode->addWidget(new QLabel(u"日期类型"_s));
+    auto* dayLabel = new QLabel(u"日期类型"_s);
+    dayLabel->setBuddy(m_dayType);
+    mode->addWidget(dayLabel);
+    m_state->setAccessibleName(u"记录状态"_s);
     mode->addWidget(m_dayType, 1);
     mode->addWidget(m_state, 1);
     mainLayout->addLayout(mode);
@@ -291,13 +294,17 @@ void TimeSettingDialog::setupUi()
     auto* const basicTimeLayout = new QGridLayout(basicTimeGroup);
     basicTimeLayout->setColumnStretch(1, 1);
 
-    basicTimeLayout->addWidget(new QLabel(u"到达时间："_s), 0, 0);
+    auto* arrival = new QLabel(u"到达时间"_s);
+    basicTimeLayout->addWidget(arrival, 0, 0);
     m_arrivalTimeEdit = new QTimeEdit();
+    arrival->setBuddy(m_arrivalTimeEdit);
     m_arrivalTimeEdit->setDisplayFormat(u"hh:mm"_s);
     basicTimeLayout->addWidget(m_arrivalTimeEdit, 0, 1);
 
-    basicTimeLayout->addWidget(new QLabel(u"离开时间："_s), 1, 0);
+    auto* departure = new QLabel(u"离开时间"_s);
+    basicTimeLayout->addWidget(departure, 1, 0);
     m_departureTimeEdit = new QTimeEdit();
+    departure->setBuddy(m_departureTimeEdit);
     m_departureTimeEdit->setDisplayFormat(u"hh:mm"_s);
     basicTimeLayout->addWidget(m_departureTimeEdit, 1, 1);
     m_arrivalTimeEdit->setObjectName(u"arrivalEdit"_s);
@@ -362,6 +369,8 @@ void TimeSettingDialog::setupUi()
     actionLayout->setContentsMargins(0, 0, 0, 0);
     m_deleteButton = new QPushButton(u"删除记录"_s);
     m_deleteButton->setObjectName(u"deleteRecordButton"_s);
+    m_deleteButton->setProperty("role", u"danger"_s);
+    AttendanceTheme::setButtonIcon(*m_deleteButton, u"trash-2");
     actionLayout->addWidget(m_deleteButton);
     actionLayout->addStretch();
     auto* const cancelButton = new QPushButton(u"取消"_s);
@@ -369,6 +378,8 @@ void TimeSettingDialog::setupUi()
     actionLayout->addWidget(cancelButton);
     m_saveButton = new QPushButton(u"保存"_s);
     m_saveButton->setObjectName(u"primaryButton"_s);
+    m_saveButton->setProperty("role", u"primary"_s);
+    AttendanceTheme::setButtonIcon(*m_saveButton, u"save");
     m_saveButton->setDefault(true);
     actionLayout->addWidget(m_saveButton);
 

@@ -24,6 +24,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPushButton>
+#include <QProgressBar>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
@@ -135,10 +136,12 @@ namespace {
 
             auto* const previousMonthButton = calendar->findChild<QToolButton*>(u"qt_calendar_prevmonth"_s);
             auto* const nextMonthButton = calendar->findChild<QToolButton*>(u"qt_calendar_nextmonth"_s);
-            expectTrue("calendar previous month button uses clear text arrow",
-                       previousMonthButton && previousMonthButton->text() == u"‹"_s);
-            expectTrue("calendar next month button uses clear text arrow",
-                       nextMonthButton && nextMonthButton->text() == u"›"_s);
+            expectTrue("previous month icon has accessible name",
+                       previousMonthButton && !previousMonthButton->icon().isNull() &&
+                           previousMonthButton->accessibleName() == u"上个月"_s);
+            expectTrue("next month icon has accessible name",
+                       nextMonthButton && !nextMonthButton->icon().isNull() &&
+                           nextMonthButton->accessibleName() == u"下个月"_s);
         }
 
         auto* const inspector = window.findChild<QScrollArea*>(u"inspectorScrollArea"_s);
@@ -394,7 +397,9 @@ namespace {
         auto* const saveButton = newRecordDialog.findChild<QPushButton*>(u"primaryButton"_s);
         expectTrue("save button exists", saveButton != nullptr);
         if (saveButton) {
-            expectTrue("save button avoids legacy icon", saveButton->icon().isNull());
+            expectTrue("save uses embedded icon",
+                       saveButton->property("lucideIcon").toString() == u"save" &&
+                           !saveButton->icon().pixmap(16, 16).isNull());
             expectTrue("dialog save avoids unexpected message box", clickWithoutUnexpectedMessageBox(*saveButton));
             expectTrue("dialog save stores record", AttendanceSettings::hasRecord(settings, date));
         }
@@ -408,7 +413,9 @@ namespace {
         expectTrue("existing record delete button exists", existingRecordDeleteButton != nullptr);
         if (existingRecordDeleteButton) {
             expectTrue("existing record delete button shown", !existingRecordDeleteButton->isHidden());
-            expectTrue("delete button avoids legacy icon", existingRecordDeleteButton->icon().isNull());
+            expectTrue("delete uses embedded icon",
+                       existingRecordDeleteButton->property("lucideIcon").toString() == u"trash-2" &&
+                           !existingRecordDeleteButton->icon().pixmap(16, 16).isNull());
         }
 
         auto* const resultLabel = existingRecordDialog.findChild<QLabel*>(u"calculationResultLabel"_s);
@@ -633,6 +640,13 @@ namespace {
         expectTrue("partial month lists affected date",
                    warning && !warning->isHidden() && warning->text().contains(first.toString(Qt::ISODate)));
         expectTrue("partial month still counts readable records", meal && meal->text() == u"1次");
+        window.show();
+        for (const auto scheme : { Qt::ColorScheme::Dark, Qt::ColorScheme::Light }) {
+            AttendanceTheme::apply(*qApp, scheme);
+            QApplication::processEvents();
+            expectTrue("existing report links follow theme",
+                       warning->text().contains(qApp->palette().color(QPalette::Link).name()));
+        }
         auto* calendar = window.findChild<CustomCalendarWidget*>();
         calendar->showNextMonth();
         QApplication::processEvents();
@@ -724,6 +738,21 @@ namespace {
                    forecast->text().contains(u"今日班次") && forecast->text().contains(u"21:00"));
         QApplication::processEvents();
         expectTrue("two shifts fit small window", window.size() == QSize(720, 520) && finishYesterday->isVisible());
+        auto* calendar = window.findChild<CustomCalendarWidget*>();
+        auto* table = calendar->findChild<QTableView*>();
+        const QDate sample(2024, 4, 1);
+        auto record = AttendanceSettings::createRecord(sample, { });
+        record.arrivalTime = QTime(8, 15);
+        record.departureTime = QTime(18, 45);
+        expectTrue("seed compact display", AttendanceSettings::saveRecord(settings, sample, record));
+        calendar->setCurrentPage(2024, 4);
+        QApplication::processEvents();
+        auto cell = table->visualRect(table->model()->index(2, 0));
+        cell.setTop(cell.center().y());
+        const auto punchImage = table->viewport()->grab(cell).toImage();
+        window.findChild<QPushButton*>(u"hoursView"_s)->click();
+        expectTrue("compact modes paint distinct details below the date",
+                   punchImage != table->viewport()->grab(cell).toImage());
         expectTrue("finish yesterday separately", clickWithoutUnexpectedMessageBox(*finishYesterday));
         const auto closed = AttendanceSettings::loadRecord(QSettings { }, yesterday, { });
         const auto current = AttendanceSettings::loadRecord(QSettings { }, today, { });
@@ -839,7 +868,14 @@ namespace {
             expectTrue("live projection", forecast && forecast->text().contains(u"餐补 21:00"));
             expectTrue("draft not counted",
                        window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s)->text() == u"0 / 0 天");
-            window.findChild<QCheckBox*>(u"hoursView"_s)->click();
+            auto* hours = window.findChild<QPushButton*>(u"hoursView"_s);
+            auto* punches = window.findChild<QPushButton*>(u"punchView"_s);
+            expectTrue("punch mode by default", punches->isChecked() && !hours->isChecked());
+            hours->click();
+            hours->click();
+            expectTrue("hours mode exclusive", hours->isChecked() && !punches->isChecked());
+            expectTrue("show only the next punch action",
+                       start->isHidden() && window.findChild<QPushButton*>(u"punchOut"_s)->isVisible());
             expectTrue("small window with forecast", window.width() == 720 && window.height() == 520);
         }
         {
@@ -893,6 +929,10 @@ namespace {
         expectTrue("batch fills 20 remaining weekdays",
                    window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s)->text() == u"20 / 20 天");
         expectTrue("weekend skipped", !AttendanceSettings::hasRecord(settings, first.addDays(2)));
+        QApplication::processEvents();
+        auto* progress = window.findChild<QProgressBar*>(u"targetProgress"_s);
+        expectTrue("target spans both columns",
+                   progress->isVisible() && progress->width() == progress->parentWidget()->width());
         for (const auto scheme : { Qt::ColorScheme::Light, Qt::ColorScheme::Dark }) {
             AttendanceTheme::apply(*qApp, scheme);
             QApplication::processEvents();
@@ -947,6 +987,9 @@ int main(int argc, char* argv[])
 {
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication application(argc, argv);
+    application.setStyle(u"Fusion"_s);
+    application.setFont(QFont(u"Microsoft YaHei"_s, 9));
+    AttendanceTheme::apply(application, Qt::ColorScheme::Light);
     QTemporaryDir settingsDirectory;
     if (!settingsDirectory.isValid()) {
         std::cerr << "failed to create temporary settings directory\n";

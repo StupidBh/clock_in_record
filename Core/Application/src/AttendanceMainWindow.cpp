@@ -15,6 +15,7 @@
 #include "Widgets/AttendanceTools.h"
 
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QDialog>
 #include <QDoubleSpinBox>
@@ -300,8 +301,9 @@ void AttendanceMainWindow::setupUi()
     setCentralWidget(centralWidget);
 
     auto* const mainLayout = new QVBoxLayout(centralWidget);
-    mainLayout->setContentsMargins(16, 14, 16, 16);
-    mainLayout->setSpacing(12);
+    using namespace AttendanceTheme;
+    mainLayout->setContentsMargins(Margin, SectionGap, Margin, SectionGap);
+    mainLayout->setSpacing(Gap);
 
     auto* const titleLabel = new QLabel(u"考勤日历"_s);
     titleLabel->setObjectName(u"pageTitleLabel"_s);
@@ -310,16 +312,16 @@ void AttendanceMainWindow::setupUi()
     auto* toolbar = new QHBoxLayout();
     toolbar->addWidget(titleLabel);
     toolbar->addStretch();
-    m_hoursView = new QCheckBox(u"工时视图"_s);
-    m_hoursView->setObjectName(u"hoursView"_s);
-    toolbar->addWidget(m_hoursView);
     auto* batch = new QPushButton(u"批量编辑"_s);
+    setButtonIcon(*batch, u"calendar-range");
     batch->setObjectName(u"batchEdit"_s);
     toolbar->addWidget(batch);
     auto* annual = new QPushButton(u"年度统计"_s);
+    setButtonIcon(*annual, u"chart-column");
     annual->setObjectName(u"annualReport"_s);
     toolbar->addWidget(annual);
     m_settingsButton = new QPushButton(u"全局设置"_s);
+    setButtonIcon(*m_settingsButton, u"settings");
     m_settingsButton->setObjectName(u"openSettings"_s);
     toolbar->addWidget(m_settingsButton);
     mainLayout->addLayout(toolbar);
@@ -336,7 +338,6 @@ void AttendanceMainWindow::setupUi()
     connect(annual, &QPushButton::clicked, this, [this]() {
         AttendanceTools::showYear(this, m_calendar->yearShown(), currentGlobalSettings());
     });
-    connect(m_hoursView, &QCheckBox::toggled, this, &AttendanceMainWindow::updateCalendarAppearance);
 
     auto* const splitter = new QSplitter(Qt::Horizontal);
     splitter->setChildrenCollapsible(false);
@@ -345,7 +346,7 @@ void AttendanceMainWindow::setupUi()
     leftLayout->setContentsMargins(0, 0, 0, 0);
 
     m_today = new TodayAttendancePanel(this);
-    leftLayout->addWidget(m_today);
+    mainLayout->addWidget(m_today);
     connect(m_today, &TodayAttendancePanel::recordChanged, this, &AttendanceMainWindow::reloadMonthData);
     connect(m_today, &TodayAttendancePanel::editRequested, this, &AttendanceMainWindow::onDateClicked);
     connect(m_today, &TodayAttendancePanel::activateRequested, this, &AttendanceMainWindow::raiseAndActivate);
@@ -353,7 +354,48 @@ void AttendanceMainWindow::setupUi()
     m_calendar->setLocale(QLocale::Chinese);
     m_calendar->setFirstDayOfWeek(Qt::Monday);
     m_calendar->setGridVisible(true);
+    auto* navigation = m_calendar->findChild<QWidget*>(u"qt_calendar_navigationbar"_s);
+    auto* navLayout = navigation ? qobject_cast<QHBoxLayout*>(navigation->layout()) : nullptr;
+    auto* viewModes = new QHBoxLayout();
+    viewModes->setSpacing(0);
+    auto* modes = new QButtonGroup(m_calendar);
+    auto* punches = new QPushButton(u"打卡"_s);
+    punches->setObjectName(u"punchView"_s);
+    m_hoursView = new QPushButton(u"工时"_s);
+    m_hoursView->setObjectName(u"hoursView"_s);
+    for (auto* button : { punches, m_hoursView }) {
+        button->setProperty("role", u"segment"_s);
+        button->setCheckable(true);
+        modes->addButton(button);
+        viewModes->addWidget(button);
+    }
+    punches->setChecked(true);
+    punches->setToolTip(u"查看打卡时间"_s);
+    m_hoursView->setToolTip(u"查看实际工时与加班或缺口"_s);
+    connect(m_hoursView, &QPushButton::toggled, this, &AttendanceMainWindow::updateCalendarAppearance);
+    if (navLayout) {
+        navLayout->addSpacing(Gap);
+        navLayout->addLayout(viewModes);
+    }
+    else {
+        toolbar->addLayout(viewModes);
+    }
     leftLayout->addWidget(m_calendar);
+    auto* legend = new QHBoxLayout();
+    legend->setSpacing(SectionGap);
+    const auto addKey = [&](const QString& text, DayTone tone) {
+        auto* key = new QLabel(text);
+        key->setProperty("dayTone", static_cast<int>(tone));
+        key->setAlignment(Qt::AlignCenter);
+        legend->addWidget(key);
+    };
+    addKey(u"达标"_s, DayTone::Normal);
+    addKey(u"加班"_s, DayTone::Extra);
+    addKey(u"缺口"_s, DayTone::Short);
+    addKey(u"待下班"_s, DayTone::Pending);
+    addKey(u"标注"_s, DayTone::Marker);
+    legend->addStretch();
+    leftLayout->addLayout(legend);
 
     auto* const leftWidget = new QWidget();
     leftWidget->setLayout(leftLayout);
@@ -730,13 +772,14 @@ void AttendanceMainWindow::updateCalendarAppearance()
             cell.details += u"\n不计入加班目标";
         }
         if (!marker && !pending) {
-            const int minutes = result.actualWorkMinutes;
-            cell.compactText = u"%1h%2"_s.arg(minutes / 60).arg(minutes % 60, 2, 10, QChar(48));
+            cell.compactText = u"离"_s + record.departureTime.toString(u"HH:mm"_s);
             cell.details += u"\n抵扣前\n" + AttendanceFormatter::formatDailyResult(raw);
             if (meal) {
                 cell.details += u"\n餐补";
             }
             if (m_hoursView->isChecked()) {
+                const int minutes = result.actualWorkMinutes;
+                cell.compactText = u"%1h%2"_s.arg(minutes / 60).arg(minutes % 60, 2, 10, QChar(48));
                 const auto compact = [](int value) {
                     return u"%1:%2"_s.arg(value / 60).arg(value % 60, 2, 10, QChar(48));
                 };

@@ -1,4 +1,5 @@
 #include "Widgets/TodayAttendancePanel.h"
+#include "Application/Theme.h"
 #include "Attendance/AttendanceFormatter.h"
 #include "Attendance/WorkTimeCalculator.h"
 #include <QApplication>
@@ -18,7 +19,7 @@ TodayAttendancePanel::TodayAttendancePanel(QWidget* parent) :
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(4);
+    layout->setSpacing(AttendanceTheme::SmallGap);
     auto* row = new QHBoxLayout();
     m_status = new QLabel();
     m_status->setObjectName(u"todayStatus"_s);
@@ -30,6 +31,13 @@ TodayAttendancePanel::TodayAttendancePanel(QWidget* parent) :
     m_end->setObjectName(u"punchOut"_s);
     auto* edit = new QPushButton(u"修改"_s);
     edit->setObjectName(u"editToday"_s);
+    edit->setAccessibleName(u"修改今日考勤"_s);
+    edit->setProperty("role", u"ghost"_s);
+    AttendanceTheme::setButtonIcon(*edit, u"pencil");
+    m_start->setProperty("role", u"primary"_s);
+    m_end->setProperty("role", u"primary"_s);
+    AttendanceTheme::setButtonIcon(*m_start, u"log-in");
+    AttendanceTheme::setButtonIcon(*m_end, u"log-out");
     row->addWidget(m_start);
     row->addWidget(m_end);
     row->addWidget(edit);
@@ -41,6 +49,10 @@ TodayAttendancePanel::TodayAttendancePanel(QWidget* parent) :
     m_yesterdayEnd->setObjectName(u"punchOutYesterday"_s);
     m_yesterdayEdit = new QPushButton(u"修改"_s);
     m_yesterdayEdit->setObjectName(u"editYesterday"_s);
+    m_yesterdayEdit->setAccessibleName(u"修改昨日考勤"_s);
+    m_yesterdayEdit->setProperty("role", u"ghost"_s);
+    AttendanceTheme::setButtonIcon(*m_yesterdayEdit, u"pencil");
+    AttendanceTheme::setButtonIcon(*m_yesterdayEnd, u"log-out");
     yesterdayRow->addWidget(m_yesterdayStatus, 1);
     yesterdayRow->addWidget(m_yesterdayEnd);
     yesterdayRow->addWidget(m_yesterdayEdit);
@@ -193,6 +205,9 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
     m_start->setEnabled(missing && !corrupt && day.dayType != DayType::Leave &&
                         WorkTimeCalculator::hasValidSchedule(settings.schedule));
     m_end->setEnabled(pending && minute > day.arrivalTime);
+    m_start->setVisible(m_start->isEnabled());
+    m_end->setVisible(pending);
+    m_end->setToolTip(m_end->isEnabled() ? QString() : u"下班时间须晚于上班时间"_s);
     QString status = u"今日  "_s;
     QStringList guidance;
     if (corrupt) {
@@ -237,7 +252,7 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
         }
     }
     m_status->setText(status);
-    m_projection->setText(guidance.join(u"   "));
+    m_projection->setText(guidance.join(u"     "));
     m_projection->setVisible(!guidance.isEmpty());
     if (m_tray) {
         m_tray->setToolTip(status);

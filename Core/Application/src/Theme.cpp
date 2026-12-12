@@ -1,6 +1,8 @@
 #include "Application/Theme.h"
 
 #include <QApplication>
+#include <QAbstractButton>
+#include <QFile>
 #include <QPalette>
 #include <QStyle>
 #include <QWidget>
@@ -46,7 +48,7 @@ namespace {
         if (dark) {
             return {
                 QColor(u"#1b1d20"_s), QColor(u"#25282c"_s), QColor(u"#30343a"_s), QColor(u"#464b52"_s),
-                QColor(u"#f2f4f7"_s), QColor(u"#aeb4bc"_s), QColor(u"#176da8"_s), QColor(u"#2082c2"_s),
+                QColor(u"#f2f4f7"_s), QColor(u"#aeb4bc"_s), QColor(u"#176da8"_s), QColor(u"#1979b4"_s),
                 QColor(u"#11557f"_s), QColor(u"#ffffff"_s), QColor(u"#ff7b86"_s), QColor(u"#72d6aa"_s),
                 QColor(u"#f2c66d"_s), QColor(u"#72bff0"_s),
             };
@@ -109,7 +111,15 @@ QLabel#pageTitleLabel {
     padding: 0;
 }
 QLabel#sectionTitleLabel {
-    font-size: 14px;
+    font-size: 15px;
+    font-weight: 600;
+}
+QLabel#todayStatus {
+    font-size: 15px;
+    font-weight: 600;
+}
+QLabel#statsActualValueLabel {
+    font-size: 17px;
     font-weight: 600;
 }
 QLabel#statisticsPeriodLabel,
@@ -127,12 +137,10 @@ QLabel[resultRole="value"] {
 QLabel[tone="error"] {
     color: @ERROR@;
 }
-QLabel#statsTargetValueLabel[tone="warning"],
-QLabel#calculationResultLabel[tone="warning"] {
+QLabel[tone="warning"] {
     color: @WARNING@;
 }
-QLabel#statsTargetValueLabel[tone="positive"],
-QLabel#calculationResultLabel[tone="positive"] {
+QLabel[tone="positive"] {
     color: @SUCCESS@;
 }
 QLabel#calculationResultLabel {
@@ -194,24 +202,48 @@ QPushButton:hover {
 QPushButton:pressed {
     background-color: @BORDER@;
 }
-QPushButton#primaryButton {
+QPushButton[role="segment"] {
+    background-color: @SURFACE@;
+    border-radius: 0;
+    padding: 3px 9px;
+}
+QPushButton#punchView { border-top-left-radius: 4px; border-bottom-left-radius: 4px; }
+QPushButton#hoursView { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
+QPushButton[role="segment"]:checked {
     color: @ACCENT_TEXT@;
     background-color: @ACCENT@;
     border-color: @ACCENT@;
 }
-QPushButton#primaryButton:hover {
+QPushButton[role="segment"]:focus, QPushButton[role="ghost"]:focus {
+    border-color: @LINK@;
+}
+QPushButton[role="ghost"] {
+    color: @LINK@;
+    background-color: transparent;
+    border-color: transparent;
+    padding: 4px 7px;
+}
+QPushButton[role="ghost"]:hover {
+    background-color: @RAISED_SURFACE@;
+}
+QPushButton[role="primary"]:enabled {
+    color: @ACCENT_TEXT@;
+    background-color: @ACCENT@;
+    border-color: @ACCENT@;
+}
+QPushButton[role="primary"]:enabled:hover {
     background-color: @ACCENT_HOVER@;
     border-color: @ACCENT_HOVER@;
 }
-QPushButton#primaryButton:pressed {
+QPushButton[role="primary"]:enabled:pressed {
     background-color: @ACCENT_PRESSED@;
     border-color: @ACCENT_PRESSED@;
 }
-QPushButton#deleteRecordButton {
+QPushButton[role="danger"] {
     color: @ERROR@;
     background-color: transparent;
 }
-QPushButton#deleteRecordButton:hover {
+QPushButton[role="danger"]:hover {
     border-color: @ERROR@;
 }
 QToolButton#collapsibleToggleButton {
@@ -241,8 +273,14 @@ QTimeEdit, QDoubleSpinBox {
     selection-background-color: @ACCENT@;
     selection-color: @ACCENT_TEXT@;
 }
-QTimeEdit:focus, QDoubleSpinBox:focus {
-    border-color: @ACCENT@;
+QTimeEdit:focus, QDoubleSpinBox:focus, QPushButton:focus, QToolButton:focus {
+    border-color: @LINK@;
+}
+QPushButton[role="primary"]:enabled:focus {
+    border-color: @ACCENT_TEXT@;
+}
+QToolButton#collapsibleToggleButton:focus, QCalendarWidget QToolButton:focus {
+    border: 1px solid @LINK@;
 }
 QTimeEdit[validationError="true"] {
     border-color: @ERROR@;
@@ -320,10 +358,8 @@ QCalendarWidget QToolButton:pressed {
     background-color: @BORDER@;
 }
 QCalendarWidget QToolButton[calendarMonthArrow="true"] {
-    min-width: 34px;
-    font-size: 18px;
-    font-weight: 400;
-    padding: 2px 6px;
+    min-width: 24px;
+    padding: 6px 4px;
 }
 QCalendarWidget QTableView {
     background-color: @SURFACE@;
@@ -355,6 +391,7 @@ QSplitter::handle {
             std::pair { u"@TEXT@"_s, colors.text },
             std::pair { u"@MUTED_TEXT@"_s, colors.mutedText },
             std::pair { u"@ACCENT@"_s, colors.accent },
+            std::pair { u"@LINK@"_s, colors.link },
             std::pair { u"@ACCENT_HOVER@"_s, colors.accentHover },
             std::pair { u"@ACCENT_PRESSED@"_s, colors.accentPressed },
             std::pair { u"@ACCENT_TEXT@"_s, colors.accentText },
@@ -366,6 +403,15 @@ QSplitter::handle {
             styleSheet.replace(token, color.name());
         }
         const bool dark = colors.window.lightness() < 128;
+        const auto palette = createPalette(colors);
+        using AttendanceTheme::DayTone;
+        for (const auto tone : { DayTone::Normal, DayTone::Extra, DayTone::Short, DayTone::Pending, DayTone::Marker }) {
+            styleSheet +=
+                u"QLabel[dayTone=\"%1\"] { background-color:%2; color:%3; padding:2px 8px; border-radius:3px; }"_s
+                    .arg(static_cast<int>(tone))
+                    .arg(AttendanceTheme::attendanceBackground(palette, tone).name(),
+                         AttendanceTheme::attendanceForeground(palette).name());
+        }
         styleSheet.replace(u"@SPIN_UP_ARROW@"_s,
                            dark ? u":/Icons/spin-arrow-up-dark.svg"_s : u":/Icons/spin-arrow-up-light.svg"_s);
         styleSheet.replace(u"@SPIN_DOWN_ARROW@"_s,
@@ -390,11 +436,38 @@ void AttendanceTheme::setTone(QWidget& widget, QStringView tone)
     setStyleProperty(widget, "tone", tone.toString());
 }
 
+void AttendanceTheme::setButtonIcon(QAbstractButton& button, QStringView name)
+{
+    button.setProperty("lucideIcon", name.toString());
+    QFile svg(u":/Icons/lucide/%1.svg"_s.arg(name));
+    if (!svg.open(QIODevice::ReadOnly)) {
+        return;
+    }
+    const auto role = button.property("role").toString();
+    const auto colors = QApplication::palette();
+    const QColor stroke = role == u"danger" ? colorsFor(colors.color(QPalette::Window).lightness() < 128).error
+                                            : colors.color(role == u"primary" ? QPalette::HighlightedText
+                                                           : role == u"ghost" ? QPalette::Link
+                                                                              : QPalette::ButtonText);
+    QPixmap icon;
+    icon.loadFromData(svg.readAll().replace("currentColor", stroke.name().toLatin1()), "SVG");
+    button.setIcon(QIcon(icon));
+    button.setIconSize(QSize(16, 16));
+}
+
 void AttendanceTheme::apply(QApplication& application, const Qt::ColorScheme colorScheme)
 {
     const ThemeColors colors = colorsFor(isDarkTheme(application, colorScheme));
     application.setPalette(createPalette(colors));
     application.setStyleSheet(createStyleSheet(colors));
+    for (auto* widget : QApplication::allWidgets()) {
+        if (auto* button = qobject_cast<QAbstractButton*>(widget)) {
+            const auto name = button->property("lucideIcon").toString();
+            if (!name.isEmpty()) {
+                setButtonIcon(*button, name);
+            }
+        }
+    }
 }
 
 QColor AttendanceTheme::attendanceBackground(const QPalette& palette, DayTone tone)

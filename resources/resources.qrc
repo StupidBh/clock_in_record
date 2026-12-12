@@ -1,6 +1,18 @@
 <RCC>
     <qresource prefix="/">
         <file>Icons/logo.ico</file>
+        <file>Icons/lucide/LICENSE</file>
+        <file>Icons/lucide/calendar-range.svg</file>
+        <file>Icons/lucide/chart-column.svg</file>
+        <file>Icons/lucide/chevron-left.svg</file>
+        <file>Icons/lucide/chevron-right.svg</file>
+        <file>Icons/lucide/download.svg</file>
+        <file>Icons/lucide/log-in.svg</file>
+        <file>Icons/lucide/log-out.svg</file>
+        <file>Icons/lucide/pencil.svg</file>
+        <file>Icons/lucide/save.svg</file>
+        <file>Icons/lucide/settings.svg</file>
+        <file>Icons/lucide/trash-2.svg</file>
         <file>Icons/spin-arrow-down-dark.svg</file>
         <file>Icons/spin-arrow-down-light.svg</file>
         <file>Icons/spin-arrow-up-dark.svg</file>

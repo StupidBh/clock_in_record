@@ -4,11 +4,17 @@
 #include <Qt>
 
 class QApplication;
+class QAbstractButton;
 class QPalette;
 class QVariant;
 class QWidget;
 
 namespace AttendanceTheme {
+    constexpr int SmallGap = 4;
+    constexpr int Gap = 8;
+    constexpr int SectionGap = 12;
+    constexpr int Margin = 16;
+    void setButtonIcon(QAbstractButton& button, QStringView name);
     enum class DayTone
     {
         Normal,

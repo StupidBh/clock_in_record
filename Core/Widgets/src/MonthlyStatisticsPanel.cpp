@@ -2,6 +2,8 @@
 #include "Application/Theme.h"
 #include "Attendance/AttendanceFormatter.h"
 #include <QGridLayout>
+#include <QApplication>
+#include <QEvent>
 #include <QLabel>
 #include <QMessageBox>
 #include <QProgressBar>
@@ -18,7 +20,7 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     setObjectName(u"statisticsGrid"_s);
     auto* layout = new QGridLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setVerticalSpacing(4);
+    layout->setVerticalSpacing(AttendanceTheme::Gap);
     layout->setColumnStretch(1, 1);
     auto* header = new QHBoxLayout();
     auto* title = new QLabel(u"月度统计"_s);
@@ -29,7 +31,11 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     m_period->setObjectName(u"statisticsPeriodLabel"_s);
     header->addWidget(m_period);
     header->addStretch();
-    auto* exportButton = new QPushButton(u"导出 CSV"_s);
+    auto* exportButton = new QPushButton();
+    exportButton->setAccessibleName(u"导出 CSV"_s);
+    exportButton->setToolTip(u"导出 CSV"_s);
+    exportButton->setProperty("role", u"ghost"_s);
+    AttendanceTheme::setButtonIcon(*exportButton, u"download");
     exportButton->setObjectName(u"exportMonthlyCsvButton"_s);
     connect(exportButton, &QPushButton::clicked, this, &MonthlyStatisticsPanel::exportRequested);
     header->addWidget(exportButton);
@@ -46,8 +52,8 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
         layout->addWidget(value, row, 1);
         return value;
     };
-    m_days = add(1, u"出勤 / 计入目标"_s, u"statsWorkDays"_s);
-    m_actual = add(2, u"实际工时"_s, u"statsActual"_s);
+    m_actual = add(1, u"实际工时"_s, u"statsActual"_s);
+    m_days = add(2, u"出勤 / 计入目标"_s, u"statsWorkDays"_s);
     m_total = add(3, u"总加班"_s, u"statsOvertime"_s);
     m_average = add(4, u"日均加班"_s, u"statsAverage"_s);
     m_missing = add(5, u"标准工时缺口"_s, u"statsMissingWork"_s);
@@ -56,10 +62,12 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     m_progress = new QProgressBar();
     m_progress->setObjectName(u"targetProgress"_s);
     m_progress->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    layout->addWidget(m_progress, 8, 0);
+    m_progress->setAccessibleName(u"本月加班目标进度"_s);
+    layout->addWidget(m_progress, 8, 0, 1, 2);
     m_details = new QPushButton(u"抵扣明细"_s);
     m_details->setObjectName(u"offsetDetails"_s);
-    layout->addWidget(m_details, 8, 1, Qt::AlignRight);
+    m_details->setProperty("role", u"ghost"_s);
+    layout->addWidget(m_details, 9, 0, 1, 2, Qt::AlignRight);
     connect(m_details, &QPushButton::clicked, this, [this]() {
         QMessageBox::information(this, m_period->text() + u" · 抵扣明细", m_details->toolTip());
     });
@@ -67,7 +75,7 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     m_warning->setObjectName(u"unreadableDatesLabel"_s);
     m_warning->setWordWrap(true);
     m_warning->setTextInteractionFlags(Qt::TextBrowserInteraction);
-    layout->addWidget(m_warning, 9, 0, 1, 2);
+    layout->addWidget(m_warning, 10, 0, 1, 2);
     connect(m_warning, &QLabel::linkActivated, this, [this](const QString& text) {
         emit editRequested(QDate::fromString(text, Qt::ISODate));
     });
@@ -106,7 +114,7 @@ void MonthlyStatisticsPanel::setReport(const MonthlyReport& report)
         formatMinutes(stats.missingWorkMinutes)));
     QStringList unreadable, pending;
     for (const auto& [date, day] : report.days.asKeyValueRange()) {
-        const QString link = u"<a href=\"%1\">%1</a>"_s.arg(date.toString(Qt::ISODate));
+        const QString link = u"<a style=\"color:@LINK@\" href=\"%1\">%1</a>"_s.arg(date.toString(Qt::ISODate));
         if (!day) {
             unreadable << link;
         }
@@ -122,6 +130,23 @@ void MonthlyStatisticsPanel::setReport(const MonthlyReport& report)
     if (!pending.isEmpty()) {
         messages << u"待下班，未计入合计：%1"_s.arg(pending.join(u"、"));
     }
-    m_warning->setText(messages.join(u"<br>"));
+    m_warningMarkup = messages.join(u"<br>");
+    updateWarningLinks();
     m_warning->setVisible(!messages.isEmpty());
+}
+
+void MonthlyStatisticsPanel::updateWarningLinks()
+{
+    QString markup = m_warningMarkup;
+    m_warning->setText(markup.replace(u"@LINK@"_s, QApplication::palette().color(QPalette::Link).name()));
+}
+
+void MonthlyStatisticsPanel::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (!m_warningMarkup.isEmpty() &&
+        (event->type() == QEvent::PaletteChange || event->type() == QEvent::ApplicationPaletteChange ||
+         event->type() == QEvent::StyleChange)) {
+        updateWarningLinks();
+    }
 }

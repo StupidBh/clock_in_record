@@ -16,6 +16,9 @@ signals:
     void editRequested(QDate date);
 
 private:
+    void changeEvent(QEvent* event) override;
+    void updateWarningLinks();
+    QString m_warningMarkup;
     QLabel* m_period;
     QLabel* m_days;
     QLabel* m_actual;

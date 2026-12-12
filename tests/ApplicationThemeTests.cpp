@@ -5,6 +5,7 @@
 #include <QColor>
 #include <QLabel>
 #include <QPalette>
+#include <QPushButton>
 #include <QTableView>
 #include <QTextCharFormat>
 
@@ -88,6 +89,15 @@ namespace {
         expectContrast("window text", palette.color(QPalette::WindowText), palette.color(QPalette::Window));
         expectContrast("surface text", palette.color(QPalette::Text), palette.color(QPalette::Base));
         expectContrast("selected text", palette.color(QPalette::HighlightedText), palette.color(QPalette::Highlight));
+        expectContrast("date links and today", palette.color(QPalette::Link), palette.color(QPalette::Base));
+        QPushButton button;
+        button.setProperty("role", u"primary"_s);
+        AttendanceTheme::setButtonIcon(button, u"save");
+        expectTrue("embedded button icon", !button.icon().pixmap(16, 16).isNull());
+        button.ensurePolished();
+        expectContrast("primary button",
+                       button.palette().color(QPalette::ButtonText),
+                       button.palette().color(QPalette::Button));
 
         const QColor attendanceForeground = AttendanceTheme::attendanceForeground(palette);
         using AttendanceTheme::DayTone;

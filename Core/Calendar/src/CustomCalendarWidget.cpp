@@ -40,10 +40,10 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent) :
             button->setProperty("calendarMonthArrow", true);
             button->setAccessibleName(text == u"‹" ? u"上个月"_s : u"下个月"_s);
             button->setToolTip(button->accessibleName());
-            button->setIcon({ });
+            AttendanceTheme::setButtonIcon(*button, text == u"‹" ? u"chevron-left"_s : u"chevron-right"_s);
             button->setArrowType(Qt::NoArrow);
             button->setText(text);
-            button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+            button->setToolButtonStyle(Qt::ToolButtonIconOnly);
         }
     };
     configureMonthButton(u"qt_calendar_prevmonth"_s, u"‹"_s);
@@ -216,9 +216,13 @@ void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const
             painter->drawText(departureRect, Qt::AlignCenter, attendanceData.departureTime);
         }
         else {
+            const auto range = attendanceData.arrivalTime + u"–" + attendanceData.departureTime;
+            const bool fits =
+                !attendanceData.departureTime.isEmpty() && metrics.horizontalAdvance(range) <= timeRect.width();
             painter->drawText(timeRect,
                               Qt::AlignCenter,
-                              metrics.elidedText(attendanceData.compactText, Qt::ElideRight, timeRect.width()));
+                              fits ? range
+                                   : metrics.elidedText(attendanceData.compactText, Qt::ElideRight, timeRect.width()));
         }
         return;
     }

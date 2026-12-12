@@ -60,7 +60,7 @@ private:
     CustomCalendarWidget* m_calendar = nullptr;
     MonthlyStatisticsPanel* m_statistics = nullptr;
     TodayAttendancePanel* m_today = nullptr;
-    QCheckBox* m_hoursView = nullptr;
+    QPushButton* m_hoursView = nullptr;
     QLabel* m_globalSettingsStatusLabel = nullptr;
     QLabel* m_globalSettingsErrorLabel = nullptr;
     QPushButton* m_settingsButton = nullptr;
