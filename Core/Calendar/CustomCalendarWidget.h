@@ -14,6 +14,8 @@ struct CalendarAttendanceData
     QString arrivalTime;
     QString departureTime;
     bool excludedFromTarget = false;
+    QString details;
+    QString badge;
 
     bool operator==(const CalendarAttendanceData&) const = default;
 };

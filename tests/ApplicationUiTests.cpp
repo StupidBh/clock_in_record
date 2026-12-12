@@ -504,7 +504,8 @@ namespace {
                     const QPoint pos = table->visualRect(table->model()->index(1, 0)).center();
                     QHelpEvent hover(QEvent::ToolTip, pos, table->viewport()->mapToGlobal(pos));
                     QApplication::sendEvent(table->viewport(), &hover);
-                    expectTrue("excluded day explains compact badge", QToolTip::text() == u"不计入加班目标"_s);
+                    expectTrue("excluded day explains compact badge and work",
+                               QToolTip::text().contains(u"不计入加班目标") && QToolTip::text().contains(u"实际工时"));
                     QToolTip::hideText();
                 }
 

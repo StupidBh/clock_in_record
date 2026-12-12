@@ -54,6 +54,7 @@ private:
 
     CustomCalendarWidget* m_calendar = nullptr;
     MonthlyStatisticsPanel* m_statistics = nullptr;
+    QCheckBox* m_hoursView = nullptr;
     QLabel* m_globalSettingsStatusLabel = nullptr;
     QLabel* m_globalSettingsErrorLabel = nullptr;
     QTimeEdit* m_globalWorkStartEdit = nullptr;
@@ -68,8 +69,7 @@ private:
     QDoubleSpinBox* m_targetOvertimeHoursSpinBox = nullptr;
     int m_targetMinutesPerDay = 150;
     QTimer* m_globalSettingsSaveTimer = nullptr;
-    QMap<QDate, AttendanceRecord> m_visibleRecords;
-    QSet<QDate> m_corruptDates;
+    AttendanceSettings::RecordRange m_visible;
     MonthlyReport m_monthlyReport;
     bool m_monthRefreshPending = false;
     bool m_statisticsRefreshPending = false;

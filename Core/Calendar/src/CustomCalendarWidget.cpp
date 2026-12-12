@@ -73,9 +73,9 @@ bool CustomCalendarWidget::eventFilter(QObject* watched, QEvent* event)
             const auto* help = static_cast<QHelpEvent*>(event);
             const QDate date = dateFromPosition(help->pos());
             const auto record = m_attendanceData.constFind(date);
-            if (record != m_attendanceData.constEnd() && record->excludedFromTarget) {
+            if (record != m_attendanceData.constEnd() && !record->details.isEmpty()) {
                 QToolTip::showText(help->globalPos(),
-                                   u"不计入加班目标"_s,
+                                   record->details,
                                    m_tableView->viewport(),
                                    m_dateRects.value(date));
                 return true;
@@ -141,7 +141,7 @@ void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const
         painter->drawText(dayRect, Qt::AlignLeft | Qt::AlignTop, QString::number(date.day()));
 
         const CalendarAttendanceData& attendanceData = it.value();
-        if (attendanceData.excludedFromTarget) {
+        if (!attendanceData.badge.isEmpty() || attendanceData.excludedFromTarget) {
             QFont statusFont = dayFont;
             statusFont.setWeight(QFont::Normal);
             if (statusFont.pointSizeF() > 0.0) {
@@ -152,7 +152,9 @@ void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const
             const int availableWidth =
                 dayRect.width() - QFontMetrics(dayFont).horizontalAdvance(QString::number(date.day())) - 3;
             const QString statusText =
-                statusMetrics.horizontalAdvance(u"不计目标"_s) <= availableWidth ? u"不计目标"_s : u"不计"_s;
+                statusMetrics.elidedText(attendanceData.badge.isEmpty() ? u"不计"_s : attendanceData.badge,
+                                         Qt::ElideRight,
+                                         availableWidth);
             painter->drawText(dayRect, Qt::AlignRight | Qt::AlignTop, statusText);
         }
 
@@ -167,7 +169,9 @@ void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const
         painter->setFont(timeFont);
 
         const QRect timeRect = cellRect.adjusted(3, dayLineHeight, -3, -2);
-        const QString timeRange = u"%1 - %2"_s.arg(attendanceData.arrivalTime, attendanceData.departureTime);
+        const QString timeRange = attendanceData.departureTime.isEmpty()
+                                      ? attendanceData.arrivalTime
+                                      : u"%1 - %2"_s.arg(attendanceData.arrivalTime, attendanceData.departureTime);
         if (QFontMetrics(timeFont).horizontalAdvance(timeRange) <= timeRect.width()) {
             painter->drawText(timeRect, Qt::AlignCenter, timeRange);
         }
@@ -175,8 +179,13 @@ void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const
             const int halfHeight = timeRect.height() / 2;
             const QRect arrivalRect(timeRect.left(), timeRect.top(), timeRect.width(), halfHeight);
             const QRect departureRect(timeRect.left(), timeRect.top() + halfHeight, timeRect.width(), halfHeight);
-            painter->drawText(arrivalRect, Qt::AlignCenter, attendanceData.arrivalTime);
-            painter->drawText(departureRect, Qt::AlignCenter, attendanceData.departureTime);
+            const QFontMetrics metrics(timeFont);
+            painter->drawText(arrivalRect,
+                              Qt::AlignCenter,
+                              metrics.elidedText(attendanceData.arrivalTime, Qt::ElideRight, arrivalRect.width()));
+            painter->drawText(departureRect,
+                              Qt::AlignCenter,
+                              metrics.elidedText(attendanceData.departureTime, Qt::ElideRight, departureRect.width()));
         }
 
         if (date == QDate::currentDate() && !isSelected) {

@@ -227,6 +227,11 @@ QToolButton#collapsibleToggleButton:hover,
 QToolButton#collapsibleToggleButton:checked {
     background-color: @RAISED_SURFACE@;
 }
+QPushButton:disabled, QTimeEdit:disabled {
+    color: @MUTED_TEXT@;
+    border-color: @BORDER@;
+    background-color: @WINDOW@;
+}
 QTimeEdit, QDoubleSpinBox {
     color: @TEXT@;
     background-color: @SURFACE@;
@@ -377,13 +382,16 @@ void AttendanceTheme::apply(QApplication& application, const Qt::ColorScheme col
     application.setStyleSheet(createStyleSheet(colors));
 }
 
-QColor AttendanceTheme::attendanceBackground(const QPalette& palette, const bool excludedFromAverage)
+QColor AttendanceTheme::attendanceBackground(const QPalette& palette, DayTone tone)
 {
     const bool dark = palette.color(QPalette::Window).lightness() < 128;
-    if (dark) {
-        return excludedFromAverage ? QColor(u"#38424a"_s) : QColor(u"#244d43"_s);
+    switch (tone) {
+    case DayTone::Pending: return QColor(dark ? u"#552a35"_s : u"#ffe4e4"_s);
+    case DayTone::Short  : return QColor(dark ? u"#503a24"_s : u"#ffedd3"_s);
+    case DayTone::Extra  : return QColor(dark ? u"#203e58"_s : u"#dceeff"_s);
+    case DayTone::Marker : return QColor(dark ? u"#38424a"_s : u"#e5eaef"_s);
+    default              : return QColor(dark ? u"#244d43"_s : u"#d9f2e7"_s);
     }
-    return excludedFromAverage ? QColor(u"#e5eaef"_s) : QColor(u"#d9f2e7"_s);
 }
 
 QColor AttendanceTheme::attendanceForeground(const QPalette& palette)

@@ -240,8 +240,9 @@ bool AttendanceMainWindow::eventFilter(QObject* watched, QEvent* event)
 void AttendanceMainWindow::changeEvent(QEvent* event)
 {
     QMainWindow::changeEvent(event);
-    if (event->type() == QEvent::ApplicationPaletteChange && m_calendar) {
-        updateCalendarAppearance();
+    if ((event->type() == QEvent::ApplicationPaletteChange || event->type() == QEvent::StyleChange) && m_calendar) {
+        // Qt propagates the new stylesheet after the application palette event.
+        QTimer::singleShot(0, this, &AttendanceMainWindow::updateCalendarAppearance);
     }
 }
 
@@ -305,7 +306,14 @@ void AttendanceMainWindow::setupUi()
     titleLabel->setObjectName(u"pageTitleLabel"_s);
     titleLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    mainLayout->addWidget(titleLabel);
+    auto* toolbar = new QHBoxLayout();
+    toolbar->addWidget(titleLabel);
+    toolbar->addStretch();
+    m_hoursView = new QCheckBox(u"工时视图"_s);
+    m_hoursView->setObjectName(u"hoursView"_s);
+    toolbar->addWidget(m_hoursView);
+    mainLayout->addLayout(toolbar);
+    connect(m_hoursView, &QCheckBox::toggled, this, &AttendanceMainWindow::updateCalendarAppearance);
 
     auto* const splitter = new QSplitter(Qt::Horizontal);
     splitter->setChildrenCollapsible(false);
@@ -587,22 +595,8 @@ void AttendanceMainWindow::reloadMonthData()
         return;
     }
 
-    QSettings settings;
-    const WorkSchedule schedule = currentSchedule();
-    QMap<QDate, AttendanceRecord> visibleRecords;
-    m_corruptDates.clear();
-    for (QDate date = dates->first; date <= dates->last; date = date.addDays(1)) {
-        if (const auto record = AttendanceSettings::loadRecord(settings, date, schedule)) {
-            visibleRecords.insert(date, *record);
-        }
-        else if (record.error() == AttendanceSettings::RecordReadError::Corrupt) {
-            m_corruptDates.insert(date);
-        }
-    }
-
-    m_visibleRecords = std::move(visibleRecords);
+    m_visible = AttendanceSettings::loadRange(QSettings { }, dates->first, dates->last, currentSchedule());
     m_statisticsRefreshPending = false;
-    updateCalendarAppearance();
     updateMonthlyStatistics();
 }
 
@@ -627,22 +621,82 @@ void AttendanceMainWindow::exportMonthlyCsv()
 
 void AttendanceMainWindow::updateCalendarAppearance()
 {
-    const QPalette calendarPalette = m_calendar->palette();
+    const QPalette calendarPalette = QApplication::palette();
     QMap<QDate, CalendarAttendanceData> attendanceData;
     QMap<QDate, QTextCharFormat> dateFormats;
 
-    for (auto it = m_visibleRecords.constBegin(); it != m_visibleRecords.constEnd(); ++it) {
+    for (auto it = m_visible.records.constBegin(); it != m_visible.records.constEnd(); ++it) {
         const AttendanceRecord& record = it.value();
+        const auto raw = WorkTimeCalculator::calculateWorkTimeResult(record);
+        const auto result =
+            WorkTimeCalculator::applyOvertimeOffset(raw, m_overtimeOffsetsMissingWorkCheckBox->isChecked());
+        const bool marker = record.state == RecordState::Marker;
+        const bool pending = record.state == RecordState::Pending;
+        const bool meal =
+            MonthlyStatisticsCalculator::countsMealSubsidy(record, m_mealSubsidyEnabledCheckBox->isChecked());
+        const auto type = AttendanceFormatter::dayTypeName(record.dayType);
+        CalendarAttendanceData cell;
+        cell.excludedFromTarget = !marker && !record.needAverageCal;
+        cell.arrivalTime = marker ? type : record.arrivalTime.toString(u"HH:mm"_s);
+        if (!marker) {
+            cell.departureTime = AttendanceFormatter::departureText(record);
+        }
+        cell.details = marker ? type : cell.arrivalTime + u" — " + cell.departureTime;
+        if (!marker && record.dayType != DayType::Automatic) {
+            cell.details += u" · " + type;
+        }
+        if (cell.excludedFromTarget) {
+            cell.details += u"\n不计入加班目标";
+        }
+        if (!marker && !pending) {
+            cell.details += u"\n抵扣前\n" + AttendanceFormatter::formatDailyResult(raw);
+            if (meal) {
+                cell.details += u"\n餐补";
+            }
+            if (m_hoursView->isChecked()) {
+                const auto compact = [](int minutes) {
+                    return u"%1:%2"_s.arg(minutes / 60).arg(minutes % 60, 2, 10, QChar(48));
+                };
+                cell.arrivalTime = compact(result.actualWorkMinutes);
+                cell.departureTime = result.missingWorkMinutes ? u"缺"_s + compact(result.missingWorkMinutes)
+                                     : result.overtimeMinutes  ? u"+"_s + compact(result.overtimeMinutes)
+                                                               : u"达标"_s;
+            }
+        }
+        if (record.nextDay) {
+            cell.badge = u"次日"_s;
+            if (!m_hoursView->isChecked()) {
+                cell.departureTime = record.departureTime.toString(u"HH:mm"_s);
+            }
+        }
+        if (!marker && record.dayType != DayType::Automatic) {
+            cell.badge += type.left(2);
+        }
+        if (meal) {
+            cell.badge += u"餐";
+        }
+        if (cell.excludedFromTarget) {
+            cell.badge += u"不计";
+        }
         QTextCharFormat format;
-        format.setBackground(AttendanceTheme::attendanceBackground(calendarPalette, !record.needAverageCal));
+        using AttendanceTheme::DayTone;
+        auto tone = DayTone::Normal;
+        if (marker) {
+            tone = DayTone::Marker;
+        }
+        else if (pending) {
+            tone = DayTone::Pending;
+        }
+        else if (result.missingWorkMinutes) {
+            tone = DayTone::Short;
+        }
+        else if (result.overtimeMinutes) {
+            tone = DayTone::Extra;
+        }
+        format.setBackground(AttendanceTheme::attendanceBackground(calendarPalette, tone));
         format.setForeground(AttendanceTheme::attendanceForeground(calendarPalette));
         dateFormats.insert(it.key(), format);
-        attendanceData.insert(it.key(),
-                              {
-                                  .arrivalTime = record.arrivalTime.toString(u"hh:mm"_s),
-                                  .departureTime = record.departureTime.toString(u"hh:mm"_s),
-                                  .excludedFromTarget = !record.needAverageCal,
-                              });
+        attendanceData.insert(it.key(), cell);
     }
 
     m_calendar->replaceAttendanceData(std::move(attendanceData), dateFormats);
@@ -653,12 +707,13 @@ void AttendanceMainWindow::updateMonthlyStatistics()
     const QDate month(m_calendar->yearShown(), m_calendar->monthShown(), 1);
     m_monthlyReport =
         MonthlyStatisticsCalculator::buildReport(month,
-                                                 m_visibleRecords,
-                                                 m_corruptDates,
+                                                 m_visible.records,
+                                                 m_visible.corruptDates,
                                                  { .mealEnabled = m_mealSubsidyEnabledCheckBox->isChecked(),
                                                    .offsetEnabled = m_overtimeOffsetsMissingWorkCheckBox->isChecked(),
                                                    .targetMinutesPerDay = m_targetMinutesPerDay });
     m_statistics->setReport(m_monthlyReport);
+    updateCalendarAppearance();
 }
 
 void AttendanceMainWindow::scheduleMonthlyStatisticsUpdate()

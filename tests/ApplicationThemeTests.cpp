@@ -90,10 +90,12 @@ namespace {
         expectContrast("selected text", palette.color(QPalette::HighlightedText), palette.color(QPalette::Highlight));
 
         const QColor attendanceForeground = AttendanceTheme::attendanceForeground(palette);
-        expectContrast("attendance", attendanceForeground, AttendanceTheme::attendanceBackground(palette, false));
-        expectContrast("excluded attendance",
-                       attendanceForeground,
-                       AttendanceTheme::attendanceBackground(palette, true));
+        using AttendanceTheme::DayTone;
+        for (const auto tone : { DayTone::Normal, DayTone::Extra, DayTone::Short, DayTone::Pending, DayTone::Marker }) {
+            expectContrast("attendance status",
+                           attendanceForeground,
+                           AttendanceTheme::attendanceBackground(palette, tone));
+        }
         expectContrast("weekend", AttendanceTheme::weekendForeground(palette), palette.color(QPalette::Base));
 
         const QColor windowBackground = palette.color(QPalette::Window);
