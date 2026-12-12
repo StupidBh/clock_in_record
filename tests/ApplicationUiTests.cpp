@@ -551,7 +551,7 @@ namespace {
         calendar->clicked(date);
         const auto stored = AttendanceSettings::loadRecord(settings, date, { });
         expectTrue("date click saves pending schedule as snapshot",
-                   stored && stored->schedule.workStartTime == QTime(8, 30));
+                   stored && stored->schedule.workStartTime == QTime(8, 30) && stored->arrivalTime == QTime(8, 30));
     }
 
     void testCorruptRecordDialog()

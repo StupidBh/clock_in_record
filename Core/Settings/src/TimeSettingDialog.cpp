@@ -331,14 +331,6 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
     m_schedule = loadedRecord.schedule;
     resultLayout.addWidget(createScheduleDetails(m_schedule));
 
-    if (!storedRecord && m_date == QDate::currentDate()) {
-        const QTime now = QTime::currentTime();
-        const QTime currentMinute(now.hour(), now.minute());
-        if (currentMinute < loadedRecord.departureTime) {
-            loadedRecord.arrivalTime = currentMinute;
-        }
-    }
-
     const QSignalBlocker arrivalBlocker(m_arrivalTimeEdit);
     const QSignalBlocker departureBlocker(m_departureTimeEdit);
     const QSignalBlocker averageBlocker(m_needAverageCalCheckBox);

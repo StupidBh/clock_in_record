@@ -358,6 +358,8 @@ namespace AttendanceSettings {
     AttendanceRecord createRecord(const QDate& date, const WorkSchedule& schedule)
     {
         AttendanceRecord record { .schedule = schedule };
+        record.arrivalTime = schedule.workStartTime;
+        record.departureTime = schedule.workEndTime;
         record.needAverageCal = !isWeekend(date);
         return record;
     }
