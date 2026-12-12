@@ -5,6 +5,8 @@
 #include <QDate>
 #include <QDialog>
 
+#include <optional>
+
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -40,6 +42,7 @@ private:
     MonthlyStatistics m_otherDays;
     bool m_incompleteMonth = false;
     bool m_hasAttendance = false;
+    std::optional<AttendanceRecord> m_beforeLeave;
     QCheckBox* m_needAverageCalCheckBox = nullptr;
     QCheckBox* m_allWorkIsOvertimeCheckBox = nullptr;
     QTimeEdit* m_arrivalTimeEdit = nullptr;

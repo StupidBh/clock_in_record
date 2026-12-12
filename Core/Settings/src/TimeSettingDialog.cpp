@@ -389,18 +389,33 @@ void TimeSettingDialog::setupUi()
     loadRecord(*resultLayout);
     connect(m_nextDay, &QCheckBox::toggled, this, &TimeSettingDialog::calculateWorkTime);
     connect(m_state, &QComboBox::currentIndexChanged, this, &TimeSettingDialog::calculateWorkTime);
-    connect(m_dayType, &QComboBox::currentIndexChanged, this, [this](int index) {
+    const auto initialType = static_cast<DayType>(m_dayType->currentIndex());
+    connect(m_dayType, &QComboBox::currentIndexChanged, this, [this, previousType = initialType](int index) mutable {
         const auto type = static_cast<DayType>(index);
-        AttendanceRecord defaults;
-        AttendanceSettings::setDayType(defaults, m_date, type);
-        m_needAverageCalCheckBox->setChecked(defaults.needAverageCal);
-        m_allWorkIsOvertimeCheckBox->setChecked(defaults.allWorkIsOvertime);
-        if (type == DayType::Leave || (!m_hasAttendance && type != DayType::Automatic)) {
-            m_state->setCurrentIndex(static_cast<int>(RecordState::Marker));
+        auto options = record();
+        // The combo already shows the new type, but the punch controls still describe the previous one.
+        options.dayType = previousType;
+        previousType = type;
+        if (type == DayType::Leave) {
+            m_beforeLeave = options;
         }
-        else if (m_state->currentIndex() == static_cast<int>(RecordState::Marker)) {
-            m_state->setCurrentIndex(0);
+        else if (m_beforeLeave) {
+            options = *m_beforeLeave;
+            m_beforeLeave.reset();
         }
+        if (options.dayType != type) {
+            AttendanceSettings::setDayType(options, m_date, type);
+            const bool blank = !m_hasAttendance && options.state == RecordState::Complete;
+            if (type == DayType::Leave || (blank && type != DayType::Automatic)) {
+                options.state = RecordState::Marker;
+            }
+            else if (type == DayType::Automatic && options.state == RecordState::Marker) {
+                options.state = RecordState::Complete;
+            }
+        }
+        m_needAverageCalCheckBox->setChecked(options.needAverageCal);
+        m_allWorkIsOvertimeCheckBox->setChecked(options.allWorkIsOvertime);
+        m_state->setCurrentIndex(static_cast<int>(options.state));
         calculateWorkTime();
     });
 }

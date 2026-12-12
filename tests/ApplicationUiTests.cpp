@@ -641,6 +641,44 @@ namespace {
         expectTrue("cancel returns to main window", !QApplication::activeModalWidget());
     }
 
+    void testLeaveRoundTrip()
+    {
+        QSettings settings;
+        settings.clear();
+        const QDate date(2026, 6, 1);
+        expectTrue("seed draft before leave", AttendanceSettings::punchIn(settings, { date, QTime(9, 13) }, { }));
+        TimeSettingDialog dialog(date);
+        dialog.show();
+        auto* type = dialog.findChild<QComboBox*>(u"dayType"_s);
+        auto* mode = dialog.findChild<QComboBox*>(u"recordState"_s);
+        auto* departure = dialog.findChild<QTimeEdit*>(u"departureEdit"_s);
+        auto* save = dialog.findChild<QPushButton*>(u"primaryButton"_s);
+        expectTrue("leave controls exist", type && mode && departure && save);
+        if (!type || !mode || !departure || !save) {
+            return;
+        }
+        type->setCurrentIndex(static_cast<int>(DayType::Leave));
+        expectTrue("leave forces marker", !mode->isEnabled() && dialog.record().state == RecordState::Marker);
+        type->setCurrentIndex(static_cast<int>(DayType::Automatic));
+        expectTrue("undo leave restores pending mode",
+                   mode->isEnabled() && !departure->isEnabled() && dialog.record().state == RecordState::Pending);
+        expectTrue("save restored draft", clickWithoutUnexpectedMessageBox(*save));
+        const auto draft = AttendanceSettings::loadRecord(QSettings { }, date, { });
+        expectTrue("undo leave never invents departure",
+                   draft && draft->state == RecordState::Pending && draft->arrivalTime == QTime(9, 13) &&
+                       !draft->departureTime.isValid());
+        TimeSettingDialog custom(date.addDays(1));
+        auto* customType = custom.findChild<QComboBox*>(u"dayType"_s);
+        customType->setCurrentIndex(static_cast<int>(DayType::Holiday));
+        custom.findChild<QComboBox*>(u"recordState"_s)->setCurrentIndex(static_cast<int>(RecordState::Complete));
+        custom.findChild<QCheckBox*>(u"allWorkIsOvertimeCheckBox"_s)->setChecked(false);
+        customType->setCurrentIndex(static_cast<int>(DayType::Leave));
+        customType->setCurrentIndex(static_cast<int>(DayType::Holiday));
+        expectTrue("undo leave preserves unsaved holiday options",
+                   custom.record().state == RecordState::Complete && !custom.record().allWorkIsOvertime);
+        settings.clear();
+    }
+
     void testTodayAndReports()
     {
         QSettings settings;
@@ -788,6 +826,7 @@ int main(int argc, char* argv[])
     testIncompleteMonth();
     testExportMonthlyCsv();
     testWeekendOption();
+    testLeaveRoundTrip();
     testTodayAndReports();
 
     return failures == 0 ? 0 : 1;
