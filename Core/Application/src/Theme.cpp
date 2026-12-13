@@ -186,14 +186,14 @@ QGroupBox::title {
     color: @TEXT@;
     background-color: @WINDOW@;
 }
-QWidget#todayPanel, QWidget#calendarPanel, QScrollArea#inspectorScrollArea {
+QWidget#todayPanel, QWidget#calendarPanel, QWidget#inspectorPanel {
     background-color: @SURFACE@;
     border: 1px solid @BORDER@;
     border-radius: 10px;
 }
-QWidget#inspectorPanel {
+QScrollArea#inspectorScrollArea, QWidget#statisticsGrid {
     background-color: @SURFACE@;
-    border-radius: 10px;
+    border: none;
 }
 QWidget#reportDivider {
     background-color: @BORDER@;

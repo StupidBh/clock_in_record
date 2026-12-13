@@ -369,29 +369,12 @@ void AttendanceMainWindow::setupUi()
     leftWidget->setLayout(leftLayout);
     splitter->addWidget(leftWidget);
 
-    auto* const rightWidget = new QWidget();
-    rightWidget->setObjectName(u"inspectorPanel"_s);
-    auto* const rightLayout = new QVBoxLayout(rightWidget);
-    rightLayout->setContentsMargins(Margin, Gap, Margin, Margin);
-
     m_statistics = new MonthlyStatisticsPanel();
-    rightLayout->addWidget(m_statistics);
+    splitter->addWidget(m_statistics);
     connect(m_statistics, &MonthlyStatisticsPanel::editRequested, this, &AttendanceMainWindow::onDateClicked);
     connect(m_statistics, &MonthlyStatisticsPanel::exportRequested, this, &AttendanceMainWindow::exportMonthlyCsv);
 
-    rightLayout->addStretch();
     setupSettingsDialog();
-
-    auto* const inspectorScrollArea = new QScrollArea();
-    inspectorScrollArea->setObjectName(u"inspectorScrollArea"_s);
-    inspectorScrollArea->setWidgetResizable(true);
-    inspectorScrollArea->setFrameShape(QFrame::NoFrame);
-    inspectorScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    inspectorScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    inspectorScrollArea->setMinimumWidth(280);
-    inspectorScrollArea->setMaximumWidth(380);
-    inspectorScrollArea->setWidget(rightWidget);
-    splitter->addWidget(inspectorScrollArea);
     splitter->setStretchFactor(0, 2);
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({ 640, 300 });

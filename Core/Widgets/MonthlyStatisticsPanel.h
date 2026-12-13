@@ -29,6 +29,8 @@ private:
     QLabel* m_target;
     QLabel* m_targetTotal;
     QLabel* m_percent;
+    QLabel* m_unreadableCount;
+    QLabel* m_pendingCount;
     QLabel* m_warning;
     QProgressBar* m_progress;
     QPushButton* m_details;

@@ -8,6 +8,7 @@
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScrollArea>
 
 using namespace Qt::StringLiterals;
 using AttendanceFormatter::formatMinutes;
@@ -17,13 +18,17 @@ using AttendanceTheme::setTone;
 MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     QWidget(parent)
 {
-    setObjectName(u"statisticsGrid"_s);
-    auto* layout = new QGridLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setVerticalSpacing(AttendanceTheme::Gap);
-    layout->setColumnStretch(1, 1);
+    using namespace AttendanceTheme;
+    setObjectName(u"inspectorPanel"_s);
+    setAttribute(Qt::WA_StyledBackground);
+    setMinimumWidth(280);
+    setMaximumWidth(380);
+    auto* container = new QVBoxLayout(this);
+    container->setContentsMargins(1, Gap, 1, Gap);
+    container->setSpacing(SmallGap);
     auto* header = new QHBoxLayout();
     header->setSpacing(AttendanceTheme::Gap);
+    header->setContentsMargins(Margin, 0, Margin, 0);
     auto* title = new QLabel(u"月度统计"_s);
     title->setObjectName(u"sectionTitleLabel"_s);
     header->addWidget(title);
@@ -39,7 +44,34 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     exportButton->setObjectName(u"exportMonthlyCsvButton"_s);
     connect(exportButton, &QPushButton::clicked, this, &MonthlyStatisticsPanel::exportRequested);
     header->addWidget(exportButton);
-    layout->addLayout(header, 0, 0, 1, 2);
+    container->addLayout(header);
+    auto* alerts = new QHBoxLayout();
+    alerts->setContentsMargins(Margin, 0, Margin, 0);
+    m_unreadableCount = new QLabel();
+    m_unreadableCount->setObjectName(u"unreadableCount"_s);
+    m_unreadableCount->setProperty("tone", u"error"_s);
+    m_pendingCount = new QLabel();
+    m_pendingCount->setObjectName(u"pendingCount"_s);
+    m_pendingCount->setProperty("tone", u"warning"_s);
+    alerts->addWidget(m_unreadableCount);
+    alerts->addWidget(m_pendingCount);
+    alerts->addStretch();
+    container->addLayout(alerts);
+
+    auto* scroll = new QScrollArea();
+    scroll->setObjectName(u"inspectorScrollArea"_s);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    container->addWidget(scroll, 1);
+    auto* body = new QWidget();
+    body->setObjectName(u"statisticsGrid"_s);
+    auto* layout = new QGridLayout(body);
+    layout->setContentsMargins(Margin, SmallGap, Margin, Gap);
+    layout->setVerticalSpacing(Gap);
+    layout->setColumnStretch(1, 1);
+    layout->setRowStretch(15, 1);
+    scroll->setWidget(body);
     const auto divider = [layout](int row) {
         auto* line = new QWidget();
         line->setObjectName(u"reportDivider"_s);
@@ -147,6 +179,10 @@ void MonthlyStatisticsPanel::setReport(const MonthlyReport& report)
             pending << link;
         }
     }
+    m_unreadableCount->setText(u"无法读取 %1 天"_s.arg(unreadable.size()));
+    m_unreadableCount->setVisible(!unreadable.isEmpty());
+    m_pendingCount->setText(u"待下班 %1 天"_s.arg(pending.size()));
+    m_pendingCount->setVisible(!pending.isEmpty());
     QStringList messages;
     if (!unreadable.isEmpty()) {
         messages << u"本月有 %1 条记录无法读取，统计仅包含可读记录。<br>%2"_s.arg(unreadable.size())

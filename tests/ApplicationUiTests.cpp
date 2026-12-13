@@ -20,6 +20,7 @@
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLayout>
 #include <QMessageBox>
 #include <QMenu>
 #include <QMouseEvent>
@@ -470,8 +471,19 @@ namespace {
                 for (int i = 0; i < 31; ++i) {
                     longReport.days.insert(longReport.month.addDays(i), std::nullopt);
                 }
+                longReport.totals.workDays = 1;
+                longReport.totals.overtimeMinutes = 90;
+                longReport.rules.targetMinutesPerDay = 60;
                 window.findChild<MonthlyStatisticsPanel*>()->setReport(longReport);
                 QApplication::processEvents();
+                auto* count = window.findChild<QLabel*>(u"unreadableCount"_s);
+                expectTrue("unreadable summary remains above the scroll area",
+                           count && !inspector->isAncestorOf(count) && !count->visibleRegion().isEmpty() &&
+                               count->text().contains(u"31"));
+                auto* bar = inspector->findChild<QProgressBar*>(u"targetProgress"_s);
+                auto* percent = inspector->findChild<QLabel*>(u"targetPercent"_s);
+                expectTrue("over target retains actual percent",
+                           bar && bar->value() == 100 && percent && percent->text() == u"150%");
                 auto* warning = inspector->findChild<QLabel*>(u"unreadableDatesLabel"_s);
                 inspector->verticalScrollBar()->setValue(inspector->verticalScrollBar()->maximum());
                 expectTrue("long unreadable list enables inspector fallback scrolling",
@@ -846,6 +858,8 @@ namespace {
         expectTrue("today takes forecast priority",
                    forecast->text().contains(u"今日班次") && forecast->text().contains(u"21:00"));
         QApplication::processEvents();
+        auto* pendingCount = window.findChild<QLabel*>(u"pendingCount"_s);
+        expectTrue("pending count visible at minimum size", pendingCount && !pendingCount->visibleRegion().isEmpty());
         expectTrue("two shifts fit small window", window.size() == QSize(720, 520) && finishYesterday->isVisible());
         auto* calendar = window.findChild<CustomCalendarWidget*>();
         auto* table = calendar->findChild<QTableView*>();
@@ -1057,7 +1071,8 @@ namespace {
         QApplication::processEvents();
         auto* progress = window.findChild<QProgressBar*>(u"targetProgress"_s);
         expectTrue("target spans both columns",
-                   progress->isVisible() && progress->width() == progress->parentWidget()->width());
+                   progress->isVisible() &&
+                       progress->width() == progress->parentWidget()->layout()->contentsRect().width());
         expectTrue("target hours and progress visible without hovering",
                    total && total->isVisible() && total->text() == u"目标 50小时" && percent && percent->isVisible() &&
                        percent->text() == u"0%");
