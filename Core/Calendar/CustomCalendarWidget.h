@@ -1,4 +1,5 @@
 #pragma once
+#include "Calendar/CalendarPresentation.h"
 #include <QCalendarWidget>
 #include <QDate>
 #include <QMap>
@@ -9,18 +10,6 @@
 class QPainter;
 class QTableView;
 
-struct CalendarAttendanceData
-{
-    QString arrivalTime;
-    QString departureTime;
-    bool excludedFromTarget = false;
-    QString details;
-    QString badge;
-    QString compactText;
-
-    bool operator==(const CalendarAttendanceData&) const = default;
-};
-
 // 自定义日历控件，支持右键菜单
 class CustomCalendarWidget final : public QCalendarWidget {
     Q_OBJECT
@@ -29,7 +18,8 @@ public:
     explicit CustomCalendarWidget(QWidget* parent = nullptr);
 
     void replaceAttendanceData(QMap<QDate, CalendarAttendanceData> attendanceData,
-                               const QMap<QDate, QTextCharFormat>& dateFormats);
+                               const QMap<QDate, QTextCharFormat>& dateFormats,
+                               QDate today = QDate::currentDate());
     void clearDateSelection();
     [[nodiscard]] QDate firstGridDate() const;
 
@@ -48,6 +38,7 @@ private:
     void updateThemeFormats();
 
     QMap<QDate, CalendarAttendanceData> m_attendanceData;
+    QDate m_today = QDate::currentDate();
     QDate m_hoveredDate;
     QTableView* m_tableView = nullptr;
 };

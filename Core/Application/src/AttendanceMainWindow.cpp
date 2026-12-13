@@ -606,83 +606,16 @@ void AttendanceMainWindow::updateCalendarAppearance()
     const QPalette calendarPalette = QApplication::palette();
     QMap<QDate, CalendarAttendanceData> attendanceData;
     QMap<QDate, QTextCharFormat> dateFormats;
-
-    for (auto it = m_visible.records.constBegin(); it != m_visible.records.constEnd(); ++it) {
-        const AttendanceRecord& record = it.value();
-        const auto raw = WorkTimeCalculator::calculateWorkTimeResult(record);
-        const auto result =
-            WorkTimeCalculator::applyOvertimeOffset(raw, m_overtimeOffsetsMissingWorkCheckBox->isChecked());
-        const bool marker = record.state == RecordState::Marker;
-        const bool pending = record.state == RecordState::Pending;
-        const bool meal =
-            MonthlyStatisticsCalculator::countsMealSubsidy(record, m_mealSubsidyEnabledCheckBox->isChecked());
-        const auto type = AttendanceFormatter::dayTypeName(record.dayType);
-        CalendarAttendanceData cell;
-        cell.excludedFromTarget = !marker && !record.needAverageCal;
-        cell.arrivalTime = marker ? type : record.arrivalTime.toString(u"HH:mm"_s);
-        if (!marker) {
-            cell.departureTime = AttendanceFormatter::departureText(record);
-        }
-        cell.compactText = marker ? type : cell.departureTime;
-        cell.details = marker ? type : cell.arrivalTime + u" — " + cell.departureTime;
-        if (!marker && record.dayType != DayType::Automatic) {
-            cell.details += u" · " + type;
-        }
-        if (cell.excludedFromTarget) {
-            cell.details += u"\n不计入加班目标";
-        }
-        if (!marker && !pending) {
-            cell.compactText = u"离"_s + record.departureTime.toString(u"HH:mm"_s);
-            cell.details += u"\n抵扣前\n" + AttendanceFormatter::formatDailyResult(raw);
-            if (meal) {
-                cell.details += u"\n餐补";
-            }
-            if (m_navigation->showsHours()) {
-                const int minutes = result.actualWorkMinutes;
-                cell.compactText = u"%1h%2"_s.arg(minutes / 60).arg(minutes % 60, 2, 10, QChar(48));
-                const auto compact = [](int value) {
-                    return u"%1:%2"_s.arg(value / 60).arg(value % 60, 2, 10, QChar(48));
-                };
-                cell.arrivalTime = compact(result.actualWorkMinutes);
-                cell.departureTime = result.missingWorkMinutes ? u"缺"_s + compact(result.missingWorkMinutes)
-                                     : result.overtimeMinutes  ? u"+"_s + compact(result.overtimeMinutes)
-                                                               : u"达标"_s;
-            }
-        }
-        if (record.nextDay) {
-            cell.badge = u"次日"_s;
-            if (!m_navigation->showsHours()) {
-                cell.departureTime = record.departureTime.toString(u"HH:mm"_s);
-            }
-        }
-        if (!marker && record.dayType != DayType::Automatic) {
-            cell.badge += type.left(2);
-        }
-        if (meal) {
-            cell.badge += u"餐";
-        }
-        if (cell.excludedFromTarget) {
-            cell.badge += u"不计";
-        }
+    const MonthlyRules rules { m_mealSubsidyEnabledCheckBox->isChecked(),
+                               m_overtimeOffsetsMissingWorkCheckBox->isChecked(),
+                               m_targetMinutesPerDay };
+    for (const auto& [date, record] : m_visible.records.asKeyValueRange()) {
+        auto cell = CalendarPresentation::describe(record, rules, m_navigation->showsHours());
         QTextCharFormat format;
-        using AttendanceTheme::DayTone;
-        auto tone = DayTone::Normal;
-        if (marker) {
-            tone = DayTone::Marker;
-        }
-        else if (pending) {
-            tone = DayTone::Pending;
-        }
-        else if (result.missingWorkMinutes) {
-            tone = DayTone::Short;
-        }
-        else if (result.overtimeMinutes) {
-            tone = DayTone::Extra;
-        }
-        format.setBackground(AttendanceTheme::attendanceBackground(calendarPalette, tone));
-        format.setForeground(AttendanceTheme::attendanceForeground(calendarPalette, tone));
-        dateFormats.insert(it.key(), format);
-        attendanceData.insert(it.key(), cell);
+        format.setBackground(AttendanceTheme::attendanceBackground(calendarPalette, cell.tone));
+        format.setForeground(AttendanceTheme::attendanceForeground(calendarPalette, cell.tone));
+        dateFormats.insert(date, format);
+        attendanceData.insert(date, std::move(cell));
     }
 
     m_calendar->replaceAttendanceData(std::move(attendanceData), dateFormats);

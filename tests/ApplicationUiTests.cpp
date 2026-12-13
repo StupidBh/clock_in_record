@@ -125,6 +125,59 @@ namespace {
         expectTrue(name, !value);
     }
 
+    void testCalendarCellPresentation()
+    {
+        const QFontMetrics metrics(qApp->font());
+        AttendanceRecord overnight;
+        overnight.nextDay = true;
+        overnight.departureTime = QTime(1, 0);
+        overnight.needAverageCal = false;
+        const auto cell = CalendarPresentation::describe(overnight, { }, false);
+        const auto layout = [&](int badge, int width) {
+            return CalendarPresentation::layout(cell, badge, QSize(width, metrics.height() + 3), metrics, metrics);
+        };
+        const int width = metrics.horizontalAdvance(u"次01:00"_s);
+        expectTrue("overnight badge takes priority",
+                   layout(metrics.horizontalAdvance(u"次日"_s), width).badge == u"次日");
+        expectTrue("narrow overnight exit", layout(0, width).body == u"次01:00");
+        expectTrue("tiny overnight indicator", layout(0, width - 1).body == u"+1");
+        CustomCalendarWidget calendar;
+        calendar.setFirstDayOfWeek(Qt::Monday);
+        calendar.setCurrentPage(2026, 6);
+        calendar.clearDateSelection();
+        calendar.resize(420, 340);
+        calendar.show();
+        QApplication::processEvents();
+        auto* table = calendar.findChild<QTableView*>();
+        auto* viewport = table->viewport();
+        const auto rect = table->visualRect(table->model()->index(2, 0));
+        const auto grab = [&]() {
+            return viewport->grab(rect).toImage();
+        };
+        calendar.replaceAttendanceData({ }, { }, QDate(2026, 6, 1));
+        const auto before = grab();
+        calendar.replaceAttendanceData({ }, { }, QDate(2026, 6, 2));
+        const auto after = grab();
+        expectTrue("midnight moves highlight even with no records", before != after);
+        const auto pos = rect.center().toPointF();
+        QMouseEvent move(QEvent::MouseMove,
+                         pos,
+                         viewport->mapToGlobal(pos),
+                         Qt::NoButton,
+                         Qt::NoButton,
+                         Qt::NoModifier);
+        QApplication::sendEvent(viewport, &move);
+        expectTrue("hover outlines the date", grab() != after);
+        AttendanceTheme::apply(*qApp, Qt::ColorScheme::Dark);
+        QApplication::processEvents();
+        QApplication::sendEvent(viewport, &move);
+        const auto dark = grab();
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(viewport, &leave);
+        expectTrue("hover clears after theme change", grab() != dark);
+        AttendanceTheme::apply(*qApp, Qt::ColorScheme::Light);
+    }
+
     void testCalendarNavigation()
     {
         AttendanceMainWindow window;
@@ -1078,6 +1131,7 @@ int main(int argc, char* argv[])
 
     testMainWindowStructure();
     testCalendarNavigation();
+    testCalendarCellPresentation();
     testCalendarPresentationSnapshot();
     testRecordActions();
     testPendingScheduleSnapshot();

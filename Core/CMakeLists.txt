@@ -24,6 +24,7 @@ target_sources(attendance_core
         Application/src/SingleInstance.cpp
         Application/src/Theme.cpp
         Calendar/src/CalendarNavigationBar.cpp
+        Calendar/src/CalendarPresentation.cpp
         Calendar/src/CustomCalendarWidget.cpp
         Settings/src/AttendanceSettings.cpp
         Settings/src/TimeSettingDialog.cpp
@@ -40,6 +41,7 @@ target_sources(attendance_core
         Application/SingleInstance.h
         Application/Theme.h
         Calendar/CalendarNavigationBar.h
+        Calendar/CalendarPresentation.h
         Calendar/CustomCalendarWidget.h
         Settings/AttendanceSettings.h
         Settings/TimeSettingDialog.h
