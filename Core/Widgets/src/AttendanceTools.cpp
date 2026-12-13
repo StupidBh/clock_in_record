@@ -1,4 +1,5 @@
 #include "Widgets/AttendanceTools.h"
+#include "Application/Theme.h"
 #include "Attendance/AttendanceFormatter.h"
 #include "Attendance/WorkTimeCalculator.h"
 #include <QCheckBox>
@@ -15,6 +16,8 @@
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QVBoxLayout>
+
+#include <array>
 
 using namespace Qt::StringLiterals;
 using AttendanceFormatter::formatMinutes;
@@ -138,36 +141,76 @@ void AttendanceTools::showYear(QWidget* parent, int year, const AttendanceSettin
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(u"年度统计"_s);
-    dialog.resize(830, 560);
+    using namespace AttendanceTheme;
+    dialog.resize(840, 560);
     auto* layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(Margin, SectionGap, Margin, SectionGap);
+    layout->setSpacing(SectionGap);
+    auto* header = new QHBoxLayout();
+    auto* title = new QLabel(u"年度统计"_s);
+    title->setObjectName(u"sectionTitleLabel"_s);
+    header->addWidget(title);
     auto* selector = new QSpinBox();
+    selector->setObjectName(u"annualYear"_s);
+    selector->setAccessibleName(u"统计年份"_s);
     selector->setRange(1, 9999);
     selector->setSuffix(u" 年"_s);
     selector->setKeyboardTracking(false);
     selector->setValue(year);
-    layout->addWidget(selector, 0, Qt::AlignLeft);
-    auto* table = new QTableWidget(12, 7);
-    table->setObjectName(u"annualTable"_s);
-    table->setHorizontalHeaderLabels(
-        { u"月份"_s, u"出勤"_s, u"实际工时"_s, u"加班"_s, u"缺口"_s, u"餐补"_s, u"加班趋势"_s });
-    table->verticalHeader()->hide();
-    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    table->horizontalHeader()->setStretchLastSection(true);
-    layout->addWidget(table);
+    header->addWidget(selector);
+    header->addStretch();
+    auto* hint = new QLabel(u"趋势条按各列月度最高值缩放"_s);
+    hint->setProperty("role", u"hint"_s);
+    header->addWidget(hint);
+    layout->addLayout(header);
     auto* summary = new QLabel();
     summary->setObjectName(u"annualSummary"_s);
     summary->setWordWrap(true);
     layout->addWidget(summary);
+    auto* alert = new QLabel();
+    alert->setObjectName(u"annualAlert"_s);
+    alert->setWordWrap(true);
+    layout->addWidget(alert);
+    auto* table = new QTableWidget(12, 8);
+    table->setObjectName(u"annualTable"_s);
+    table->setShowGrid(false);
+    table->setAlternatingRowColors(true);
+    table->setHorizontalHeaderLabels(
+        { u"月份"_s, u"出勤"_s, u"实际工时"_s, u"加班"_s, u"缺口"_s, u"餐补"_s, u"工时趋势"_s, u"加班趋势"_s });
+    table->verticalHeader()->hide();
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setMinimumSectionSize(58);
+    table->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Stretch);
+    table->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Stretch);
+    table->verticalHeader()->setMinimumSectionSize(28);
+    table->verticalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    layout->addWidget(table, 1);
+
+    const auto addTrend = [&](int row, int column, int minutes, int peak) {
+        auto* cell = new QWidget();
+        auto* container = new QHBoxLayout(cell);
+        container->setContentsMargins(Gap, 0, Gap, 0);
+        auto* bar = new QProgressBar();
+        bar->setObjectName(column == 6 ? u"workTrend"_s : u"overtimeTrend"_s);
+        bar->setAccessibleName(u"%1月%2"_s.arg(row + 1).arg(table->horizontalHeaderItem(column)->text()));
+        bar->setToolTip(formatMinutes(minutes));
+        bar->setTextVisible(false);
+        bar->setFixedHeight(Gap);
+        bar->setRange(0, qMax(1, peak));
+        bar->setValue(minutes);
+        container->addWidget(bar);
+        table->setCellWidget(row, column, cell);
+    };
     const auto refresh = [&](int selectedYear) {
         QSettings store;
-        const MonthlyRules rules { settings.mealSubsidyEnabled,
-                                   settings.overtimeOffsetsMissingWork,
-                                   settings.targetOvertimeMinutes };
+        const auto rules = settings.monthlyRules();
+        std::array<MonthlyStatistics, 12> months;
         MonthlyStatistics total;
         int unreadable = 0;
-        int peak = 1;
+        int peakWork = 0;
+        int peakOvertime = 0;
         for (int month = 1; month <= 12; ++month) {
             const QDate first(selectedYear, month, 1);
             const auto data = AttendanceSettings::loadMonth(store, first, settings.schedule);
@@ -180,34 +223,42 @@ void AttendanceTools::showYear(QWidget* parent, int year, const AttendanceSettin
             total.overtimeMinutes += stats.overtimeMinutes;
             total.missingWorkMinutes += stats.missingWorkMinutes;
             total.mealSubsidyCount += stats.mealSubsidyCount;
-            peak = qMax(peak, stats.overtimeMinutes);
-            const QStringList cells { u"%1月"_s.arg(month),
+            months[month - 1] = stats;
+            peakWork = qMax(peakWork, stats.actualWorkMinutes);
+            peakOvertime = qMax(peakOvertime, stats.overtimeMinutes);
+        }
+        for (int row = 0; row < 12; ++row) {
+            const auto& stats = months[row];
+            const QStringList cells { u"%1月"_s.arg(row + 1),
                                       QString::number(stats.attendanceDays),
                                       formatMinutes(stats.actualWorkMinutes),
                                       formatMinutes(stats.overtimeMinutes),
                                       formatMinutes(stats.missingWorkMinutes),
-                                      rules.mealEnabled ? QString::number(stats.mealSubsidyCount) : u"--"_s };
+                                      rules.mealEnabled ? QString::number(stats.mealSubsidyCount) : u"—"_s };
             for (int col = 0; col < cells.size(); ++col) {
-                table->setItem(month - 1, col, new QTableWidgetItem(cells[col]));
+                const bool empty = col > 0 && !stats.attendanceDays;
+                auto* item = new QTableWidgetItem(empty ? u"—"_s : cells[col]);
+                item->setTextAlignment(Qt::AlignCenter);
+                table->setItem(row, col, item);
             }
-            auto* trend = new QProgressBar();
-            trend->setTextVisible(false);
-            trend->setRange(0, stats.overtimeMinutes + 1);
-            trend->setValue(stats.overtimeMinutes);
-            table->setCellWidget(month - 1, 6, trend);
+            addTrend(row, 6, stats.actualWorkMinutes, peakWork);
+            addTrend(row, 7, stats.overtimeMinutes, peakOvertime);
         }
-        for (int row = 0; row < 12; ++row) {
-            qobject_cast<QProgressBar*>(table->cellWidget(row, 6))->setMaximum(peak);
+        summary->setText(u"全年出勤 %1 天    实际 %2    加班 %3    缺口 %4    餐补 %5"_s.arg(total.attendanceDays)
+                             .arg(formatMinutes(total.actualWorkMinutes),
+                                  formatMinutes(total.overtimeMinutes),
+                                  formatMinutes(total.missingWorkMinutes),
+                                  rules.mealEnabled ? QString::number(total.mealSubsidyCount) + u" 次" : u"未启用"_s));
+        QStringList alerts;
+        if (unreadable) {
+            alerts << u"无法读取 %1 天"_s.arg(unreadable);
         }
-        summary->setText(
-            u"全年出勤 %1 天   实际 %2   加班 %3   缺口 %4   餐补 %5\n待下班 %6 天，无法读取 %7 天（均未计入）"_s
-                .arg(total.attendanceDays)
-                .arg(formatMinutes(total.actualWorkMinutes),
-                     formatMinutes(total.overtimeMinutes),
-                     formatMinutes(total.missingWorkMinutes),
-                     rules.mealEnabled ? QString::number(total.mealSubsidyCount) + u" 次" : u"未启用"_s)
-                .arg(total.pendingDays)
-                .arg(unreadable));
+        if (total.pendingDays) {
+            alerts << u"待下班 %1 天"_s.arg(total.pendingDays);
+        }
+        setTone(*alert, unreadable ? u"error" : u"warning");
+        alert->setText(alerts.join(u"，"_s) + u"，未计入合计");
+        alert->setVisible(!alerts.isEmpty());
     };
     QObject::connect(selector, &QSpinBox::valueChanged, &dialog, refresh);
     refresh(year);

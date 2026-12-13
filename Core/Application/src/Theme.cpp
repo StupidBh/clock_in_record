@@ -210,12 +210,40 @@ QScrollArea#inspectorScrollArea, QWidget#statisticsGrid {
 QWidget#reportDivider {
     background-color: @BORDER@;
 }
-QProgressBar#targetProgress {
+QLabel#annualSummary {
+    background: @SURFACE@;
+    border: 1px solid @BORDER@;
+    border-radius: @PANEL_RADIUS@;
+    padding: 12px;
+    font-weight: 600;
+}
+QTableWidget#annualTable {
+    background: @SURFACE@;
+    alternate-background-color: @WINDOW@;
+    border: 1px solid @BORDER@;
+    selection-background-color: @ACCENT@;
+    selection-color: @ACCENT_TEXT@;
+}
+QTableWidget#annualTable::item {
+    padding: 0 6px;
+}
+QTableWidget#annualTable QHeaderView::section {
+    background: @RAISED_SURFACE@;
+    color: @TEXT@;
+    border: none;
+    padding: @GAP@;
+    font-weight: 600;
+}
+QProgressBar#targetProgress, QProgressBar#workTrend, QProgressBar#overtimeTrend {
     background-color: @RAISED_SURFACE@;
     border: none;
     border-radius: 4px;
 }
-QProgressBar#targetProgress::chunk {
+QProgressBar#overtimeTrend::chunk {
+    background-color: @SUCCESS@;
+    border-radius: 4px;
+}
+QProgressBar#targetProgress::chunk, QProgressBar#workTrend::chunk {
     background-color: @ACCENT@;
     border-radius: 4px;
 }
@@ -334,7 +362,7 @@ QToolButton#collapsibleToggleButton:focus, QCalendarWidget QToolButton:focus {
 QTimeEdit[validationError="true"] {
     border-color: @ERROR@;
 }
-QTimeEdit::up-button, QDoubleSpinBox::up-button {
+QTimeEdit::up-button, QDoubleSpinBox::up-button, QSpinBox#annualYear::up-button {
     subcontrol-origin: border;
     subcontrol-position: top right;
     width: 18px;
@@ -343,7 +371,7 @@ QTimeEdit::up-button, QDoubleSpinBox::up-button {
     border-bottom: 1px solid @BORDER@;
     border-top-right-radius: 3px;
 }
-QTimeEdit::down-button, QDoubleSpinBox::down-button {
+QTimeEdit::down-button, QDoubleSpinBox::down-button, QSpinBox#annualYear::down-button {
     subcontrol-origin: border;
     subcontrol-position: bottom right;
     width: 18px;
@@ -352,19 +380,21 @@ QTimeEdit::down-button, QDoubleSpinBox::down-button {
     border-bottom-right-radius: 3px;
 }
 QTimeEdit::up-button:hover, QTimeEdit::down-button:hover,
-QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
+QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover,
+QSpinBox#annualYear::up-button:hover, QSpinBox#annualYear::down-button:hover {
     background-color: @BORDER@;
 }
 QTimeEdit::up-button:pressed, QTimeEdit::down-button:pressed,
-QDoubleSpinBox::up-button:pressed, QDoubleSpinBox::down-button:pressed {
+QDoubleSpinBox::up-button:pressed, QDoubleSpinBox::down-button:pressed,
+QSpinBox#annualYear::up-button:pressed, QSpinBox#annualYear::down-button:pressed {
     background-color: @SURFACE@;
 }
-QTimeEdit::up-arrow, QDoubleSpinBox::up-arrow {
+QTimeEdit::up-arrow, QDoubleSpinBox::up-arrow, QSpinBox#annualYear::up-arrow {
     image: url(@SPIN_UP_ARROW@);
     width: 8px;
     height: 5px;
 }
-QTimeEdit::down-arrow, QDoubleSpinBox::down-arrow {
+QTimeEdit::down-arrow, QDoubleSpinBox::down-arrow, QSpinBox#annualYear::down-arrow {
     image: url(@SPIN_DOWN_ARROW@);
     width: 8px;
     height: 5px;

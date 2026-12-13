@@ -1157,14 +1157,31 @@ namespace {
                        color ==
                            AttendanceTheme::attendanceBackground(qApp->palette(), AttendanceTheme::DayTone::Normal));
         }
+        AttendanceRecord extra;
+        extra.departureTime = QTime(21, 0);
+        expectTrue("seed annual overtime", AttendanceSettings::saveRecord(settings, QDate(2024, 3, 4), extra));
         QTimer::singleShot(0, &window, [&]() {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            expectTrue("annual dialog opens", dialog != nullptr);
             if (!dialog) {
                 return;
             }
             auto* table = dialog->findChild<QTableWidget*>(u"annualTable"_s);
             expectTrue("annual has monthly hours",
                        table && table->rowCount() == 12 && table->item(1, 2)->text() == u"160小时");
+            const auto trend = [table](int row, int column) {
+                return table->cellWidget(row, column)->findChild<QProgressBar*>();
+            };
+            expectTrue("annual trends scale independently",
+                       trend(1, 6)->maximum() == 160 * 60 && trend(1, 6)->value() == 160 * 60 &&
+                           trend(1, 7)->value() == 0 && trend(2, 7)->maximum() == 150 && trend(2, 7)->value() == 150);
+            auto* year = dialog->findChild<QSpinBox*>(u"annualYear"_s);
+            year->setValue(2001);
+            expectTrue("empty year has no stale trends",
+                       table->item(1, 2)->text() == u"—" && trend(1, 6)->value() == 0 && trend(2, 7)->value() == 0 &&
+                           trend(2, 7)->maximum() > 0);
+            year->setValue(2024);
+            expectTrue("annual trends restore after year switch", trend(2, 7)->value() == 150);
             dialog->accept();
         });
         window.findChild<QPushButton*>(u"annualReport"_s)->click();
