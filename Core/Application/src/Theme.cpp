@@ -47,18 +47,18 @@ namespace {
     {
         if (dark) {
             return {
-                QColor(u"#1b1d20"_s), QColor(u"#25282c"_s), QColor(u"#30343a"_s), QColor(u"#464b52"_s),
-                QColor(u"#f2f4f7"_s), QColor(u"#aeb4bc"_s), QColor(u"#176da8"_s), QColor(u"#1979b4"_s),
-                QColor(u"#11557f"_s), QColor(u"#ffffff"_s), QColor(u"#ff7b86"_s), QColor(u"#72d6aa"_s),
-                QColor(u"#f2c66d"_s), QColor(u"#72bff0"_s),
+                QColor(u"#121823"_s), QColor(u"#1c2534"_s), QColor(u"#293548"_s), QColor(u"#364458"_s),
+                QColor(u"#f0f4fc"_s), QColor(u"#b0bfd3"_s), QColor(u"#3162ce"_s), QColor(u"#3969d8"_s),
+                QColor(u"#254fae"_s), QColor(u"#ffffff"_s), QColor(u"#ff9a9e"_s), QColor(u"#72dfb7"_s),
+                QColor(u"#ffc27d"_s), QColor(u"#99c1ff"_s),
             };
         }
 
         return {
-            QColor(u"#f4f6f8"_s), QColor(u"#ffffff"_s), QColor(u"#e9eef2"_s), QColor(u"#c8d0d8"_s),
-            QColor(u"#20242a"_s), QColor(u"#5f6872"_s), QColor(u"#0b639b"_s), QColor(u"#0e78b8"_s),
-            QColor(u"#084d79"_s), QColor(u"#ffffff"_s), QColor(u"#b4232d"_s), QColor(u"#15724d"_s),
-            QColor(u"#875b08"_s), QColor(u"#075f96"_s),
+            QColor(u"#f3f6fb"_s), QColor(u"#ffffff"_s), QColor(u"#edf2fa"_s), QColor(u"#dce3ef"_s),
+            QColor(u"#19273e"_s), QColor(u"#54657d"_s), QColor(u"#285bd5"_s), QColor(u"#214fbd"_s),
+            QColor(u"#183e9e"_s), QColor(u"#ffffff"_s), QColor(u"#b4293f"_s), QColor(u"#087252"_s),
+            QColor(u"#96520b"_s), QColor(u"#2355c5"_s),
         };
     }
 
@@ -114,14 +114,24 @@ QLabel#sectionTitleLabel {
     font-size: 15px;
     font-weight: 600;
 }
-QLabel#todayStatus {
+QLabel#todayDate {
     font-size: 15px;
     font-weight: 600;
+}
+QLabel#todayStatus, QLabel#targetPercent {
+    font-weight: 600;
+}
+QLabel#targetPercent {
+    color: @LINK@;
+}
+QLabel#todayShiftDetails {
+    font-size: 14px;
 }
 QLabel#statsActualValueLabel {
     font-size: 17px;
     font-weight: 600;
 }
+QLabel#calendarHint,
 QLabel#statisticsPeriodLabel,
 QLabel#dialogDateLabel,
 QLabel#calculationResultDetailLabel,
@@ -176,12 +186,26 @@ QGroupBox::title {
     color: @TEXT@;
     background-color: @WINDOW@;
 }
+QWidget#todayPanel, QWidget#calendarPanel, QScrollArea#inspectorScrollArea {
+    background-color: @SURFACE@;
+    border: 1px solid @BORDER@;
+    border-radius: 10px;
+}
 QWidget#inspectorPanel {
     background-color: @SURFACE@;
+    border-radius: 10px;
 }
-QScrollArea#inspectorScrollArea {
-    background-color: @SURFACE@;
-    border-left: 1px solid @BORDER@;
+QWidget#reportDivider {
+    background-color: @BORDER@;
+}
+QProgressBar#targetProgress {
+    background-color: @RAISED_SURFACE@;
+    border: none;
+    border-radius: 4px;
+}
+QProgressBar#targetProgress::chunk {
+    background-color: @ACCENT@;
+    border-radius: 4px;
 }
 QScrollArea#globalSettingsScrollArea,
 QScrollArea#globalSettingsScrollArea > QWidget > QWidget {
@@ -189,18 +213,21 @@ QScrollArea#globalSettingsScrollArea > QWidget > QWidget {
 }
 QPushButton {
     color: @TEXT@;
-    background-color: @RAISED_SURFACE@;
+    background-color: @SURFACE@;
     border: 1px solid @BORDER@;
-    border-radius: 4px;
+    border-radius: 6px;
     min-height: 22px;
     padding: 5px 11px;
 }
 QPushButton:hover {
-    background-color: @SURFACE@;
+    background-color: @RAISED_SURFACE@;
     border-color: @ACCENT_HOVER@;
 }
 QPushButton:pressed {
     background-color: @BORDER@;
+}
+QPushButton#todayButton {
+    padding: 3px 10px;
 }
 QPushButton[role="segment"] {
     background-color: @SURFACE@;
@@ -336,30 +363,34 @@ QToolTip {
 }
 QCalendarWidget {
     color: @TEXT@;
-    background-color: @SURFACE@;
-    border: 1px solid @BORDER@;
+    background-color: transparent;
+    border: none;
 }
 QCalendarWidget QWidget[calendarNavigationBar="true"] {
-    background-color: @RAISED_SURFACE@;
+    background-color: transparent;
     border-bottom: 1px solid @BORDER@;
 }
 QCalendarWidget QToolButton {
     color: @TEXT@;
     background-color: transparent;
-    border: none;
-    border-radius: 0;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    font-size: 14px;
     font-weight: 600;
-    padding: 6px;
+    padding: 4px;
+}
+QCalendarWidget QToolButton::menu-indicator {
+    subcontrol-position: right center;
 }
 QCalendarWidget QToolButton:hover {
-    background-color: @SURFACE@;
+    background-color: @RAISED_SURFACE@;
 }
 QCalendarWidget QToolButton:pressed {
     background-color: @BORDER@;
 }
 QCalendarWidget QToolButton[calendarMonthArrow="true"] {
     min-width: 24px;
-    padding: 6px 4px;
+    padding: 4px 2px;
 }
 QCalendarWidget QTableView {
     background-color: @SURFACE@;
@@ -378,8 +409,7 @@ QCalendarWidget QHeaderView::section {
     padding: 8px 4px;
 }
 QSplitter::handle {
-    background-color: transparent;
-    width: 8px;
+    background-color: @WINDOW@;
 }
 )");
 
@@ -407,10 +437,10 @@ QSplitter::handle {
         using AttendanceTheme::DayTone;
         for (const auto tone : { DayTone::Normal, DayTone::Extra, DayTone::Short, DayTone::Pending, DayTone::Marker }) {
             styleSheet +=
-                u"QLabel[dayTone=\"%1\"] { background-color:%2; color:%3; padding:2px 8px; border-radius:3px; }"_s
+                u"QLabel[dayTone=\"%1\"] { background-color:%2; color:%3; padding:2px 8px; border-radius:5px; }"_s
                     .arg(static_cast<int>(tone))
                     .arg(AttendanceTheme::attendanceBackground(palette, tone).name(),
-                         AttendanceTheme::attendanceForeground(palette).name());
+                         AttendanceTheme::attendanceForeground(palette, tone).name());
         }
         styleSheet.replace(u"@SPIN_UP_ARROW@"_s,
                            dark ? u":/Icons/spin-arrow-up-dark.svg"_s : u":/Icons/spin-arrow-up-light.svg"_s);
@@ -474,17 +504,24 @@ QColor AttendanceTheme::attendanceBackground(const QPalette& palette, DayTone to
 {
     const bool dark = palette.color(QPalette::Window).lightness() < 128;
     switch (tone) {
-    case DayTone::Pending: return QColor(dark ? u"#552a35"_s : u"#ffe4e4"_s);
-    case DayTone::Short  : return QColor(dark ? u"#503a24"_s : u"#ffedd3"_s);
-    case DayTone::Extra  : return QColor(dark ? u"#203e58"_s : u"#dceeff"_s);
-    case DayTone::Marker : return QColor(dark ? u"#38424a"_s : u"#e5eaef"_s);
-    default              : return QColor(dark ? u"#244d43"_s : u"#d9f2e7"_s);
+    case DayTone::Pending: return QColor(dark ? u"#502837"_s : u"#ffe8eb"_s);
+    case DayTone::Short  : return QColor(dark ? u"#493423"_s : u"#fff1db"_s);
+    case DayTone::Extra  : return QColor(dark ? u"#203a5c"_s : u"#e5f0ff"_s);
+    case DayTone::Marker : return palette.color(QPalette::AlternateBase);
+    default              : return QColor(dark ? u"#184338"_s : u"#def7ed"_s);
     }
 }
 
-QColor AttendanceTheme::attendanceForeground(const QPalette& palette)
+QColor AttendanceTheme::attendanceForeground(const QPalette& palette, DayTone tone)
 {
-    return palette.color(QPalette::Window).lightness() < 128 ? QColor(u"#e4fbf4"_s) : QColor(u"#174c3c"_s);
+    const bool dark = palette.color(QPalette::Window).lightness() < 128;
+    switch (tone) {
+    case DayTone::Pending: return QColor(dark ? u"#ffa6b3"_s : u"#a52240"_s);
+    case DayTone::Short  : return QColor(dark ? u"#ffca87"_s : u"#8d4a08"_s);
+    case DayTone::Extra  : return QColor(dark ? u"#b2d6ff"_s : u"#174fa7"_s);
+    case DayTone::Marker : return palette.color(QPalette::PlaceholderText);
+    default              : return QColor(dark ? u"#91e8c9"_s : u"#066348"_s);
+    }
 }
 
 QColor AttendanceTheme::weekendForeground(const QPalette& palette)

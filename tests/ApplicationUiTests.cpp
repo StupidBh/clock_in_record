@@ -530,6 +530,13 @@ namespace {
                     expectTrue("excluded day explains compact badge and work",
                                QToolTip::text().contains(u"不计入加班目标") && QToolTip::text().contains(u"实际工时"));
                     QToolTip::hideText();
+                    calendar->setSelectedDate(currentMonth.addDays(1));
+                    QApplication::processEvents();
+                    const auto emptyCell = table->visualRect(table->model()->index(2, 1));
+                    const auto emptyImage = table->viewport()->grab(emptyCell).toImage();
+                    expectTrue("selection leaves empty cells unfilled",
+                               emptyImage.pixelColor(emptyImage.rect().center()) ==
+                                   qApp->palette().color(QPalette::Base));
                     calendar->setSelectedDate(currentMonth);
                     QApplication::processEvents();
                     const auto cell = table->visualRect(table->model()->index(2, 0));
@@ -858,12 +865,18 @@ namespace {
             window.resize(720, 520);
             window.show();
             QApplication::processEvents();
+            auto* status = window.findChild<QLabel*>(u"todayStatus"_s);
+            auto* details = window.findChild<QLabel*>(u"todayShiftDetails"_s);
+            expectTrue("unpunched status", status && status->text() == u"未打卡");
             auto* start = window.findChild<QPushButton*>(u"punchIn"_s);
             expectTrue("one click starts shift",
                        start && start->isEnabled() && clickWithoutUnexpectedMessageBox(*start));
             const auto draft = AttendanceSettings::loadRecord(settings, today, { });
             expectTrue("draft saved without departure",
                        draft && draft->state == RecordState::Pending && !start->isEnabled());
+            expectTrue("pending status shows arrival",
+                       status && status->text() == u"待下班" && details && draft &&
+                           details->text().contains(draft->arrivalTime.toString(u"HH:mm"_s)));
             auto* forecast = window.findChild<QLabel*>(u"todayProjection"_s);
             expectTrue("live projection", forecast && forecast->text().contains(u"餐补 21:00"));
             expectTrue("draft not counted",
@@ -909,6 +922,16 @@ namespace {
         auto* calendar = window.findChild<CustomCalendarWidget*>();
         calendar->setCurrentPage(2024, 2);
         QApplication::processEvents();
+        auto* date = window.findChild<QLabel*>(u"todayDate"_s);
+        auto* status = window.findChild<QLabel*>(u"todayStatus"_s);
+        auto* details = window.findChild<QLabel*>(u"todayShiftDetails"_s);
+        expectTrue("today stays distinct from the browsed month",
+                   date && date->text().contains(today.toString(u"M月d日"_s)) && status &&
+                       status->text() == u"已下班" && details && details->text().contains(u"次日 01:00"));
+        auto* total = window.findChild<QLabel*>(u"targetTotal"_s);
+        auto* percent = window.findChild<QLabel*>(u"targetPercent"_s);
+        expectTrue("no eligible days explains hidden progress",
+                   total && total->text().contains(u"暂无计入目标") && percent && !percent->isVisible());
         auto* batch = window.findChild<QPushButton*>(u"batchEdit"_s);
         QTimer::singleShot(0, &window, [&]() {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
@@ -933,6 +956,9 @@ namespace {
         auto* progress = window.findChild<QProgressBar*>(u"targetProgress"_s);
         expectTrue("target spans both columns",
                    progress->isVisible() && progress->width() == progress->parentWidget()->width());
+        expectTrue("target hours and progress visible without hovering",
+                   total && total->isVisible() && total->text() == u"目标 50小时" && percent && percent->isVisible() &&
+                       percent->text() == u"0%");
         for (const auto scheme : { Qt::ColorScheme::Light, Qt::ColorScheme::Dark }) {
             AttendanceTheme::apply(*qApp, scheme);
             QApplication::processEvents();

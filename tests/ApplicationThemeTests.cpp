@@ -99,12 +99,20 @@ namespace {
                        button.palette().color(QPalette::ButtonText),
                        button.palette().color(QPalette::Button));
 
-        const QColor attendanceForeground = AttendanceTheme::attendanceForeground(palette);
+        expectContrast("adjacent date", palette.color(QPalette::PlaceholderText), palette.color(QPalette::Window));
         using AttendanceTheme::DayTone;
         for (const auto tone : { DayTone::Normal, DayTone::Extra, DayTone::Short, DayTone::Pending, DayTone::Marker }) {
             expectContrast("attendance status",
-                           attendanceForeground,
+                           AttendanceTheme::attendanceForeground(palette, tone),
                            AttendanceTheme::attendanceBackground(palette, tone));
+            QLabel badge;
+            badge.setProperty("dayTone", static_cast<int>(tone));
+            badge.ensurePolished();
+            expectTrue("legend matches the painted day",
+                       badge.palette().color(QPalette::Window) ==
+                               AttendanceTheme::attendanceBackground(palette, tone) &&
+                           badge.palette().color(QPalette::WindowText) ==
+                               AttendanceTheme::attendanceForeground(palette, tone));
         }
         expectContrast("weekend", AttendanceTheme::weekendForeground(palette), palette.color(QPalette::Base));
 

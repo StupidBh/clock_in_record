@@ -27,7 +27,9 @@ private:
     void punch(Punch action);
     void remind(QDateTime now, const AttendanceRecord& record, bool missing);
     AttendanceSettings::GlobalSettings m_settings;
+    QLabel* m_dateLabel;
     QLabel* m_status;
+    QLabel* m_shiftDetails;
     QLabel* m_projection;
     QPushButton* m_start;
     QPushButton* m_end;

@@ -48,5 +48,6 @@ private:
 
     QMap<QDate, CalendarAttendanceData> m_attendanceData;
     mutable QMap<QDate, QRect> m_dateRects;
+    QDate m_hoveredDate;
     QTableView* m_tableView = nullptr;
 };

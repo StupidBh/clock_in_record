@@ -4,6 +4,7 @@
 #include "Attendance/WorkTimeCalculator.h"
 #include <QApplication>
 #include <QLabel>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -17,14 +18,26 @@ using namespace AttendanceFormatter;
 TodayAttendancePanel::TodayAttendancePanel(QWidget* parent) :
     QWidget(parent)
 {
+    setObjectName(u"todayPanel"_s);
+    setAttribute(Qt::WA_StyledBackground);
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setContentsMargins(AttendanceTheme::Margin,
+                               AttendanceTheme::Gap,
+                               AttendanceTheme::SectionGap,
+                               AttendanceTheme::Gap);
     layout->setSpacing(AttendanceTheme::SmallGap);
     auto* row = new QHBoxLayout();
+    row->setSpacing(AttendanceTheme::SectionGap);
+    m_dateLabel = new QLabel();
+    m_dateLabel->setObjectName(u"todayDate"_s);
+    row->addWidget(m_dateLabel);
     m_status = new QLabel();
     m_status->setObjectName(u"todayStatus"_s);
-    m_status->setWordWrap(true);
-    row->addWidget(m_status, 1);
+    row->addWidget(m_status, 0, Qt::AlignVCenter);
+    m_shiftDetails = new QLabel();
+    m_shiftDetails->setObjectName(u"todayShiftDetails"_s);
+    m_shiftDetails->setWordWrap(true);
+    row->addWidget(m_shiftDetails, 1);
     m_start = new QPushButton(u"上班打卡"_s);
     m_start->setObjectName(u"punchIn"_s);
     m_end = new QPushButton(u"下班打卡"_s);
@@ -38,11 +51,12 @@ TodayAttendancePanel::TodayAttendancePanel(QWidget* parent) :
     m_end->setProperty("role", u"primary"_s);
     AttendanceTheme::setButtonIcon(*m_start, u"log-in");
     AttendanceTheme::setButtonIcon(*m_end, u"log-out");
+    row->addWidget(edit);
     row->addWidget(m_start);
     row->addWidget(m_end);
-    row->addWidget(edit);
     layout->addLayout(row);
     auto* yesterdayRow = new QHBoxLayout();
+    yesterdayRow->setSpacing(AttendanceTheme::SectionGap);
     m_yesterdayStatus = new QLabel();
     m_yesterdayStatus->setWordWrap(true);
     m_yesterdayEnd = new QPushButton(u"昨日下班"_s);
@@ -54,8 +68,8 @@ TodayAttendancePanel::TodayAttendancePanel(QWidget* parent) :
     AttendanceTheme::setButtonIcon(*m_yesterdayEdit, u"pencil");
     AttendanceTheme::setButtonIcon(*m_yesterdayEnd, u"log-out");
     yesterdayRow->addWidget(m_yesterdayStatus, 1);
-    yesterdayRow->addWidget(m_yesterdayEnd);
     yesterdayRow->addWidget(m_yesterdayEdit);
+    yesterdayRow->addWidget(m_yesterdayEnd);
     layout->addLayout(yesterdayRow);
     m_projection = new QLabel();
     m_projection->setWordWrap(true);
@@ -89,6 +103,7 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
     const auto now = QDateTime::currentDateTime();
     const QTime minute(now.time().hour(), now.time().minute());
     m_date = now.date();
+    m_dateLabel->setText(QLocale(QLocale::Chinese).toString(m_date, u"今日  M月d日 ddd"_s));
     const auto stored = AttendanceSettings::loadRecord(store, m_date, settings.schedule);
     const auto yesterday = AttendanceSettings::loadRecord(store, m_date.addDays(-1), settings.schedule);
     const bool yesterdayPending = yesterday && yesterday->state == RecordState::Pending;
@@ -122,21 +137,32 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
     m_start->setVisible(m_start->isEnabled());
     m_end->setVisible(pending);
     m_end->setToolTip(m_end->isEnabled() ? QString() : u"下班时间须晚于上班时间"_s);
-    QString status = u"今日  "_s;
+    using AttendanceTheme::DayTone;
+    DayTone tone = DayTone::Marker;
+    QString status;
+    QString details;
     QStringList guidance;
     if (corrupt) {
-        status += u"记录无法读取"_s;
+        status = u"记录无法读取"_s;
+        tone = DayTone::Pending;
     }
     else if (missing) {
-        status += stored ? dayTypeName(day.dayType) : u"未打卡"_s;
+        status = stored ? dayTypeName(day.dayType) : u"未打卡"_s;
+        if (m_start->isEnabled() && isWorkday(m_date, day.dayType)) {
+            details = u"默认作息  %1 – %2"_s.arg(settings.schedule.workStartTime.toString(u"HH:mm"_s),
+                                                 settings.schedule.workEndTime.toString(u"HH:mm"_s));
+        }
     }
     else {
-        status += day.arrivalTime.toString(u"HH:mm"_s) + u" · " + departureText(day);
+        status = pending ? u"待下班"_s : u"已下班"_s;
+        tone = pending ? DayTone::Pending : DayTone::Normal;
+        const auto arrival = day.arrivalTime.toString(u"HH:mm"_s);
+        details = pending ? arrival + u" 上班" : arrival + u" – " + departureText(day);
         if (pending) {
             day.state = RecordState::Complete;
             day.departureTime = minute;
         }
-        status += u"  ·  " + formatMinutes(WorkTimeCalculator::calculateWorkTimeResult(day).actualWorkMinutes);
+        details += u"   ·   工时 " + formatMinutes(WorkTimeCalculator::calculateWorkTimeResult(day).actualWorkMinutes);
     }
     if (pending || canEndYesterday) {
         const auto& shift = pending ? *stored : *yesterday;
@@ -166,10 +192,12 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
         }
     }
     m_status->setText(status);
+    AttendanceTheme::setStyleProperty(*m_status, "dayTone", static_cast<int>(tone));
+    m_shiftDetails->setText(details);
     m_projection->setText(guidance.join(u"     "));
     m_projection->setVisible(!guidance.isEmpty());
     if (m_tray) {
-        m_tray->setToolTip(status);
+        m_tray->setToolTip((u"今日  "_s + status + u"  " + details).trimmed());
         m_startAction->setEnabled(m_start->isEnabled());
         m_endAction->setEnabled(m_end->isEnabled());
         m_yesterdayEndAction->setVisible(canEndYesterday);
@@ -237,7 +265,7 @@ void TodayAttendancePanel::punch(Punch action)
     emit recordChanged();
     if (success && m_tray && !window()->isActiveWindow()) {
         const auto message =
-            date == now.date() ? m_status->text() : u"昨日下班 · %1"_s.arg(now.time().toString(u"HH:mm"_s));
+            date == now.date() ? m_tray->toolTip() : u"昨日下班 · %1"_s.arg(now.time().toString(u"HH:mm"_s));
         m_tray->showMessage(u"打卡已保存"_s, message);
     }
 }

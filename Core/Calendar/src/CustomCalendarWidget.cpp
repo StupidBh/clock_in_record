@@ -1,6 +1,7 @@
 #include "Calendar/CustomCalendarWidget.h"
 #include "Application/Theme.h"
 
+#include <QApplication>
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -28,6 +29,7 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent) :
     m_tableView = findChild<QTableView*>();
     if (m_tableView && m_tableView->viewport()) {
         m_tableView->viewport()->installEventFilter(this);
+        m_tableView->setMouseTracking(true);
         m_tableView->installEventFilter(this);
         auto* rows = m_tableView->verticalHeader();
         rows->setSectionResizeMode(0, QHeaderView::Fixed);
@@ -54,8 +56,16 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent) :
             auto* const today = new QPushButton(u"今天"_s, navigation);
             today->setObjectName(u"todayButton"_s);
             today->setToolTip(u"返回并选中今天"_s);
+            layout->setContentsMargins(8, 6, 8, 6);
             auto* const year = navigation->findChild<QToolButton*>(u"qt_calendar_yearbutton"_s);
-            layout->insertWidget(layout->indexOf(year) + 1, today);
+            auto* const month = navigation->findChild<QToolButton*>(u"qt_calendar_monthbutton"_s);
+            auto* const next = navigation->findChild<QToolButton*>(u"qt_calendar_nextmonth"_s);
+            if (year && month && next) {
+                layout->insertWidget(1, year);
+                layout->insertWidget(2, month);
+                layout->insertWidget(3, next);
+            }
+            layout->insertWidget(layout->indexOf(next) + 1, today);
             connect(today, &QPushButton::clicked, this, [this]() {
                 setSelectionMode(QCalendarWidget::SingleSelection);
                 setSelectedDate(QDate::currentDate());
@@ -64,7 +74,10 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent) :
     }
     updateThemeFormats();
 
-    connect(this, &QCalendarWidget::currentPageChanged, this, [this]() { m_dateRects.clear(); });
+    connect(this, &QCalendarWidget::currentPageChanged, this, [this]() {
+        m_dateRects.clear();
+        m_hoveredDate = { };
+    });
 }
 
 void CustomCalendarWidget::replaceAttendanceData(QMap<QDate, CalendarAttendanceData> attendanceData,
@@ -101,124 +114,110 @@ void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const
 {
     m_dateRects[date] = rect;
 
-    QCalendarWidget::paintCell(painter, rect, date);
-
-    const bool isSelected = selectionMode() != QCalendarWidget::NoSelection && date == selectedDate();
-    const QPalette calendarPalette = palette();
-    const QColor outline = calendarPalette.color(QPalette::Link);
-    const bool today = date == QDate::currentDate();
-
-    const auto it = m_attendanceData.constFind(date);
-    if (it != m_attendanceData.constEnd()) {
-        QPainterStateGuard guard(painter);
-        painter->setRenderHint(QPainter::Antialiasing);
-
-        const QTextCharFormat format = dateTextFormat(date);
-        QColor background = calendarPalette.color(QPalette::Base);
-        if (format.background().style() != Qt::NoBrush) {
-            background = format.background().color();
-        }
-
-        painter->setClipRect(rect);
-        painter->fillRect(rect, background);
-        const QRect cellRect = rect.adjusted(1, 1, -1, -1);
-        if (isSelected) {
-            painter->setPen(QPen(outline, 2));
-            painter->setBrush(Qt::NoBrush);
-            painter->drawRect(cellRect);
-        }
-
-        QColor foreground = calendarPalette.color(QPalette::Text);
-        if (format.foreground().style() != Qt::NoBrush) {
-            foreground = format.foreground().color();
-        }
-        painter->setPen(foreground);
-
-        QFont dayFont = painter->font();
-        dayFont.setWeight(QFont::DemiBold);
-        dayFont.setUnderline(today);
-        painter->setFont(dayFont);
-        const int dayLineHeight = QFontMetrics(dayFont).height();
-        const QRect dayRect = cellRect.adjusted(5, 1, -5, 0);
-        painter->drawText(dayRect, Qt::AlignLeft | Qt::AlignTop, QString::number(date.day()));
-
-        const CalendarAttendanceData& attendanceData = it.value();
-        if (!attendanceData.badge.isEmpty() || attendanceData.excludedFromTarget) {
-            QFont statusFont = dayFont;
-            statusFont.setWeight(QFont::Normal);
-            statusFont.setUnderline(false);
-            if (statusFont.pointSizeF() > 0.0) {
-                statusFont.setPointSizeF(std::max(7.0, statusFont.pointSizeF() * 0.78));
-            }
-            painter->setFont(statusFont);
-            const QFontMetrics statusMetrics(statusFont);
-            const int availableWidth =
-                dayRect.width() - QFontMetrics(dayFont).horizontalAdvance(QString::number(date.day())) - 3;
-            const QString statusText =
-                statusMetrics.elidedText(attendanceData.badge.isEmpty() ? u"不计"_s : attendanceData.badge,
-                                         Qt::ElideRight,
-                                         availableWidth);
-            painter->drawText(dayRect, Qt::AlignRight | Qt::AlignTop, statusText);
-        }
-
-        QFont timeFont = dayFont;
-        timeFont.setWeight(QFont::Normal);
-        timeFont.setUnderline(false);
-        if (timeFont.pointSizeF() > 0.0) {
-            timeFont.setPointSizeF(std::max(8.0, timeFont.pointSizeF() * 0.9));
-        }
-        else if (timeFont.pixelSize() > 0) {
-            timeFont.setPixelSize(std::max(11, timeFont.pixelSize() - 1));
-        }
-        painter->setFont(timeFont);
-
-        const QRect timeRect = cellRect.adjusted(2, dayLineHeight + 1, -2, -1);
-        const QFontMetrics metrics(timeFont);
-        const int lineHeight = qMax(metrics.height(), metrics.lineSpacing());
-        if (timeRect.height() < lineHeight) {
-            return;
-        }
-        const QString timeRange = attendanceData.departureTime.isEmpty()
-                                      ? attendanceData.arrivalTime
-                                      : u"%1 - %2"_s.arg(attendanceData.arrivalTime, attendanceData.departureTime);
-        if (metrics.horizontalAdvance(timeRange) <= timeRect.width()) {
-            painter->drawText(timeRect, Qt::AlignCenter, timeRange);
-        }
-        else if (timeRect.height() >= 2 * lineHeight && !attendanceData.departureTime.isEmpty() &&
-                 metrics.horizontalAdvance(attendanceData.arrivalTime) <= timeRect.width() &&
-                 metrics.horizontalAdvance(attendanceData.departureTime) <= timeRect.width()) {
-            const int halfHeight = timeRect.height() / 2;
-            const QRect arrivalRect(timeRect.left(), timeRect.top(), timeRect.width(), halfHeight);
-            const QRect departureRect(timeRect.left(), timeRect.top() + halfHeight, timeRect.width(), halfHeight);
-            painter->drawText(arrivalRect, Qt::AlignCenter, attendanceData.arrivalTime);
-            painter->drawText(departureRect, Qt::AlignCenter, attendanceData.departureTime);
-        }
-        else {
-            const auto range = attendanceData.arrivalTime + u"–" + attendanceData.departureTime;
-            const bool fits =
-                !attendanceData.departureTime.isEmpty() && metrics.horizontalAdvance(range) <= timeRect.width();
-            painter->drawText(timeRect,
-                              Qt::AlignCenter,
-                              fits ? range
-                                   : metrics.elidedText(attendanceData.compactText, Qt::ElideRight, timeRect.width()));
-        }
+    if (date < minimumDate() || date > maximumDate()) {
+        QCalendarWidget::paintCell(painter, rect, date);
         return;
     }
 
-    if (isSelected || today) {
-        QPainterStateGuard guard(painter);
-        painter->fillRect(rect, calendarPalette.color(QPalette::Base));
-        if (isSelected) {
-            painter->setBrush(Qt::NoBrush);
-            painter->setPen(QPen(outline, 2));
-            painter->drawRect(rect.adjusted(1, 1, -1, -1));
+    QPainterStateGuard guard(painter);
+    painter->setClipRect(rect);
+    painter->setRenderHint(QPainter::Antialiasing);
+    // The calendar itself is transparent so the surrounding panel can paint its rounded corners.
+    const auto colors = QApplication::palette();
+    const bool thisMonth = date.month() == monthShown() && date.year() == yearShown();
+    const bool today = date == QDate::currentDate();
+    const auto it = m_attendanceData.constFind(date);
+    const auto format = dateTextFormat(date);
+    QColor background = colors.color(thisMonth ? QPalette::Base : QPalette::Window);
+    QColor foreground = colors.color(thisMonth ? QPalette::Text : QPalette::PlaceholderText);
+    if (thisMonth && date.dayOfWeek() >= Qt::Saturday) {
+        foreground = AttendanceTheme::weekendForeground(colors);
+    }
+    if (format.background().style() != Qt::NoBrush) {
+        background = format.background().color();
+    }
+    if (format.foreground().style() != Qt::NoBrush) {
+        foreground = format.foreground().color();
+    }
+    painter->fillRect(rect, background);
+    const QRect cellRect = rect.adjusted(1, 1, -1, -1);
+    const bool selected = selectionMode() != QCalendarWidget::NoSelection && date == selectedDate();
+    if (selected || date == m_hoveredDate) {
+        painter->setPen(QPen(colors.color(QPalette::Link), selected ? 2 : 1));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRect(cellRect);
+    }
+
+    QFont dayFont = painter->font();
+    dayFont.setWeight(thisMonth || today ? QFont::DemiBold : QFont::Normal);
+    painter->setFont(dayFont);
+    const QFontMetrics dayMetrics(dayFont);
+    const int dayLineHeight = dayMetrics.height();
+    const int inset = rect.height() >= 3 * dayLineHeight + 6 ? 4 : 1;
+    const QRect dayRect = cellRect.adjusted(3, inset, -4, 0);
+    const QRect numberRect(dayRect.topLeft(), QSize(dayMetrics.horizontalAdvance(u"00"_s) + 6, dayLineHeight));
+    if (today) {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(colors.color(QPalette::Highlight));
+        painter->drawRoundedRect(numberRect, 5, 5);
+    }
+    painter->setPen(today ? colors.color(QPalette::HighlightedText) : foreground);
+    painter->drawText(numberRect, Qt::AlignCenter, QString::number(date.day()));
+    if (it == m_attendanceData.constEnd()) {
+        return;
+    }
+    painter->setPen(foreground);
+    const auto& cell = it.value();
+    if (!cell.badge.isEmpty() || cell.excludedFromTarget) {
+        QFont statusFont = dayFont;
+        statusFont.setWeight(QFont::Normal);
+        if (statusFont.pointSizeF() > 0.0) {
+            statusFont.setPointSizeF(std::max(7.0, statusFont.pointSizeF() * 0.78));
         }
-        QFont label = painter->font();
-        label.setUnderline(today);
-        label.setBold(today);
-        painter->setFont(label);
-        painter->setPen(today ? outline : calendarPalette.color(QPalette::Text));
-        painter->drawText(rect, Qt::AlignCenter, QString::number(date.day()));
+        painter->setFont(statusFont);
+        const QFontMetrics statusMetrics(statusFont);
+        const int availableWidth = dayRect.width() - numberRect.width() - 2;
+        QString badge = cell.badge.isEmpty() ? u"不计"_s : cell.badge;
+        if (badge.startsWith(u"次日") && statusMetrics.horizontalAdvance(badge) > availableWidth) {
+            badge = u"次日"_s;
+        }
+        const QRect badgeRect(dayRect.topLeft(), QSize(dayRect.width(), dayLineHeight));
+        painter->drawText(badgeRect,
+                          Qt::AlignRight | Qt::AlignVCenter,
+                          statusMetrics.elidedText(badge, Qt::ElideRight, availableWidth));
+    }
+
+    QFont timeFont = dayFont;
+    timeFont.setWeight(QFont::Normal);
+    if (timeFont.pointSizeF() > 0.0) {
+        timeFont.setPointSizeF(std::max(8.0, timeFont.pointSizeF() * 0.9));
+    }
+    else if (timeFont.pixelSize() > 0) {
+        timeFont.setPixelSize(std::max(11, timeFont.pixelSize() - 1));
+    }
+    painter->setFont(timeFont);
+    const QRect timeRect = cellRect.adjusted(2, dayLineHeight + inset, -2, -1);
+    const QFontMetrics metrics(timeFont);
+    const int lineHeight = qMax(metrics.height(), metrics.lineSpacing());
+    if (timeRect.height() < lineHeight) {
+        return;
+    }
+    const QString timeRange =
+        cell.departureTime.isEmpty() ? cell.arrivalTime : u"%1 – %2"_s.arg(cell.arrivalTime, cell.departureTime);
+    if (metrics.horizontalAdvance(timeRange) <= timeRect.width()) {
+        painter->drawText(timeRect, Qt::AlignCenter, timeRange);
+    }
+    else if (timeRect.height() >= 2 * lineHeight && !cell.departureTime.isEmpty() &&
+             metrics.horizontalAdvance(cell.arrivalTime) <= timeRect.width() &&
+             metrics.horizontalAdvance(cell.departureTime) <= timeRect.width()) {
+        painter->drawText(timeRect, Qt::AlignCenter, cell.arrivalTime + u"\n" + cell.departureTime);
+    }
+    else {
+        const auto range = cell.arrivalTime + u"–" + cell.departureTime;
+        const bool fits = !cell.departureTime.isEmpty() && metrics.horizontalAdvance(range) <= timeRect.width();
+        painter->drawText(timeRect,
+                          Qt::AlignCenter,
+                          fits ? range : metrics.elidedText(cell.compactText, Qt::ElideRight, timeRect.width()));
     }
 }
 
@@ -242,6 +241,19 @@ bool CustomCalendarWidget::eventFilter(QObject* watched, QEvent* event)
             const auto* mouseEvent = static_cast<QMouseEvent*>(event);
             if (mouseEvent->button() == Qt::LeftButton && selectionMode() == QCalendarWidget::NoSelection) {
                 setSelectionMode(QCalendarWidget::SingleSelection);
+            }
+        }
+        else if (event->type() == QEvent::MouseMove || event->type() == QEvent::Leave) {
+            const auto date =
+                event->type() == QEvent::Leave ? QDate() : dateFromPosition(static_cast<QMouseEvent*>(event)->pos());
+            if (date != m_hoveredDate) {
+                const auto previous = std::exchange(m_hoveredDate, date);
+                if (previous.isValid()) {
+                    updateCell(previous);
+                }
+                if (date.isValid()) {
+                    updateCell(date);
+                }
             }
         }
         else if (event->type() == QEvent::ToolTip) {
@@ -308,7 +320,7 @@ QDate CustomCalendarWidget::dateFromPosition(const QPoint& pos) const
 void CustomCalendarWidget::updateThemeFormats()
 {
     QTextCharFormat weekendFormat;
-    weekendFormat.setForeground(AttendanceTheme::weekendForeground(palette()));
+    weekendFormat.setForeground(AttendanceTheme::weekendForeground(QApplication::palette()));
     setWeekdayTextFormat(Qt::Saturday, weekendFormat);
     setWeekdayTextFormat(Qt::Sunday, weekendFormat);
 }

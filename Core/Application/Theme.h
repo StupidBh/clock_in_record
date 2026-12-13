@@ -28,6 +28,6 @@ namespace AttendanceTheme {
     void setTone(QWidget& widget, QStringView tone);
 
     [[nodiscard]] QColor attendanceBackground(const QPalette& palette, DayTone tone);
-    [[nodiscard]] QColor attendanceForeground(const QPalette& palette);
+    [[nodiscard]] QColor attendanceForeground(const QPalette& palette, DayTone tone);
     [[nodiscard]] QColor weekendForeground(const QPalette& palette);
 } // namespace AttendanceTheme

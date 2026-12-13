@@ -27,6 +27,8 @@ private:
     QLabel* m_missing;
     QLabel* m_meals;
     QLabel* m_target;
+    QLabel* m_targetTotal;
+    QLabel* m_percent;
     QLabel* m_warning;
     QProgressBar* m_progress;
     QPushButton* m_details;

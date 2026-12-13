@@ -23,15 +23,15 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     layout->setVerticalSpacing(AttendanceTheme::Gap);
     layout->setColumnStretch(1, 1);
     auto* header = new QHBoxLayout();
+    header->setSpacing(AttendanceTheme::Gap);
     auto* title = new QLabel(u"月度统计"_s);
     title->setObjectName(u"sectionTitleLabel"_s);
     header->addWidget(title);
-    header->addSpacing(6);
     m_period = new QLabel();
     m_period->setObjectName(u"statisticsPeriodLabel"_s);
     header->addWidget(m_period);
     header->addStretch();
-    auto* exportButton = new QPushButton();
+    auto* exportButton = new QPushButton(u"导出"_s);
     exportButton->setAccessibleName(u"导出 CSV"_s);
     exportButton->setToolTip(u"导出 CSV"_s);
     exportButton->setProperty("role", u"ghost"_s);
@@ -40,6 +40,12 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     connect(exportButton, &QPushButton::clicked, this, &MonthlyStatisticsPanel::exportRequested);
     header->addWidget(exportButton);
     layout->addLayout(header, 0, 0, 1, 2);
+    const auto divider = [layout](int row) {
+        auto* line = new QWidget();
+        line->setObjectName(u"reportDivider"_s);
+        line->setFixedHeight(1);
+        layout->addWidget(line, row, 0, 1, 2);
+    };
     const auto add = [&](int row, const QString& text, const QString& name) {
         auto* label = new QLabel(text);
         label->setObjectName(name + u"Label");
@@ -52,22 +58,36 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
         layout->addWidget(value, row, 1);
         return value;
     };
-    m_actual = add(1, u"实际工时"_s, u"statsActual"_s);
-    m_days = add(2, u"出勤 / 计入目标"_s, u"statsWorkDays"_s);
-    m_total = add(3, u"总加班"_s, u"statsOvertime"_s);
-    m_average = add(4, u"日均加班"_s, u"statsAverage"_s);
-    m_missing = add(5, u"标准工时缺口"_s, u"statsMissingWork"_s);
-    m_meals = add(6, u"餐补"_s, u"statsMeal"_s);
-    m_target = add(7, u"本月加班目标"_s, u"statsTarget"_s);
+    divider(1);
+    m_actual = add(2, u"实际工时"_s, u"statsActual"_s);
+    m_days = add(3, u"出勤 / 计入目标"_s, u"statsWorkDays"_s);
+    m_meals = add(4, u"餐补"_s, u"statsMeal"_s);
+    divider(5);
+    m_total = add(6, u"总加班"_s, u"statsOvertime"_s);
+    m_average = add(7, u"日均加班"_s, u"statsAverage"_s);
+    m_missing = add(8, u"标准工时缺口"_s, u"statsMissingWork"_s);
+    divider(9);
+    m_target = add(10, u"本月加班目标"_s, u"statsTarget"_s);
     m_progress = new QProgressBar();
     m_progress->setObjectName(u"targetProgress"_s);
     m_progress->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     m_progress->setAccessibleName(u"本月加班目标进度"_s);
-    layout->addWidget(m_progress, 8, 0, 1, 2);
+    m_progress->setTextVisible(false);
+    m_progress->setFixedHeight(8);
+    layout->addWidget(m_progress, 11, 0, 1, 2);
+    auto* progressSummary = new QHBoxLayout();
+    m_targetTotal = new QLabel();
+    m_targetTotal->setObjectName(u"targetTotal"_s);
+    m_targetTotal->setProperty("statisticsRole", u"metric"_s);
+    progressSummary->addWidget(m_targetTotal, 1);
+    m_percent = new QLabel();
+    m_percent->setObjectName(u"targetPercent"_s);
+    progressSummary->addWidget(m_percent);
+    layout->addLayout(progressSummary, 12, 0, 1, 2);
     m_details = new QPushButton(u"抵扣明细"_s);
     m_details->setObjectName(u"offsetDetails"_s);
     m_details->setProperty("role", u"ghost"_s);
-    layout->addWidget(m_details, 9, 0, 1, 2, Qt::AlignRight);
+    layout->addWidget(m_details, 13, 0, 1, 2, Qt::AlignRight);
     connect(m_details, &QPushButton::clicked, this, [this]() {
         QMessageBox::information(this, m_period->text() + u" · 抵扣明细", m_details->toolTip());
     });
@@ -75,7 +95,7 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     m_warning->setObjectName(u"unreadableDatesLabel"_s);
     m_warning->setWordWrap(true);
     m_warning->setTextInteractionFlags(Qt::TextBrowserInteraction);
-    layout->addWidget(m_warning, 10, 0, 1, 2);
+    layout->addWidget(m_warning, 14, 0, 1, 2);
     connect(m_warning, &QLabel::linkActivated, this, [this](const QString& text) {
         emit editRequested(QDate::fromString(text, Qt::ISODate));
     });
@@ -100,11 +120,16 @@ void MonthlyStatisticsPanel::setReport(const MonthlyReport& report)
                                    : (delta < 0 ? u"还差 "_s : u"超出 "_s) + formatMinutes(qAbs(delta)));
     setTone(*m_target, !target ? u"neutral"_s : delta < 0 ? u"warning"_s : u"positive"_s);
     m_progress->setVisible(target > 0);
+    m_percent->setVisible(target > 0);
     if (target) {
         const int percent = stats.overtimeMinutes * 100 / target;
+        m_targetTotal->setText(u"目标 %1"_s.arg(formatMinutes(target)));
+        m_percent->setText(u"%1%"_s.arg(percent));
         m_progress->setValue(qMin(percent, 100));
-        m_progress->setFormat(u"%1%"_s.arg(percent));
-        m_progress->setToolTip(u"目标 %1"_s.arg(formatMinutes(target)));
+        m_progress->setAccessibleDescription(m_targetTotal->text() + u"，已完成 " + m_percent->text());
+    }
+    else {
+        m_targetTotal->setText(report.rules.targetMinutesPerDay ? u"暂无计入目标的出勤日"_s : u"未设置日均加班目标"_s);
     }
     m_details->setToolTip(u"原始加班：%1\n原始缺口：%2\n已抵扣：%3\n最终加班：%4\n剩余缺口：%5"_s.arg(
         formatMinutes(stats.overtimeMinutes + stats.offsetMinutes),

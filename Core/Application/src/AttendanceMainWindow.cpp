@@ -320,13 +320,14 @@ void AttendanceMainWindow::setupUi()
     auto* const mainLayout = new QVBoxLayout(centralWidget);
     using namespace AttendanceTheme;
     mainLayout->setContentsMargins(Margin, SectionGap, Margin, SectionGap);
-    mainLayout->setSpacing(Gap);
+    mainLayout->setSpacing(SectionGap);
 
     auto* const titleLabel = new QLabel(u"考勤日历"_s);
     titleLabel->setObjectName(u"pageTitleLabel"_s);
     titleLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     auto* toolbar = new QHBoxLayout();
+    toolbar->setSpacing(Gap);
     toolbar->addWidget(titleLabel);
     toolbar->addStretch();
     auto* batch = new QPushButton(u"批量编辑"_s);
@@ -358,9 +359,11 @@ void AttendanceMainWindow::setupUi()
 
     auto* const splitter = new QSplitter(Qt::Horizontal);
     splitter->setChildrenCollapsible(false);
+    splitter->setHandleWidth(SectionGap);
 
     auto* const leftLayout = new QVBoxLayout();
-    leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->setContentsMargins(1, 1, 1, 1);
+    leftLayout->setSpacing(0);
 
     m_today = new TodayAttendancePanel(this);
     mainLayout->addWidget(m_today);
@@ -399,7 +402,8 @@ void AttendanceMainWindow::setupUi()
     }
     leftLayout->addWidget(m_calendar);
     auto* legend = new QHBoxLayout();
-    legend->setSpacing(SectionGap);
+    legend->setContentsMargins(SectionGap, Gap, SectionGap, Gap);
+    legend->setSpacing(Gap);
     const auto addKey = [&](const QString& text, DayTone tone) {
         auto* key = new QLabel(text);
         key->setProperty("dayTone", static_cast<int>(tone));
@@ -412,17 +416,20 @@ void AttendanceMainWindow::setupUi()
     addKey(u"待下班"_s, DayTone::Pending);
     addKey(u"标注"_s, DayTone::Marker);
     legend->addStretch();
+    auto* hint = new QLabel(u"点击日期编辑"_s);
+    hint->setObjectName(u"calendarHint"_s);
+    legend->addWidget(hint);
     leftLayout->addLayout(legend);
 
     auto* const leftWidget = new QWidget();
+    leftWidget->setObjectName(u"calendarPanel"_s);
     leftWidget->setLayout(leftLayout);
     splitter->addWidget(leftWidget);
 
     auto* const rightWidget = new QWidget();
     rightWidget->setObjectName(u"inspectorPanel"_s);
     auto* const rightLayout = new QVBoxLayout(rightWidget);
-    rightLayout->setContentsMargins(16, 14, 16, 16);
-    rightLayout->setSpacing(12);
+    rightLayout->setContentsMargins(Margin, Gap, Margin, Margin);
 
     m_statistics = new MonthlyStatisticsPanel();
     rightLayout->addWidget(m_statistics);
@@ -735,7 +742,7 @@ void AttendanceMainWindow::updateCalendarAppearance()
             tone = DayTone::Extra;
         }
         format.setBackground(AttendanceTheme::attendanceBackground(calendarPalette, tone));
-        format.setForeground(AttendanceTheme::attendanceForeground(calendarPalette));
+        format.setForeground(AttendanceTheme::attendanceForeground(calendarPalette, tone));
         dateFormats.insert(it.key(), format);
         attendanceData.insert(it.key(), cell);
     }
