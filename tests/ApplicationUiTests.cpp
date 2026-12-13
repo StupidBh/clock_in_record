@@ -2,6 +2,7 @@
 #include "Application/Theme.h"
 #include "Calendar/CustomCalendarWidget.h"
 #include "Settings/AttendanceSettings.h"
+#include "Settings/GlobalSettingsDialog.h"
 #include "Settings/TimeSettingDialog.h"
 #include "Widgets/MonthlyStatisticsPanel.h"
 
@@ -692,6 +693,43 @@ namespace {
         settings.clear();
     }
 
+    void testSettingsPreviewAndRecovery()
+    {
+        QSettings storage;
+        storage.clear();
+        AttendanceMainWindow window;
+        auto* button = window.findChild<QPushButton*>(u"openSettings"_s);
+        auto* dialog = window.findChild<GlobalSettingsDialog*>();
+        auto* start = dialog->findChild<QTimeEdit*>(u"globalWorkStartEdit"_s);
+        auto* end = dialog->findChild<QTimeEdit*>(u"globalWorkEndEdit"_s);
+        auto* error = dialog->findChild<QLabel*>(u"settingsErrorLabel"_s);
+        button->click();
+        QApplication::processEvents();
+        expectTrue("paired time fields share one row",
+                   start->y() == end->y() && start->x() + start->width() < end->x());
+        start->setTime(QTime(8, 0));
+        end->setTime(QTime(7, 0));
+        expectTrue("invalid end cannot enter preview", dialog->settings().schedule.workEndTime == QTime(18, 0));
+        dialog->reject();
+        expectTrue("invalid draft rolls back all fields", dialog->settings().schedule.workStartTime == QTime(9, 0));
+
+        const auto version = u"metadata/storageVersion"_s;
+        const auto previous = storage.value(version);
+        storage.setValue(version, 999);
+        button->click();
+        start->setTime(QTime(8, 15));
+        dialog->accept();
+        expectTrue("write failure visible after closing", !button->toolTip().isEmpty() && !error->isHidden());
+        storage.setValue(version, previous);
+        button->click();
+        start->setTime(QTime(8, 30));
+        dialog->accept();
+        expectTrue("successful retry clears both warnings", button->toolTip().isEmpty() && error->isHidden());
+        expectTrue("closing flushes valid settings",
+                   AttendanceSettings::loadGlobalSettings(QSettings { }).schedule.workStartTime == QTime(8, 30));
+        storage.clear();
+    }
+
     void testPendingScheduleSnapshot()
     {
         QSettings settings;
@@ -1149,6 +1187,7 @@ int main(int argc, char* argv[])
     testCalendarCellPresentation();
     testCalendarPresentationSnapshot();
     testRecordActions();
+    testSettingsPreviewAndRecovery();
     testPendingScheduleSnapshot();
     testCorruptRecordDialog();
     testIncompleteMonth();

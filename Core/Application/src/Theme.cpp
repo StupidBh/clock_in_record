@@ -136,6 +136,7 @@ QLabel#statisticsPeriodLabel,
 QLabel#dialogDateLabel,
 QLabel#calculationResultDetailLabel,
 QLabel#settingsStatusLabel,
+QLabel[role="hint"],
 QLabel[statisticsRole="metric"],
 QLabel[resultRole="metric"] {
     color: @MUTED_TEXT@;
@@ -186,7 +187,7 @@ QGroupBox::title {
     color: @TEXT@;
     background-color: @WINDOW@;
 }
-QWidget#todayPanel, QWidget#calendarPanel, QWidget#inspectorPanel {
+QWidget#todayPanel, QWidget#calendarPanel, QWidget#inspectorPanel, QWidget#settingsSection {
     background-color: @SURFACE@;
     border: 1px solid @BORDER@;
     border-radius: 10px;

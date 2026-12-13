@@ -1,5 +1,6 @@
 #pragma once
 #include "Attendance/AttendanceTypes.h"
+#include "Attendance/MonthlyStatisticsCalculator.h"
 
 #include <QDate>
 #include <QDateTime>
@@ -17,6 +18,11 @@ namespace AttendanceSettings {
         bool overtimeOffsetsMissingWork = false;
         int targetOvertimeMinutes = 150;
         bool requiresRepair = false;
+
+        [[nodiscard]] MonthlyRules monthlyRules() const
+        {
+            return { mealSubsidyEnabled, overtimeOffsetsMissingWork, targetOvertimeMinutes };
+        }
     };
 
     [[nodiscard]] bool hasNewerStorageVersion(const QSettings& settings);
