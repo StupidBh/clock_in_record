@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file>Icons/logo.ico</file>
+        <file>Icons/check.svg</file>
         <file>Icons/lucide/LICENSE</file>
         <file>Icons/lucide/calendar-range.svg</file>
         <file>Icons/lucide/chart-column.svg</file>

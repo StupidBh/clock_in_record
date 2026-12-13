@@ -14,6 +14,12 @@ namespace AttendanceTheme {
     constexpr int Gap = 8;
     constexpr int SectionGap = 12;
     constexpr int Margin = 16;
+    constexpr int ControlRadius = 6;
+    constexpr int PanelRadius = 10;
+    constexpr int ControlHeight = 34;
+    constexpr int SectionFontSize = 15;
+    constexpr int TitleFontSize = 20;
+
     void setButtonIcon(QAbstractButton& button, QStringView name);
     enum class DayTone
     {

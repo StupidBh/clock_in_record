@@ -1171,6 +1171,30 @@ namespace {
         settings.clear();
     }
 
+    void testTimeRangeFeedback()
+    {
+        QSettings().clear();
+        TimeSettingDialog editor(QDate(2026, 6, 6));
+        editor.resize(420, 400);
+        editor.show();
+        QApplication::processEvents();
+        auto* arrival = editor.findChild<QTimeEdit*>(u"arrivalEdit"_s);
+        auto* departure = editor.findChild<QTimeEdit*>(u"departureEdit"_s);
+        auto* overnight = editor.findChild<QCheckBox*>(u"nextDay"_s);
+        auto* save = editor.findChild<QPushButton*>(u"primaryButton"_s);
+        auto* guidance = editor.findChild<QLabel*>(u"forecast"_s);
+        expectTrue("paired time fields fit compact editor",
+                   arrival->y() == departure->y() && departure->geometry().right() < overnight->geometry().left() &&
+                       !overnight->visibleRegion().isEmpty());
+        departure->setTime(QTime(1, 30));
+        expectTrue("invalid range highlights both fields",
+                   !save->isEnabled() && guidance->isHidden() && arrival->property("validationError").toBool() &&
+                       departure->property("validationError").toBool());
+        overnight->click();
+        expectTrue("overnight correction restores preview",
+                   save->isEnabled() && !guidance->isHidden() && !departure->property("validationError").toBool());
+    }
+
     void testWeekendOption()
     {
         QSettings { }.clear();
@@ -1227,6 +1251,7 @@ int main(int argc, char* argv[])
     testCorruptRecordDialog();
     testIncompleteMonth();
     testExportMonthlyCsv();
+    testTimeRangeFeedback();
     testWeekendOption();
     testForecastRefresh();
     testIndependentPunches();

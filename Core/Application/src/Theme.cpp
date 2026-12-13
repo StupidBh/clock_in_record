@@ -106,16 +106,12 @@ QLabel {
     background-color: transparent;
 }
 QLabel#pageTitleLabel {
-    font-size: 20px;
+    font-size: @TITLE_FONT@;
     font-weight: 600;
     padding: 0;
 }
-QLabel#sectionTitleLabel {
-    font-size: 15px;
-    font-weight: 600;
-}
-QLabel#todayDate {
-    font-size: 15px;
+QLabel#sectionTitleLabel, QLabel#todayDate, QLabel#dialogDateLabel, QLabel#calculationResultLabel {
+    font-size: @SECTION_FONT@;
     font-weight: 600;
 }
 QLabel#todayStatus, QLabel#targetPercent {
@@ -133,7 +129,6 @@ QLabel#statsActualValueLabel {
 }
 QLabel#calendarHint,
 QLabel#statisticsPeriodLabel,
-QLabel#dialogDateLabel,
 QLabel#calculationResultDetailLabel,
 QLabel#settingsStatusLabel,
 QLabel[role="hint"],
@@ -154,19 +149,34 @@ QLabel[tone="warning"] {
 QLabel[tone="positive"] {
     color: @SUCCESS@;
 }
-QLabel#calculationResultLabel {
-    font-size: 15px;
-    font-weight: 600;
+QLabel#forecast {
+    color: @MUTED_TEXT@;
+    border-top: 1px solid @BORDER@;
+    padding-top: @GAP@;
 }
-QLabel#formSectionLabel {
-    color: @TEXT@;
-    font-weight: 600;
-    padding-top: 2px;
+QCheckBox {
+    spacing: 6px;
 }
-QWidget#calculationResultPanel {
-    background-color: @SURFACE@;
-    border: 1px solid @BORDER@;
-    border-radius: 4px;
+QCheckBox::indicator {
+    width: 14px;
+    height: 14px;
+    background: @SURFACE@;
+    border: 1px solid @MUTED_TEXT@;
+    border-radius: 3px;
+}
+QCheckBox::indicator:checked {
+    background: @ACCENT@;
+    border-color: @ACCENT@;
+    image: url(:/Icons/check.svg);
+}
+QCheckBox::indicator:disabled {
+    border-color: @BORDER@;
+}
+QCheckBox::indicator:checked:disabled {
+    background: @MUTED_TEXT@;
+}
+QCheckBox:focus, QCheckBox:hover:enabled {
+    color: @LINK@;
 }
 QLabel#settingsErrorLabel {
     color: @ERROR@;
@@ -187,10 +197,11 @@ QGroupBox::title {
     color: @TEXT@;
     background-color: @WINDOW@;
 }
-QWidget#todayPanel, QWidget#calendarPanel, QWidget#inspectorPanel, QWidget#settingsSection {
+QWidget#todayPanel, QWidget#calendarPanel, QWidget#inspectorPanel,
+QWidget#settingsSection, QWidget#calculationResultPanel {
     background-color: @SURFACE@;
     border: 1px solid @BORDER@;
-    border-radius: 10px;
+    border-radius: @PANEL_RADIUS@;
 }
 QScrollArea#inspectorScrollArea, QWidget#statisticsGrid {
     background-color: @SURFACE@;
@@ -216,8 +227,8 @@ QPushButton {
     color: @TEXT@;
     background-color: @SURFACE@;
     border: 1px solid @BORDER@;
-    border-radius: 6px;
-    min-height: 22px;
+    border-radius: @CONTROL_RADIUS@;
+    min-height: @BUTTON_CONTENT@;
     padding: 5px 11px;
 }
 QPushButton:hover {
@@ -286,22 +297,32 @@ QToolButton#collapsibleToggleButton:hover,
 QToolButton#collapsibleToggleButton:checked {
     background-color: @RAISED_SURFACE@;
 }
-QPushButton:disabled, QTimeEdit:disabled {
+QPushButton:disabled, QTimeEdit:disabled, QComboBox:disabled {
     color: @MUTED_TEXT@;
     border-color: @BORDER@;
     background-color: @WINDOW@;
 }
-QTimeEdit, QDoubleSpinBox {
+QTimeEdit, QDoubleSpinBox, QComboBox, QSpinBox#annualYear {
     color: @TEXT@;
     background-color: @SURFACE@;
     border: 1px solid @BORDER@;
-    border-radius: 3px;
-    min-height: 24px;
+    border-radius: @CONTROL_RADIUS@;
+    min-height: @FIELD_CONTENT@;
     padding: 3px 6px;
     selection-background-color: @ACCENT@;
     selection-color: @ACCENT_TEXT@;
 }
-QTimeEdit:focus, QDoubleSpinBox:focus, QPushButton:focus, QToolButton:focus {
+QComboBox::drop-down {
+    border: none;
+    width: 24px;
+}
+QComboBox::down-arrow {
+    image: url(@SPIN_DOWN_ARROW@);
+    width: 9px;
+    height: 5px;
+}
+QTimeEdit:focus, QDoubleSpinBox:focus, QComboBox:focus, QSpinBox#annualYear:focus,
+QPushButton:focus, QToolButton:focus {
     border-color: @LINK@;
 }
 QPushButton[role="primary"]:enabled:focus {
@@ -417,6 +438,20 @@ QSplitter::handle {
 }
 )");
 
+        using namespace AttendanceTheme;
+        const std::array dimensions {
+            std::pair { u"@GAP@"_s, Gap },
+            std::pair { u"@TITLE_FONT@"_s, TitleFontSize },
+            std::pair { u"@SECTION_FONT@"_s, SectionFontSize },
+            std::pair { u"@PANEL_RADIUS@"_s, PanelRadius },
+            std::pair { u"@CONTROL_RADIUS@"_s, ControlRadius },
+            // Qt measures min-height inside the padding and the one-pixel border.
+            std::pair { u"@BUTTON_CONTENT@"_s, ControlHeight - 2 * (5 + 1) },
+            std::pair { u"@FIELD_CONTENT@"_s, ControlHeight - 2 * (3 + 1) },
+        };
+        for (const auto& [token, pixels] : dimensions) {
+            styleSheet.replace(token, QString::number(pixels) + u"px");
+        }
         const std::array replacements {
             std::pair { u"@WINDOW@"_s, colors.window },
             std::pair { u"@SURFACE@"_s, colors.surface },

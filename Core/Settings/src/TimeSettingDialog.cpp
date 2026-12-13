@@ -8,7 +8,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QGridLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLocale>
@@ -24,7 +23,7 @@
 #include <array>
 
 using namespace Qt::StringLiterals;
-using AttendanceTheme::setTone;
+using namespace AttendanceTheme;
 
 namespace {
     QWidget* createScheduleDetails(const WorkSchedule& schedule)
@@ -36,7 +35,7 @@ namespace {
             new CollapsibleGroupBox(u"本日标准时段　%1"_s.arg(timeRange(schedule.workStartTime, schedule.workEndTime)));
         group->setObjectName(u"scheduleDetails"_s);
         auto* const details = new QVBoxLayout();
-        details->setContentsMargins(8, 0, 0, 0);
+        details->setContentsMargins(Gap, 0, 0, 0);
         details->addWidget(new QLabel(u"午休　%1"_s.arg(timeRange(schedule.lunchBreakStart, schedule.lunchBreakEnd))));
         details->addWidget(
             new QLabel(u"晚休　%1"_s.arg(timeRange(schedule.dinnerBreakStart, schedule.dinnerBreakEnd))));
@@ -74,7 +73,7 @@ TimeSettingDialog::TimeSettingDialog(const QDate& date,
     setWindowTitle(u"考勤记录 - %1"_s.arg(date.toString(u"yyyy-MM-dd"_s)));
     setModal(true);
     setMinimumSize(420, 400);
-    resize(510, 570);
+    resize(510, 496);
 
     setupUi();
 }
@@ -118,12 +117,21 @@ void TimeSettingDialog::calculateWorkTime() const
     m_departureTimeEdit->setEnabled(complete);
     m_needAverageCalCheckBox->setEnabled(!marker);
     m_allWorkIsOvertimeCheckBox->setVisible(!marker && !isWorkday(m_date, currentRecord.dayType));
+    const bool invalidTime = complete && !WorkTimeCalculator::hasValidAttendanceRange(currentRecord);
+    const bool missingType = marker && currentRecord.dayType == DayType::Automatic;
+    setStyleProperty(*m_arrivalTimeEdit, "validationError", invalidTime);
+    setStyleProperty(*m_departureTimeEdit, "validationError", invalidTime);
+    m_saveButton->setEnabled(!invalidTime && !missingType && WorkTimeCalculator::hasValidSchedule(m_schedule));
     m_forecast->clear();
     m_forecast->hide();
     const auto showForecast = [&]() {
         const auto guidance =
             AttendanceFormatter::forecastGuidance(currentRecord, m_otherDays, m_rules, m_incompleteMonth);
-        m_forecast->setText(guidance.join(u"  ·  "_s));
+        QStringList lines;
+        for (qsizetype i = 0; i < guidance.size(); i += 2) {
+            lines << guidance.mid(i, 2).join(u"     "_s);
+        }
+        m_forecast->setText(lines.join(u'\n'));
         m_forecast->setVisible(!guidance.isEmpty());
     };
     if (!complete) {
@@ -133,12 +141,11 @@ void TimeSettingDialog::calculateWorkTime() const
         }
         m_resultLabel->setText(marker ? AttendanceFormatter::dayTypeName(currentRecord.dayType) : u"待下班"_s);
         setTone(*m_resultLabel, u"neutral");
-        m_resultDetailLabel->setText(marker && currentRecord.dayType == DayType::Automatic ? u"请选择日期类型"_s
-                                                                                           : u"未计入出勤和月度合计"_s);
+        m_resultDetailLabel->setText(missingType ? u"请选择日期类型"_s : u"未计入出勤和月度合计"_s);
         m_resultDetailLabel->show();
         return;
     }
-    if (!WorkTimeCalculator::hasValidAttendanceRange(currentRecord)) {
+    if (invalidTime) {
         m_resultLabel->setText(u"时间范围无效"_s);
         m_resultDetailLabel->setText(u"离开时间须晚于到达，跨天请选次日，最长 24 小时"_s);
         m_resultDetailLabel->setVisible(true);
@@ -253,14 +260,17 @@ void TimeSettingDialog::setupUi()
 {
     auto* const mainLayout = new QVBoxLayout(this);
     mainLayout->setSizeConstraints(QLayout::SetDefaultConstraint, QLayout::SetMinimumSize);
-    mainLayout->setContentsMargins(18, 16, 18, 16);
-    mainLayout->setSpacing(7);
+    mainLayout->setContentsMargins(Margin, Margin, Margin, Margin);
+    mainLayout->setSpacing(SectionGap);
 
     auto* const dateLabel =
         new QLabel(QLocale(QLocale::Chinese, QLocale::China).toString(m_date, u"yyyy年M月d日 dddd"_s));
     dateLabel->setObjectName(u"dialogDateLabel"_s);
     mainLayout->addWidget(dateLabel);
-    auto* mode = new QHBoxLayout();
+    auto* fields = new QGridLayout();
+    fields->setSpacing(Gap);
+    fields->setColumnStretch(1, 1);
+    fields->setColumnStretch(3, 1);
     m_dayType = new QComboBox();
     m_dayType->setObjectName(u"dayType"_s);
     for (auto type : { DayType::Automatic, DayType::Workday, DayType::Rest, DayType::Holiday, DayType::Leave }) {
@@ -271,57 +281,54 @@ void TimeSettingDialog::setupUi()
     m_state->addItems({ u"完整打卡"_s, u"仅上班"_s, u"仅标注日期"_s });
     auto* dayLabel = new QLabel(u"日期类型"_s);
     dayLabel->setBuddy(m_dayType);
-    mode->addWidget(dayLabel);
-    m_state->setAccessibleName(u"记录状态"_s);
-    mode->addWidget(m_dayType, 1);
-    mode->addWidget(m_state, 1);
-    mainLayout->addLayout(mode);
-
-    auto* const basicTimeGroup = new QGroupBox(u"打卡时间"_s);
-    auto* const basicTimeLayout = new QGridLayout(basicTimeGroup);
-    basicTimeLayout->setColumnStretch(1, 1);
+    fields->addWidget(dayLabel, 0, 0);
+    fields->addWidget(m_dayType, 0, 1);
+    auto* stateLabel = new QLabel(u"记录状态"_s);
+    stateLabel->setBuddy(m_state);
+    fields->addWidget(stateLabel, 0, 2);
+    fields->addWidget(m_state, 0, 3, 1, 2);
 
     auto* arrival = new QLabel(u"到达时间"_s);
-    basicTimeLayout->addWidget(arrival, 0, 0);
+    fields->addWidget(arrival, 1, 0);
     m_arrivalTimeEdit = new QTimeEdit();
     arrival->setBuddy(m_arrivalTimeEdit);
     m_arrivalTimeEdit->setDisplayFormat(u"hh:mm"_s);
-    basicTimeLayout->addWidget(m_arrivalTimeEdit, 0, 1);
+    fields->addWidget(m_arrivalTimeEdit, 1, 1);
 
     auto* departure = new QLabel(u"离开时间"_s);
-    basicTimeLayout->addWidget(departure, 1, 0);
+    fields->addWidget(departure, 1, 2);
     m_departureTimeEdit = new QTimeEdit();
     departure->setBuddy(m_departureTimeEdit);
     m_departureTimeEdit->setDisplayFormat(u"hh:mm"_s);
-    basicTimeLayout->addWidget(m_departureTimeEdit, 1, 1);
+    fields->addWidget(m_departureTimeEdit, 1, 3);
     m_arrivalTimeEdit->setObjectName(u"arrivalEdit"_s);
     m_departureTimeEdit->setObjectName(u"departureEdit"_s);
     m_nextDay = new QCheckBox(u"次日"_s);
     m_nextDay->setObjectName(u"nextDay"_s);
-    basicTimeLayout->addWidget(m_nextDay, 1, 2);
-
-    mainLayout->addWidget(basicTimeGroup);
+    fields->addWidget(m_nextDay, 1, 4);
+    mainLayout->addLayout(fields);
 
     m_needAverageCalCheckBox = new QCheckBox(u"计入加班目标统计"_s);
     m_needAverageCalCheckBox->setChecked(true);
     m_needAverageCalCheckBox->setToolTip(u"仅影响工作日数量和加班目标比较，总加班时长仍会统计"_s);
-    mainLayout->addWidget(m_needAverageCalCheckBox);
+    auto* options = new QHBoxLayout();
+    options->setSpacing(Margin);
+    options->addWidget(m_needAverageCalCheckBox);
 
     m_allWorkIsOvertimeCheckBox = new QCheckBox(u"当日工时全部计为加班"_s);
     m_allWorkIsOvertimeCheckBox->setObjectName(u"allWorkIsOvertimeCheckBox"_s);
     m_allWorkIsOvertimeCheckBox->setToolTip(u"扣除休息后的实际工时全部计为加班，当天标准工时为零。"_s);
     m_allWorkIsOvertimeCheckBox->setVisible(isWeekend(m_date));
-    mainLayout->addWidget(m_allWorkIsOvertimeCheckBox);
-
-    auto* const resultTitleLabel = new QLabel(u"计算结果"_s);
-    resultTitleLabel->setObjectName(u"sectionTitleLabel"_s);
-    mainLayout->addWidget(resultTitleLabel);
+    options->addWidget(m_allWorkIsOvertimeCheckBox);
+    options->addStretch();
+    mainLayout->addLayout(options);
 
     auto* const resultPanel = new QWidget();
     resultPanel->setObjectName(u"calculationResultPanel"_s);
     auto* const resultLayout = new QVBoxLayout(resultPanel);
-    resultLayout->setContentsMargins(14, 12, 14, 12);
-    resultLayout->setSpacing(8);
+    resultLayout->setContentsMargins(Margin, SectionGap, Margin, SectionGap);
+    resultLayout->setSpacing(Gap);
+    resultLayout->setAlignment(Qt::AlignTop);
     m_resultLabel = new QLabel();
     m_resultLabel->setObjectName(u"calculationResultLabel"_s);
     m_resultLabel->setWordWrap(true);
@@ -332,9 +339,9 @@ void TimeSettingDialog::setupUi()
     resultLayout->addWidget(m_resultDetailLabel);
 
     auto* const resultMetricsLayout = new QGridLayout();
-    resultMetricsLayout->setContentsMargins(0, 6, 0, 0);
-    resultMetricsLayout->setHorizontalSpacing(10);
-    resultMetricsLayout->setVerticalSpacing(7);
+    resultMetricsLayout->setContentsMargins(0, SmallGap, 0, SmallGap);
+    resultMetricsLayout->setHorizontalSpacing(SectionGap);
+    resultMetricsLayout->setVerticalSpacing(Gap);
     resultMetricsLayout->setColumnStretch(1, 1);
     resultMetricsLayout->setColumnStretch(3, 1);
     m_actualWorkValueLabel = addResultMetric(*resultMetricsLayout, u"实际工时"_s, 0, 0);
