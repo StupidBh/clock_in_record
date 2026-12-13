@@ -14,6 +14,7 @@
 - `CalendarNavigationBar` 使用独立的年份输入框、月份菜单和前后月按钮。切月时同步选中日期，日号超出当月时取月末。
 - `CalendarPresentation` 从原始记录生成日期格说明与状态，按可用空间选择单行、双行或紧凑文本。
 - `GlobalSettingsDialog` 负责全局作息和统计规则的校验、延迟保存与错误反馈，只向主窗口提供有效的预览值。
+- `TodayAttendancePanel` 在打卡、记录变动、设置变化和换日时刷新班次与预测。定时器复用班次快照更新时长和提醒，浏览其他月份保留当前预测。
 - `AttendanceMainWindow` 协调月份切换、全局设置和月报刷新。`CustomCalendarWidget`
   在日期格显示打卡时间和目标统计标记，并提供右键删除入口。[Application/](Application/) · [Calendar/](Calendar/)
 - `TimeSettingDialog` 编辑当天记录并预览计算结果。`AttendanceSettings` 通过 `QSettings`

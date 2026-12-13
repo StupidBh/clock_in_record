@@ -85,12 +85,14 @@ TodayAttendancePanel::TodayAttendancePanel(QWidget* parent) :
         setupTray();
     }
     auto* timer = new QTimer(this);
+    timer->setObjectName(u"shiftClock"_s);
     connect(timer, &QTimer::timeout, this, [this]() {
-        if (QDate::currentDate() != m_date) {
+        const auto now = QDateTime::currentDateTime();
+        if (now.date() != m_date) {
             emit recordChanged();
         }
         else {
-            refresh(m_settings);
+            updateClock(now);
         }
     });
     timer->start(15000);
@@ -101,11 +103,36 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
     m_settings = settings;
     QSettings store;
     const auto now = QDateTime::currentDateTime();
-    const QTime minute(now.time().hour(), now.time().minute());
     m_date = now.date();
     m_dateLabel->setText(QLocale(QLocale::Chinese).toString(m_date, u"今日  M月d日 ddd"_s));
-    const auto stored = AttendanceSettings::loadRecord(store, m_date, settings.schedule);
-    const auto yesterday = AttendanceSettings::loadRecord(store, m_date.addDays(-1), settings.schedule);
+    m_today = AttendanceSettings::loadRecord(store, m_date, settings.schedule);
+    m_yesterday = AttendanceSettings::loadRecord(store, m_date.addDays(-1), settings.schedule);
+
+    const bool pending = m_today && m_today->state == RecordState::Pending;
+    const bool yesterdayPending = m_yesterday && m_yesterday->state == RecordState::Pending;
+    m_projection->clear();
+    if (pending || yesterdayPending) {
+        const auto& shift = pending ? *m_today : *m_yesterday;
+        const QDate date = pending ? m_date : m_date.addDays(-1);
+        const auto rules = settings.monthlyRules();
+        const auto others = AttendanceSettings::loadMonth(store, date, settings.schedule, date);
+        const auto totals =
+            MonthlyStatisticsCalculator::buildReport(date, others.records, others.corruptDates, rules).totals;
+        auto guidance = forecastGuidance(shift, totals, rules, !others.corruptDates.isEmpty());
+        if (yesterdayPending && !guidance.isEmpty()) {
+            guidance.prepend(pending ? u"今日班次"_s : u"昨日班次"_s);
+        }
+        m_projection->setText(guidance.join(u"     "));
+    }
+    updateClock(now);
+}
+
+void TodayAttendancePanel::updateClock(QDateTime now)
+{
+    const auto& stored = m_today;
+    const auto& yesterday = m_yesterday;
+    const auto& settings = m_settings;
+    const QTime minute(now.time().hour(), now.time().minute());
     const bool yesterdayPending = yesterday && yesterday->state == RecordState::Pending;
     const bool canEndYesterday = yesterdayPending && minute <= yesterday->arrivalTime;
     m_yesterdayStatus->setVisible(yesterdayPending);
@@ -141,7 +168,6 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
     DayTone tone = DayTone::Marker;
     QString status;
     QString details;
-    QStringList guidance;
     if (corrupt) {
         status = u"记录无法读取"_s;
         tone = DayTone::Pending;
@@ -164,45 +190,20 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
         }
         details += u"   ·   工时 " + formatMinutes(WorkTimeCalculator::calculateWorkTimeResult(day).actualWorkMinutes);
     }
-    if (pending || canEndYesterday) {
-        const auto& shift = pending ? *stored : *yesterday;
-        const QDate shiftDate = pending ? m_date : m_date.addDays(-1);
-        const MonthlyRules rules { settings.mealSubsidyEnabled,
-                                   settings.overtimeOffsetsMissingWork,
-                                   settings.targetOvertimeMinutes };
-        const auto others = AttendanceSettings::loadMonth(store, shiftDate, settings.schedule, shiftDate);
-        const bool incomplete = !others.corruptDates.isEmpty();
-        const auto totals =
-            MonthlyStatisticsCalculator::buildReport(shiftDate, others.records, others.corruptDates, rules).totals;
-        const auto forecast = MonthlyStatisticsCalculator::forecast(shift, totals, rules);
-        if (!shift.allWorkIsOvertime) {
-            guidance << u"满标准时长 %1"_s.arg(forecastTime(forecast.standard));
-        }
-        if (rules.targetMinutesPerDay) {
-            guidance << u"当日目标 %1"_s.arg(forecastTime(forecast.dailyTarget));
-            if (shift.needAverageCal || totals.workDays) {
-                guidance << u"月均达标 %1"_s.arg(incomplete ? u"数据不全"_s : forecastTime(forecast.monthlyTarget));
-            }
-        }
-        if (rules.mealEnabled) {
-            guidance << u"餐补 %1"_s.arg(shift.schedule.mealSubsidyTime.toString(u"HH:mm"_s));
-        }
-        if (yesterdayPending && !guidance.isEmpty()) {
-            guidance.prepend(pending ? u"今日班次"_s : u"昨日班次"_s);
-        }
-    }
     m_status->setText(status);
     AttendanceTheme::setStyleProperty(*m_status, "dayTone", static_cast<int>(tone));
     m_shiftDetails->setText(details);
-    m_projection->setText(guidance.join(u"     "));
-    m_projection->setVisible(!guidance.isEmpty());
+    m_projection->setVisible((pending || canEndYesterday) && !m_projection->text().isEmpty());
     if (m_tray) {
         m_tray->setToolTip((u"今日  "_s + status + u"  " + details).trimmed());
         m_startAction->setEnabled(m_start->isEnabled());
         m_endAction->setEnabled(m_end->isEnabled());
         m_yesterdayEndAction->setVisible(canEndYesterday);
         if (!corrupt) {
-            remind(now, stored.value_or(day), missing);
+            if (missing) {
+                day.schedule = settings.schedule;
+            }
+            remind(now, pending ? *stored : day, missing);
         }
     }
 }

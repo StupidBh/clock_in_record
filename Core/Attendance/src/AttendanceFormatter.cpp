@@ -45,6 +45,36 @@ namespace AttendanceFormatter {
         return (*minutes >= 1440 ? u"次日 "_s : QString()) + QTime(0, 0).addSecs(*minutes * 60).toString(u"HH:mm"_s);
     }
 
+    QStringList forecastGuidance(const AttendanceRecord& shift,
+                                 const MonthlyStatistics& otherDays,
+                                 MonthlyRules rules,
+                                 bool incompleteMonth)
+    {
+        const auto forecast = MonthlyStatisticsCalculator::forecast(shift, otherDays, rules);
+        QStringList guidance;
+        if (!shift.allWorkIsOvertime) {
+            guidance << u"满标准时长 %1"_s.arg(forecastTime(forecast.standard));
+        }
+        if (rules.targetMinutesPerDay > 0) {
+            guidance << u"当日目标 %1"_s.arg(forecastTime(forecast.dailyTarget));
+            if (shift.needAverageCal || otherDays.workDays > 0 || incompleteMonth) {
+                const auto time = incompleteMonth ? u"数据不全"_s : forecastTime(forecast.monthlyTarget);
+                guidance << u"月均达标 %1"_s.arg(time);
+            }
+        }
+        if (rules.mealEnabled) {
+            guidance << u"餐补 %1"_s.arg(shift.schedule.mealSubsidyTime.toString(u"HH:mm"_s));
+        }
+        if (forecast.projectedAverage && !incompleteMonth) {
+            const auto average = formatMinutes(qRound(*forecast.projectedAverage));
+            guidance << u"按所填离开时间，预计日均加班 %1"_s.arg(average);
+        }
+        else if (incompleteMonth && rules.targetMinutesPerDay == 0) {
+            guidance << u"日均加班 数据不全"_s;
+        }
+        return guidance;
+    }
+
     QString formatDailyResult(const WorkTimeResult& result)
     {
         QString resultText;

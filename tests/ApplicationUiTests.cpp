@@ -5,6 +5,7 @@
 #include "Settings/GlobalSettingsDialog.h"
 #include "Settings/TimeSettingDialog.h"
 #include "Widgets/MonthlyStatisticsPanel.h"
+#include "Widgets/TodayAttendancePanel.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -849,6 +850,40 @@ namespace {
         expectTrue("cancel returns to main window", !QApplication::activeModalWidget());
     }
 
+    void testForecastRefresh()
+    {
+        QSettings storage;
+        storage.clear();
+        const QDate today = QDate::currentDate();
+        const QDate other(today.year(), today.month(), today.day() == 1 ? 2 : 1);
+        AttendanceRecord shift;
+        shift.state = RecordState::Pending;
+        shift.departureTime = { };
+        expectTrue("seed pending forecast", AttendanceSettings::saveRecord(storage, today, shift));
+        AttendanceMainWindow window;
+        auto* panel = window.findChild<TodayAttendancePanel*>();
+        auto* projection = panel->findChild<QLabel*>(u"todayProjection"_s);
+        auto* timer = panel->findChild<QTimer*>(u"shiftClock"_s);
+        const auto initial = projection->text();
+        expectTrue("initial monthly forecast", initial.contains(u"月均达标 21:00"));
+        storage.setValue(other.toString(Qt::ISODate) + u"/activeSlot", 0);
+        QMetaObject::invokeMethod(timer, "timeout");
+        window.findChild<CustomCalendarWidget*>()->showNextMonth();
+        QApplication::processEvents();
+        expectTrue("clock and navigation reuse projection", projection->text() == initial);
+        panel->recordChanged();
+        expectTrue("record changes invalidate projection", projection->text().contains(u"月均达标 数据不全"));
+        TimeSettingDialog editor(today);
+        auto* forecast = editor.findChild<QLabel*>(u"forecast"_s);
+        expectTrue("pending editor also warns about incomplete month", forecast->text().contains(u"月均达标 数据不全"));
+        expectTrue("remove damaged day", AttendanceSettings::removeRecord(storage, other));
+        panel->recordChanged();
+        expectTrue("repair restores monthly forecast", projection->text() == initial);
+        window.findChild<QDoubleSpinBox*>(u"targetOvertimeHoursSpinBox"_s)->setValue(1.5);
+        QApplication::processEvents();
+        expectTrue("preview uses new target", projection->text().contains(u"月均达标 20:00"));
+    }
+
     void testIndependentPunches()
     {
         QSettings settings;
@@ -1193,6 +1228,7 @@ int main(int argc, char* argv[])
     testIncompleteMonth();
     testExportMonthlyCsv();
     testWeekendOption();
+    testForecastRefresh();
     testIndependentPunches();
     testClearDeparture();
     testLeaveRoundTrip();

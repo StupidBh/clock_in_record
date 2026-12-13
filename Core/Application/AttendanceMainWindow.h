@@ -31,6 +31,7 @@ private slots:
 private:
     void setupUi();
     void deleteAttendanceRecord(const QDate& date);
+    void reloadAttendance();
     void reloadMonthData();
     void exportMonthlyCsv();
     void updateCalendarAppearance();

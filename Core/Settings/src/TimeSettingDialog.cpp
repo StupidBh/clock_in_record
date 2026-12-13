@@ -69,9 +69,7 @@ TimeSettingDialog::TimeSettingDialog(const QDate& date,
     QDialog(parent),
     m_date(date),
     m_schedule(globalSettings.schedule),
-    m_rules { globalSettings.mealSubsidyEnabled,
-              globalSettings.overtimeOffsetsMissingWork,
-              globalSettings.targetOvertimeMinutes }
+    m_rules(globalSettings.monthlyRules())
 {
     setWindowTitle(u"考勤记录 - %1"_s.arg(date.toString(u"yyyy-MM-dd"_s)));
     setModal(true);
@@ -121,8 +119,18 @@ void TimeSettingDialog::calculateWorkTime() const
     m_needAverageCalCheckBox->setEnabled(!marker);
     m_allWorkIsOvertimeCheckBox->setVisible(!marker && !isWorkday(m_date, currentRecord.dayType));
     m_forecast->clear();
+    m_forecast->hide();
+    const auto showForecast = [&]() {
+        const auto guidance =
+            AttendanceFormatter::forecastGuidance(currentRecord, m_otherDays, m_rules, m_incompleteMonth);
+        m_forecast->setText(guidance.join(u"  ·  "_s));
+        m_forecast->setVisible(!guidance.isEmpty());
+    };
     if (!complete) {
         clearMetrics();
+        if (!marker) {
+            showForecast();
+        }
         m_resultLabel->setText(marker ? AttendanceFormatter::dayTypeName(currentRecord.dayType) : u"待下班"_s);
         setTone(*m_resultLabel, u"neutral");
         m_resultDetailLabel->setText(marker && currentRecord.dayType == DayType::Automatic ? u"请选择日期类型"_s
@@ -149,28 +157,7 @@ void TimeSettingDialog::calculateWorkTime() const
 
     WorkTimeResult result = WorkTimeCalculator::calculateWorkTimeResult(currentRecord);
     result = WorkTimeCalculator::applyOvertimeOffset(result, m_rules.offsetEnabled);
-    const auto forecast = MonthlyStatisticsCalculator::forecast(currentRecord, m_otherDays, m_rules);
-    QStringList guidance;
-    if (!currentRecord.allWorkIsOvertime) {
-        guidance << u"满标准时长 %1"_s.arg(AttendanceFormatter::forecastTime(forecast.standard));
-    }
-    if (m_rules.mealEnabled) {
-        guidance << u"餐补 %1"_s.arg(m_schedule.mealSubsidyTime.toString(u"HH:mm"_s));
-    }
-    if (m_rules.targetMinutesPerDay > 0) {
-        guidance << u"当日目标 %1"_s.arg(AttendanceFormatter::forecastTime(forecast.dailyTarget));
-        if (forecast.projectedAverage) {
-            guidance << u"月均达标 %1"_s.arg(AttendanceFormatter::forecastTime(forecast.monthlyTarget));
-        }
-    }
-    if (forecast.projectedAverage) {
-        guidance << u"按所填离开时间，预计月日均加班 %1"_s.arg(
-            AttendanceFormatter::formatMinutes(qRound(*forecast.projectedAverage)));
-    }
-    if (m_incompleteMonth) {
-        guidance << u"仅含可读记录"_s;
-    }
-    m_forecast->setText(guidance.join(u"  ·  "_s));
+    showForecast();
     m_actualWorkValueLabel->setText(AttendanceFormatter::formatMinutes(result.actualWorkMinutes));
     m_standardWorkValueLabel->setText(AttendanceFormatter::formatMinutes(result.standardWorkMinutes));
     m_breakValueLabel->setText(AttendanceFormatter::formatMinutes(result.totalBreakMinutes));

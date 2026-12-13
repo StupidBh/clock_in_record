@@ -107,7 +107,7 @@ void AttendanceMainWindow::onDateClicked(const QDate& date)
 {
     TimeSettingDialog dialog(date, m_settings->settings(), this);
     if (dialog.exec() == QDialog::Accepted) {
-        reloadMonthData();
+        reloadAttendance();
     }
 }
 
@@ -192,7 +192,7 @@ void AttendanceMainWindow::setupUi()
     connect(batch, &QPushButton::clicked, this, [this]() {
         const QDate first(m_calendar->yearShown(), m_calendar->monthShown(), 1);
         if (AttendanceTools::editRange(this, first, m_settings->settings().schedule)) {
-            reloadMonthData();
+            reloadAttendance();
         }
     });
     connect(annual, &QPushButton::clicked, this, [this]() {
@@ -209,7 +209,7 @@ void AttendanceMainWindow::setupUi()
 
     m_today = new TodayAttendancePanel(this);
     mainLayout->addWidget(m_today);
-    connect(m_today, &TodayAttendancePanel::recordChanged, this, &AttendanceMainWindow::reloadMonthData);
+    connect(m_today, &TodayAttendancePanel::recordChanged, this, &AttendanceMainWindow::reloadAttendance);
     connect(m_today, &TodayAttendancePanel::editRequested, this, &AttendanceMainWindow::onDateClicked);
     connect(m_today, &TodayAttendancePanel::activateRequested, this, &AttendanceMainWindow::raiseAndActivate);
     m_calendar = new CustomCalendarWidget();
@@ -260,7 +260,7 @@ void AttendanceMainWindow::setupUi()
     connect(m_calendar, &CustomCalendarWidget::editRequested, this, &AttendanceMainWindow::onDateClicked);
     connect(m_calendar, &QCalendarWidget::currentPageChanged, this, &AttendanceMainWindow::onMonthChanged);
     connect(m_calendar, &CustomCalendarWidget::deleteRequested, this, &AttendanceMainWindow::onDeleteRequested);
-    reloadMonthData();
+    reloadAttendance();
 }
 
 void AttendanceMainWindow::deleteAttendanceRecord(const QDate& date)
@@ -271,6 +271,13 @@ void AttendanceMainWindow::deleteAttendanceRecord(const QDate& date)
         return;
     }
 
+    reloadAttendance();
+}
+
+void AttendanceMainWindow::reloadAttendance()
+{
+    m_today->refresh(m_settings->settings());
+    m_statisticsRefreshPending = false;
     reloadMonthData();
 }
 
@@ -281,7 +288,6 @@ void AttendanceMainWindow::reloadMonthData()
                                               qMax(first, m_calendar->minimumDate()),
                                               qMin(first.addDays(41), m_calendar->maximumDate()),
                                               m_settings->settings().schedule);
-    m_statisticsRefreshPending = false;
     updateMonthlyStatistics();
 }
 
@@ -331,7 +337,6 @@ void AttendanceMainWindow::updateMonthlyStatistics()
                                                                m_visible.corruptDates,
                                                                settings.monthlyRules());
     m_statistics->setReport(m_monthlyReport);
-    m_today->refresh(settings);
     updateCalendarAppearance();
 }
 
@@ -348,6 +353,7 @@ void AttendanceMainWindow::scheduleMonthlyStatisticsUpdate()
         }
 
         m_statisticsRefreshPending = false;
+        m_today->refresh(m_settings->settings());
         updateMonthlyStatistics();
     });
 }

@@ -235,6 +235,15 @@ namespace {
         expectEqual("target after dinner", forecast.dailyTarget.value_or(-1), 1260);
         expectEqual("monthly offset overnight", forecast.monthlyTarget.value_or(-1), 1470);
         expectEqual("projected net average", forecast.projectedAverage == 45.0, true);
+        const auto complete = AttendanceFormatter::forecastGuidance(candidate, prior, rules, false);
+        const auto pending = AttendanceFormatter::forecastGuidance(draft, prior, rules, false);
+        expectEqual("pending and complete share thresholds", complete.mid(0, pending.size()) == pending, true);
+        expectEqual("thresholds retain next day", pending.contains(u"月均达标 次日 00:30"_s), true);
+        expectEqual("only complete estimates average", complete.size() == pending.size() + 1, true);
+        const auto incomplete = AttendanceFormatter::forecastGuidance(candidate, prior, rules, true);
+        expectEqual("missing records hide unreliable average",
+                    incomplete.contains(u"月均达标 数据不全"_s) && incomplete.size() == pending.size(),
+                    true);
         expectEqual("draft can forecast",
                     MonthlyStatisticsCalculator::forecast(draft, { }, rules).dailyTarget.value_or(-1),
                     1260);
