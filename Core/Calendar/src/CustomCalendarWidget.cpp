@@ -3,16 +3,13 @@
 
 #include <QApplication>
 #include <QFontMetrics>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHelpEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainterStateGuard>
-#include <QPushButton>
 #include <QTableView>
 #include <QTextCharFormat>
-#include <QToolButton>
 #include <QToolTip>
 
 #include <algorithm>
@@ -36,48 +33,10 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent) :
         rows->resizeSection(0, qMax(28, fontMetrics().height() + 8));
     }
 
-    // Qt exposes these navigation controls only through its internal object names.
-    const auto configureMonthButton = [this](const QString& name, const QString& text) {
-        if (auto* const button = findChild<QToolButton*>(name)) {
-            button->setProperty("calendarMonthArrow", true);
-            button->setAccessibleName(text == u"‹" ? u"上个月"_s : u"下个月"_s);
-            button->setToolTip(button->accessibleName());
-            AttendanceTheme::setButtonIcon(*button, text == u"‹" ? u"chevron-left"_s : u"chevron-right"_s);
-            button->setArrowType(Qt::NoArrow);
-            button->setText(text);
-            button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        }
-    };
-    configureMonthButton(u"qt_calendar_prevmonth"_s, u"‹"_s);
-    configureMonthButton(u"qt_calendar_nextmonth"_s, u"›"_s);
-    if (auto* const navigation = findChild<QWidget*>(u"qt_calendar_navigationbar"_s)) {
-        navigation->setProperty("calendarNavigationBar", true);
-        if (auto* const layout = qobject_cast<QHBoxLayout*>(navigation->layout())) {
-            auto* const today = new QPushButton(u"今天"_s, navigation);
-            today->setObjectName(u"todayButton"_s);
-            today->setToolTip(u"返回并选中今天"_s);
-            layout->setContentsMargins(8, 6, 8, 6);
-            auto* const year = navigation->findChild<QToolButton*>(u"qt_calendar_yearbutton"_s);
-            auto* const month = navigation->findChild<QToolButton*>(u"qt_calendar_monthbutton"_s);
-            auto* const next = navigation->findChild<QToolButton*>(u"qt_calendar_nextmonth"_s);
-            if (year && month && next) {
-                layout->insertWidget(1, year);
-                layout->insertWidget(2, month);
-                layout->insertWidget(3, next);
-            }
-            layout->insertWidget(layout->indexOf(next) + 1, today);
-            connect(today, &QPushButton::clicked, this, [this]() {
-                setSelectionMode(QCalendarWidget::SingleSelection);
-                setSelectedDate(QDate::currentDate());
-            });
-        }
-    }
+    setNavigationBarVisible(false);
     updateThemeFormats();
 
-    connect(this, &QCalendarWidget::currentPageChanged, this, [this]() {
-        m_dateRects.clear();
-        m_hoveredDate = { };
-    });
+    connect(this, &QCalendarWidget::currentPageChanged, this, [this]() { m_hoveredDate = { }; });
 }
 
 void CustomCalendarWidget::replaceAttendanceData(QMap<QDate, CalendarAttendanceData> attendanceData,
@@ -110,10 +69,16 @@ void CustomCalendarWidget::clearDateSelection()
     updateCell(previouslySelectedDate);
 }
 
+QDate CustomCalendarWidget::firstGridDate() const
+{
+    const QDate first(yearShown(), monthShown(), 1);
+    const int offset = (first.dayOfWeek() - firstDayOfWeek() + 7) % 7;
+    // Qt shows the preceding week when the month starts in column zero.
+    return first.addDays(offset == 0 ? -7 : -offset);
+}
+
 void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const QDate date) const
 {
-    m_dateRects[date] = rect;
-
     if (date < minimumDate() || date > maximumDate()) {
         QCalendarWidget::paintCell(painter, rect, date);
         return;
@@ -231,7 +196,15 @@ bool CustomCalendarWidget::eventFilter(QObject* watched, QEvent* event)
         // Mouse clicks open the editor separately. Only intercept keyboard activation.
         if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
             if (!key->isAutoRepeat()) {
-                emit editRequested(selectedDate());
+                // Paging can move Qt's current index without changing selectedDate().
+                const QRect cell = m_tableView->visualRect(m_tableView->currentIndex());
+                const auto focused = dateFromPosition(cell.center());
+                const QDate first(yearShown(), monthShown(), 1);
+                const auto date = focused.year() == yearShown() && focused.month() == monthShown()
+                                      ? focused
+                                      : first.addDays(qMin(selectedDate().day(), first.daysInMonth()) - 1);
+                setSelectedDate(date);
+                emit editRequested(date);
             }
             return true;
         }
@@ -264,7 +237,7 @@ bool CustomCalendarWidget::eventFilter(QObject* watched, QEvent* event)
                 QToolTip::showText(help->globalPos(),
                                    record->details,
                                    m_tableView->viewport(),
-                                   m_dateRects.value(date));
+                                   m_tableView->visualRect(m_tableView->indexAt(help->pos())));
                 return true;
             }
         }
@@ -306,15 +279,14 @@ void CustomCalendarWidget::showContextMenu(const QPoint& pos)
 
 QDate CustomCalendarWidget::dateFromPosition(const QPoint& pos) const
 {
-    // paintCell 已经拿到了 QCalendarWidget 最终用于绘制每个日期的真实 rect。
-    // 直接用这些 rect 做命中测试，避免依赖内部 QTableView 的行列、表头和坐标转换细节。
-    for (auto it = m_dateRects.constBegin(); it != m_dateRects.constEnd(); ++it) {
-        if (it.value().contains(pos)) {
-            return it.key();
-        }
+    const auto index = m_tableView->indexAt(pos);
+    const int row = index.row() - (horizontalHeaderFormat() == NoHorizontalHeader ? 0 : 1);
+    const int column = index.column() - (verticalHeaderFormat() == NoVerticalHeader ? 0 : 1);
+    if (row < 0 || column < 0) {
+        return { };
     }
-
-    return { };
+    const auto date = firstGridDate().addDays(7 * row + column);
+    return date >= minimumDate() && date <= maximumDate() ? date : QDate();
 }
 
 void CustomCalendarWidget::updateThemeFormats()

@@ -11,6 +11,7 @@
 
 ## 从日期编辑到月报
 
+- `CalendarNavigationBar` 使用独立的年份输入框、月份菜单和前后月按钮。切月时同步选中日期，日号超出当月时取月末。
 - `AttendanceMainWindow` 协调月份切换、全局设置和月报刷新。`CustomCalendarWidget`
   在日期格显示打卡时间和目标统计标记，并提供右键删除入口。[Application/](Application/) · [Calendar/](Calendar/)
 - `TimeSettingDialog` 编辑当天记录并预览计算结果。`AttendanceSettings` 通过 `QSettings`

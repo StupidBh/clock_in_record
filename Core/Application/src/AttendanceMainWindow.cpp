@@ -7,6 +7,7 @@
 #include <QFileDialog>
 #include <QSaveFile>
 #include "Attendance/WorkTimeCalculator.h"
+#include "Calendar/CalendarNavigationBar.h"
 #include "Calendar/CustomCalendarWidget.h"
 #include "Settings/AttendanceSettings.h"
 #include "Settings/TimeSettingDialog.h"
@@ -15,7 +16,6 @@
 #include "Widgets/AttendanceTools.h"
 
 #include <QApplication>
-#include <QButtonGroup>
 #include <QCheckBox>
 #include <QDialog>
 #include <QDoubleSpinBox>
@@ -95,40 +95,6 @@ namespace {
 
     using FocusWheelTimeEdit = FocusWheelEditor<QTimeEdit>;
     using FocusWheelDoubleSpinBox = FocusWheelEditor<QDoubleSpinBox>;
-
-    struct MonthRange
-    {
-        QDate first;
-        QDate last;
-    };
-
-    [[nodiscard]] std::optional<MonthRange> monthRange(const int year, const int month)
-    {
-        const QDate first(year, month, 1);
-        if (!first.isValid()) {
-            return std::nullopt;
-        }
-
-        return MonthRange { .first = first, .last = first.addDays(first.daysInMonth() - 1) };
-    }
-
-    [[nodiscard]] std::optional<MonthRange> calendarDisplayRange(const int year,
-                                                                 const int month,
-                                                                 const Qt::DayOfWeek firstDayOfWeek,
-                                                                 const QDate& minimumDate,
-                                                                 const QDate& maximumDate)
-    {
-        const auto monthDates = monthRange(year, month);
-        if (!monthDates) {
-            return std::nullopt;
-        }
-
-        const int weekdayOffset = (monthDates->first.dayOfWeek() - static_cast<int>(firstDayOfWeek) + 7) % 7;
-        // QCalendarWidget shows the preceding week when the month starts in column zero.
-        const QDate displayFirst = monthDates->first.addDays(weekdayOffset == 0 ? -7 : -weekdayOffset);
-        return MonthRange { .first = qMax(displayFirst, minimumDate),
-                            .last = qMin(displayFirst.addDays(41), maximumDate) };
-    }
 
     [[nodiscard]] std::optional<QDate>
         boundedMonth(const int year, const int month, const QDate& minimumDate, const QDate& maximumDate)
@@ -231,7 +197,7 @@ bool AttendanceMainWindow::eventFilter(QObject* watched, QEvent* event)
 {
     if (event->type() == QEvent::MouseButtonPress && m_calendar) {
         auto* clickedWidget = qobject_cast<QWidget*>(watched);
-        if (clickedWidget && !isOwnedBy(clickedWidget, m_calendar)) {
+        if (clickedWidget && !isOwnedBy(clickedWidget, m_calendar) && !isOwnedBy(clickedWidget, m_navigation)) {
             m_calendar->clearDateSelection();
         }
     }
@@ -374,32 +340,9 @@ void AttendanceMainWindow::setupUi()
     m_calendar->setLocale(QLocale::Chinese);
     m_calendar->setFirstDayOfWeek(Qt::Monday);
     m_calendar->setGridVisible(true);
-    auto* navigation = m_calendar->findChild<QWidget*>(u"qt_calendar_navigationbar"_s);
-    auto* navLayout = navigation ? qobject_cast<QHBoxLayout*>(navigation->layout()) : nullptr;
-    auto* viewModes = new QHBoxLayout();
-    viewModes->setSpacing(0);
-    auto* modes = new QButtonGroup(m_calendar);
-    auto* punches = new QPushButton(u"打卡"_s);
-    punches->setObjectName(u"punchView"_s);
-    m_hoursView = new QPushButton(u"工时"_s);
-    m_hoursView->setObjectName(u"hoursView"_s);
-    for (auto* button : { punches, m_hoursView }) {
-        button->setProperty("role", u"segment"_s);
-        button->setCheckable(true);
-        modes->addButton(button);
-        viewModes->addWidget(button);
-    }
-    punches->setChecked(true);
-    punches->setToolTip(u"查看打卡时间"_s);
-    m_hoursView->setToolTip(u"查看实际工时与加班或缺口"_s);
-    connect(m_hoursView, &QPushButton::toggled, this, &AttendanceMainWindow::updateCalendarAppearance);
-    if (navLayout) {
-        navLayout->addSpacing(Gap);
-        navLayout->addLayout(viewModes);
-    }
-    else {
-        toolbar->addLayout(viewModes);
-    }
+    m_navigation = new CalendarNavigationBar(*m_calendar);
+    connect(m_navigation, &CalendarNavigationBar::viewChanged, this, &AttendanceMainWindow::updateCalendarAppearance);
+    leftLayout->addWidget(m_navigation);
     leftLayout->addWidget(m_calendar);
     auto* legend = new QHBoxLayout();
     legend->setContentsMargins(SectionGap, Gap, SectionGap, Gap);
@@ -630,16 +573,11 @@ void AttendanceMainWindow::deleteAttendanceRecord(const QDate& date)
 
 void AttendanceMainWindow::reloadMonthData()
 {
-    const auto dates = calendarDisplayRange(m_calendar->yearShown(),
-                                            m_calendar->monthShown(),
-                                            m_calendar->firstDayOfWeek(),
-                                            m_calendar->minimumDate(),
-                                            m_calendar->maximumDate());
-    if (!dates) {
-        return;
-    }
-
-    m_visible = AttendanceSettings::loadRange(QSettings { }, dates->first, dates->last, currentSchedule());
+    const auto first = m_calendar->firstGridDate();
+    m_visible = AttendanceSettings::loadRange(QSettings { },
+                                              qMax(first, m_calendar->minimumDate()),
+                                              qMin(first.addDays(41), m_calendar->maximumDate()),
+                                              currentSchedule());
     m_statisticsRefreshPending = false;
     updateMonthlyStatistics();
 }
@@ -699,7 +637,7 @@ void AttendanceMainWindow::updateCalendarAppearance()
             if (meal) {
                 cell.details += u"\n餐补";
             }
-            if (m_hoursView->isChecked()) {
+            if (m_navigation->showsHours()) {
                 const int minutes = result.actualWorkMinutes;
                 cell.compactText = u"%1h%2"_s.arg(minutes / 60).arg(minutes % 60, 2, 10, QChar(48));
                 const auto compact = [](int value) {
@@ -713,7 +651,7 @@ void AttendanceMainWindow::updateCalendarAppearance()
         }
         if (record.nextDay) {
             cell.badge = u"次日"_s;
-            if (!m_hoursView->isChecked()) {
+            if (!m_navigation->showsHours()) {
                 cell.departureTime = record.departureTime.toString(u"HH:mm"_s);
             }
         }

@@ -366,11 +366,11 @@ QCalendarWidget {
     background-color: transparent;
     border: none;
 }
-QCalendarWidget QWidget[calendarNavigationBar="true"] {
+QWidget#calendarNavigation {
     background-color: transparent;
     border-bottom: 1px solid @BORDER@;
 }
-QCalendarWidget QToolButton {
+#calendarNavigation QSpinBox, #calendarNavigation QToolButton {
     color: @TEXT@;
     background-color: transparent;
     border: 1px solid transparent;
@@ -379,16 +379,19 @@ QCalendarWidget QToolButton {
     font-weight: 600;
     padding: 4px;
 }
-QCalendarWidget QToolButton::menu-indicator {
+#calendarNavigation QToolButton::menu-indicator {
     subcontrol-position: right center;
 }
-QCalendarWidget QToolButton:hover {
+#calendarNavigation QSpinBox:focus, #calendarNavigation QToolButton:focus {
+    border-color: @LINK@;
+}
+#calendarNavigation QToolButton:hover {
     background-color: @RAISED_SURFACE@;
 }
-QCalendarWidget QToolButton:pressed {
+#calendarNavigation QToolButton:pressed {
     background-color: @BORDER@;
 }
-QCalendarWidget QToolButton[calendarMonthArrow="true"] {
+#calendarNavigation QToolButton[calendarMonthArrow="true"] {
     min-width: 24px;
     padding: 4px 2px;
 }

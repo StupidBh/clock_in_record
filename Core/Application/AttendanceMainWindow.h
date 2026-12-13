@@ -13,6 +13,7 @@ class QLabel;
 class QPushButton;
 class QTimer;
 class QTimeEdit;
+class CalendarNavigationBar;
 class CustomCalendarWidget;
 class MonthlyStatisticsPanel;
 class TodayAttendancePanel;
@@ -60,7 +61,7 @@ private:
     CustomCalendarWidget* m_calendar = nullptr;
     MonthlyStatisticsPanel* m_statistics = nullptr;
     TodayAttendancePanel* m_today = nullptr;
-    QPushButton* m_hoursView = nullptr;
+    CalendarNavigationBar* m_navigation = nullptr;
     QLabel* m_globalSettingsStatusLabel = nullptr;
     QLabel* m_globalSettingsErrorLabel = nullptr;
     QPushButton* m_settingsButton = nullptr;

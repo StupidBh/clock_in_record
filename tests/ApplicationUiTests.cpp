@@ -29,6 +29,7 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QSizePolicy>
+#include <QSpinBox>
 #include <QSystemTrayIcon>
 #include <QTableView>
 #include <QTemporaryDir>
@@ -124,6 +125,54 @@ namespace {
         expectTrue(name, !value);
     }
 
+    void testCalendarNavigation()
+    {
+        AttendanceMainWindow window;
+        window.resize(window.minimumSize());
+        window.show();
+        auto* calendar = window.findChild<CustomCalendarWidget*>();
+        auto* year = window.findChild<QSpinBox*>(u"calendarYear"_s);
+        auto* month = window.findChild<QToolButton*>(u"calendarMonth"_s);
+        auto* next = window.findChild<QToolButton*>(u"nextMonth"_s);
+        auto* previous = window.findChild<QToolButton*>(u"previousMonth"_s);
+        auto* table = calendar->findChild<QTableView*>();
+        calendar->setSelectedDate(QDate(2024, 1, 31));
+        next->click();
+        QApplication::processEvents();
+        expectTrue("leap month clamps selection", calendar->selectedDate() == QDate(2024, 2, 29));
+        year->setFocus();
+        year->setValue(2025);
+        QApplication::processEvents();
+        expectTrue("changing years clamps leap day", calendar->selectedDate() == QDate(2025, 2, 28));
+        expectTrue("year editor has dedicated space",
+                   year->isVisible() && month->isVisible() && !year->geometry().intersects(month->geometry()) &&
+                       !year->geometry().intersects(next->geometry()));
+        const auto checkEnter = [&](QDate expected) {
+            table->setFocus();
+            QApplication::processEvents();
+            bool opened = false;
+            QTimer::singleShot(0, &window, [&]() {
+                if (auto* dialog = qobject_cast<TimeSettingDialog*>(QApplication::activeModalWidget())) {
+                    opened = dialog->windowTitle().contains(expected.toString(Qt::ISODate));
+                    dialog->reject();
+                }
+            });
+            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QApplication::sendEvent(table, &enter);
+            expectTrue("enter edits the date on the displayed page", opened);
+        };
+        checkEnter(QDate(2025, 2, 28));
+        calendar->setSelectedDate(QDate(2026, 6, 10));
+        next->click();
+        checkEnter(QDate(2026, 7, 10));
+        calendar->setCurrentPage(2027, 1);
+        checkEnter(QDate(2027, 1, 10));
+        calendar->setSelectedDate(calendar->minimumDate());
+        expectTrue("cannot step before minimum month", !previous->isEnabled());
+        calendar->setSelectedDate(calendar->maximumDate());
+        expectTrue("cannot step past maximum month", !next->isEnabled());
+    }
+
     void testMainWindowStructure()
     {
         AttendanceMainWindow window;
@@ -134,8 +183,8 @@ namespace {
             expectTrue("calendar week numbers hidden",
                        calendar->verticalHeaderFormat() == QCalendarWidget::NoVerticalHeader);
 
-            auto* const previousMonthButton = calendar->findChild<QToolButton*>(u"qt_calendar_prevmonth"_s);
-            auto* const nextMonthButton = calendar->findChild<QToolButton*>(u"qt_calendar_nextmonth"_s);
+            auto* const previousMonthButton = window.findChild<QToolButton*>(u"previousMonth"_s);
+            auto* const nextMonthButton = window.findChild<QToolButton*>(u"nextMonth"_s);
             expectTrue("previous month icon has accessible name",
                        previousMonthButton && !previousMonthButton->icon().isNull() &&
                            previousMonthButton->accessibleName() == u"上个月"_s);
@@ -182,7 +231,7 @@ namespace {
         expectTrue("today button exists", todayButton != nullptr);
         if (calendar && todayButton) {
             expectTrue("today button sits in navigation bar",
-                       todayButton->parentWidget() == calendar->findChild<QWidget*>(u"qt_calendar_navigationbar"_s));
+                       todayButton->parentWidget() == window.findChild<QWidget*>(u"calendarNavigation"_s));
             const QDate today = QDate::currentDate();
             const QDate previousMonth = today.addMonths(-1);
             calendar->setCurrentPage(previousMonth.year(), previousMonth.month());
@@ -195,7 +244,7 @@ namespace {
             expectTrue("today button selects today", calendar->selectedDate() == today);
 
             QApplication::processEvents();
-            auto* const monthButton = calendar->findChild<QToolButton*>(u"qt_calendar_monthbutton"_s);
+            auto* const monthButton = window.findChild<QToolButton*>(u"calendarMonth"_s);
             auto* const statisticsPeriod = window.findChild<QLabel*>(u"statisticsPeriodLabel"_s);
             expectTrue("calendar month menu exists", monthButton && monthButton->menu());
             expectTrue("statistics period exists", statisticsPeriod != nullptr);
@@ -1028,6 +1077,7 @@ int main(int argc, char* argv[])
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDirectory.path());
 
     testMainWindowStructure();
+    testCalendarNavigation();
     testCalendarPresentationSnapshot();
     testRecordActions();
     testPendingScheduleSnapshot();
