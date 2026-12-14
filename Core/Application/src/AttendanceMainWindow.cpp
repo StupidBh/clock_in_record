@@ -10,6 +10,7 @@
 #include "Widgets/MonthlyStatisticsPanel.h"
 #include "Widgets/TodayAttendancePanel.h"
 #include "Widgets/AnnualStatisticsDialog.h"
+#include "Widgets/BackupDialog.h"
 #include "Widgets/BatchEditDialog.h"
 
 #include <QApplication>
@@ -173,6 +174,16 @@ void AttendanceMainWindow::setupUi()
     setButtonIcon(*annual, u"chart-column");
     annual->setObjectName(u"annualReport"_s);
     toolbar->addWidget(annual);
+    auto* backup = new QPushButton(u"数据管理"_s);
+    backup->setObjectName(u"manageData"_s);
+    toolbar->addWidget(backup);
+    connect(backup, &QPushButton::clicked, this, [this]() {
+        if (BackupDialog::open(this)) {
+            m_batchAttendance.clear();
+            m_settings->reload();
+            reloadAttendance();
+        }
+    });
     auto* settingsButton = new QPushButton(u"全局设置"_s);
     setButtonIcon(*settingsButton, u"settings");
     settingsButton->setObjectName(u"openSettings"_s);

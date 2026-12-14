@@ -108,6 +108,14 @@ QString GlobalSettingsDialog::storageError() const
     return m_storageError;
 }
 
+void GlobalSettingsDialog::reload()
+{
+    m_saveTimer->stop();
+    m_storageError.clear();
+    load();
+    emit storageErrorChanged(m_storageError);
+}
+
 void GlobalSettingsDialog::setupUi()
 {
     setObjectName(u"globalSettingsDialog"_s);

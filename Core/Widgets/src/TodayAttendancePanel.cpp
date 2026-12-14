@@ -102,6 +102,10 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
 {
     m_settings = settings;
     QSettings store;
+    if (m_reminders) {
+        const QSignalBlocker blocker(m_reminders);
+        m_reminders->setChecked(store.value(u"tray/reminders"_s, false).toBool());
+    }
     const auto now = QDateTime::currentDateTime();
     m_date = now.date();
     m_dateLabel->setText(QLocale(QLocale::Chinese).toString(m_date, u"今日  M月d日 ddd"_s));

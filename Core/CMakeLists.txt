@@ -33,6 +33,7 @@ target_sources(attendance_core
         Settings/src/GlobalSettingsDialog.cpp
         Settings/src/TimeSettingDialog.cpp
         Widgets/src/AnnualStatisticsDialog.cpp
+        Widgets/src/BackupDialog.cpp
         Widgets/src/BatchEditDialog.cpp
         Widgets/src/CollapsibleGroupBox.cpp
         Widgets/src/MonthlyStatisticsPanel.cpp
@@ -54,6 +55,7 @@ target_sources(attendance_core
         Settings/GlobalSettingsDialog.h
         Settings/TimeSettingDialog.h
         Widgets/AnnualStatisticsDialog.h
+        Widgets/BackupDialog.h
         Widgets/BatchEditDialog.h
         Widgets/CollapsibleGroupBox.h
         Widgets/MonthlyStatisticsPanel.h

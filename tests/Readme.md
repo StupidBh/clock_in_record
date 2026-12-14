@@ -13,7 +13,7 @@
 | [ApplicationUiTests](ApplicationUiTests.cpp)           | 主窗口布局、日历导航、键盘编辑、切月、闰日切年、紧凑跨日标记、午夜切换、明暗主题及设置预览、无效草稿回退和写入重试。                                                           |
 | [AttendanceEditorUiTests](AttendanceEditorUiTests.cpp) | 单日修改与删除、作息未保存时补录、损坏记录保护、时间输入布局、无效区间修正、清除次日离开的确认与取消、请假切回和周末选项。                                                     |
 | [ReportUiTests](ReportUiTests.cpp)                     | 月报异常摘要、目标进度、导出和取消、首页预测复用与失效、昨日与今日独立打卡、托盘入口、批量补录、主题切换和年度趋势。                                                           |
-| [DataManagementUiTests](DataManagementUiTests.cpp)     | 小窗口批量日期默认值、未来标注、差异预览、写入与撤销。使用独立测试目录。                                             |
+| [DataManagementUiTests](DataManagementUiTests.cpp)     | 小窗口批量日期默认值、未来标注、差异预览、写入与撤销。检查本机数据、导出、恢复预览、确认、自动备份与主界面同步。使用独立测试目录。                                             |
 | [ApplicationThemeTests](ApplicationThemeTests.cpp)     | 明暗主题中的文字对比度、日历状态、图例、周末、选中项、主按钮、日期链接及嵌入图标。                                                                                             |
 | [SingleInstanceTests](SingleInstanceTests.cpp)         | 并发启动的主实例和激活确认、用户范围服务名、访问选项、回调及异常服务响应。                                                                                                     |
 

@@ -1,6 +1,7 @@
 #include "UiTest.h"
 #include "Application/AttendanceMainWindow.h"
 #include "Calendar/CustomCalendarWidget.h"
+#include "Settings/AttendanceBackup.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateEdit>
@@ -66,6 +67,106 @@ namespace {
                        AttendanceSettings::hasRecord(store, QDate(2024, 2, 29)) == (step == 0));
         }
     }
+
+    void testBackupUi()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QTemporaryDir dir;
+        QSettings store;
+        store.clear();
+        const auto day = QDate::currentDate();
+        AttendanceSettings::GlobalSettings settings;
+        settings.targetOvertimeMinutes = 75;
+        expectTrue("seed backup",
+                   dir.isValid() && AttendanceSettings::saveGlobalSettings(store, settings) &&
+                       AttendanceSettings::saveRecord(store, day, { }));
+        const auto original = AttendanceBackup::capture(store);
+        const auto path = dir.filePath(u"backup.json"_s);
+        AttendanceMainWindow window;
+        window.resize(720, 520);
+        window.show();
+        QApplication::processEvents();
+        auto* manage = window.findChild<QPushButton*>(u"manageData"_s);
+        expectTrue("data button fits compact window",
+                   manage && !manage->visibleRegion().isEmpty() && window.width() == 720);
+        const auto selectFile = [&]() {
+            auto* file = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            expectTrue("file chooser opens", file != nullptr);
+            if (file) {
+                file->selectFile(path);
+                QMetaObject::invokeMethod(file, "accept");
+            }
+        };
+        QTimer::singleShot(0, &window, [&]() {
+            auto* dialog = QApplication::activeModalWidget();
+            QTimer::singleShot(0, dialog, []() {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                expectTrue("readable store", box && box->text().contains(u"1 天"));
+                if (box) {
+                    box->accept();
+                }
+            });
+            dialog->findChild<QPushButton*>(u"checkData"_s)->click();
+            QTimer::singleShot(0, dialog, selectFile);
+            dialog->findChild<QPushButton*>(u"exportBackup"_s)->click();
+            dialog->close();
+        });
+        manage->click();
+        expectTrue("export matches snapshot", original && AttendanceBackup::read(path) == *original);
+        expectTrue("remove saved day", AttendanceSettings::removeRecord(store, day));
+        settings.targetOvertimeMinutes = 60;
+        expectTrue("modify settings", AttendanceSettings::saveGlobalSettings(store, settings));
+        const auto before = AttendanceBackup::capture(store);
+        QTimer::singleShot(0, &window, [&]() {
+            auto* dialog = QApplication::activeModalWidget();
+            QTimer::singleShot(0, dialog, [&]() {
+                selectFile();
+                QTimer::singleShot(0, &window, [&]() {
+                    auto* preview = QApplication::activeModalWidget();
+                    auto* mode = preview->findChild<QComboBox*>(u"restoreMode"_s);
+                    expectTrue("default merge", mode && mode->currentIndex() == 0);
+                    if (!mode) {
+                        preview->close();
+                        return;
+                    }
+                    mode->setCurrentIndex(3);
+                    QTimer::singleShot(0, preview, [&]() {
+                        auto* confirm = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                        expectTrue("restore opt in",
+                                   confirm && confirm->defaultButton() == confirm->button(QMessageBox::No));
+                        if (confirm) {
+                            confirm->button(QMessageBox::Yes)->click();
+                        }
+                        QTimer::singleShot(0, &window, []() {
+                            auto* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                            expectTrue("restore completed", message && message->windowTitle() == u"恢复完成");
+                            if (message) {
+                                message->accept();
+                            }
+                        });
+                    });
+                    preview->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                });
+            });
+            dialog->findChild<QPushButton*>(u"importBackup"_s)->click();
+            dialog->close();
+        });
+        manage->click();
+        expectTrue("restored settings and day",
+                   original && AttendanceBackup::capture(store) == *original &&
+                       window.findChild<QDoubleSpinBox*>(u"targetOvertimeHoursSpinBox"_s)->value() == 1.25 &&
+                       window.findChild<QLabel*>(u"todayStatus"_s)->text() == u"已下班");
+        const auto root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        QDir folder(root + u"/Backups");
+        const auto files = folder.entryList({ u"*.json"_s }, QDir::Files);
+        expectTrue("safety backup",
+                   before && files.size() == 1 && AttendanceBackup::read(folder.filePath(files.first())) == *before);
+        if (root.endsWith(QCoreApplication::applicationName()) && files.size() == 1) {
+            folder.remove(files.first());
+            QDir().rmdir(folder.path());
+            QDir().rmdir(root);
+        }
+    }
 } // namespace
 
 int main(int argc, char* argv[])
@@ -73,5 +174,5 @@ int main(int argc, char* argv[])
     return run(argc,
                argv,
                u"DataManagementUiTests-"_s + QUuid::createUuid().toString(QUuid::Id128),
-               { testBatchProtection });
+               { testBatchProtection, testBackupUi });
 }

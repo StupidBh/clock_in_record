@@ -18,6 +18,7 @@ public:
 
     [[nodiscard]] const AttendanceSettings::GlobalSettings& settings() const;
     [[nodiscard]] QString storageError() const;
+    void reload();
 
 signals:
     void settingsChanged();
