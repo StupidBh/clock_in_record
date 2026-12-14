@@ -9,7 +9,7 @@
 | [AttendanceSummaryTests](AttendanceSummaryTests.cpp)   | 目标天数、月度抵扣、预测、餐补、草稿和摘要。预测文本区分无目标天数和仅此前日期计入目标的情况。CSV 包括编码、闰月、损坏行、跨日、历史作息、每日原始值、月末净值及零目标日均值。 |
 | [AttendancePlanningTests](AttendancePlanningTests.cpp) | 通过 `BatchAttendance::plan` 检查批量筛选、今日和未来日期保护、节假日标注、无效时段和跨日修改。年报检查闰日、跨年边界、月内抵扣、异常日期和趋势峰值。                          |
 | [AttendanceSettingsTests](AttendanceSettingsTests.cpp) | 保存重开、删除、作息快照、旧数据迁移、损坏日期隔离、写入中断、备用槽恢复、版本保护和打卡状态。主窗口检查延迟保存、目标精度、跨日抵扣和零目标天数。                             |
-| [AttendanceBackupTests](AttendanceBackupTests.cpp)     | 批量操作检查部分成功、撤销重试和手动修改保护。                                 |
+| [AttendanceBackupTests](AttendanceBackupTests.cpp)     | 完整备份往返、四种恢复方式、校验失败、重复日期、缺失字段、损坏记录、过期预览、恢复前快照及重开。批量操作检查部分成功、撤销重试和手动修改保护。                                 |
 | [ApplicationUiTests](ApplicationUiTests.cpp)           | 主窗口布局、日历导航、键盘编辑、切月、闰日切年、紧凑跨日标记、午夜切换、明暗主题及设置预览、无效草稿回退和写入重试。                                                           |
 | [AttendanceEditorUiTests](AttendanceEditorUiTests.cpp) | 单日修改与删除、作息未保存时补录、损坏记录保护、时间输入布局、无效区间修正、清除次日离开的确认与取消、请假切回和周末选项。                                                     |
 | [ReportUiTests](ReportUiTests.cpp)                     | 月报异常摘要、目标进度、导出和取消、首页预测复用与失效、昨日与今日独立打卡、托盘入口、批量补录、主题切换和年度趋势。                                                           |

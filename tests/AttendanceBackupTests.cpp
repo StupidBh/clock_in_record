@@ -1,10 +1,16 @@
-#include "Settings/AttendanceSettings.h"
+#include "Settings/AttendanceBackup.h"
 #include "Settings/BatchAttendance.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <iostream>
 
 using namespace Qt::StringLiterals;
+using namespace AttendanceBackup;
 
 namespace {
     int failures = 0;
@@ -53,6 +59,125 @@ namespace {
                    AttendanceSettings::loadRecord(reopened, second, { }) == original,
                "skip manual changes");
     }
+
+    void testBackup(const QTemporaryDir& dir)
+    {
+        QSettings store;
+        store.clear();
+        const QDate first(2024, 2, 29), second(2024, 12, 31), third(2025, 1, 1), extra(2025, 1, 2);
+        Snapshot local;
+        local.settings.targetOvertimeMinutes = 91;
+        local.settings.schedule.workStartTime = QTime(8, 45);
+        local.settings.mealSubsidyEnabled = false;
+        local.settings.overtimeOffsetsMissingWork = true;
+        local.reminders = true;
+        AttendanceRecord night;
+        night.nextDay = true;
+        night.departureTime = QTime(0, 15);
+        night.schedule.dinnerBreakEnd = QTime(18, 45);
+        night.needAverageCal = false;
+        auto pending = AttendanceRecords::createRecord(second, { });
+        pending.state = RecordState::Pending;
+        pending.departureTime = { };
+        auto holiday = AttendanceRecords::createRecord(third, { });
+        AttendanceRecords::setDayType(holiday, third, DayType::Holiday);
+        holiday.state = RecordState::Marker;
+        holiday.arrivalTime = { };
+        holiday.departureTime = { };
+        local.records = { { first, night }, { second, pending }, { third, holiday } };
+        expect(AttendanceSettings::saveGlobalSettings(store, local.settings), "save settings");
+        store.setValue(u"tray/reminders"_s, true);
+        for (const auto& [date, record] : local.records.asKeyValueRange()) {
+            expect(AttendanceSettings::saveRecord(store, date, record), "save backup records");
+        }
+        const auto path = dir.filePath(u"完整.json"_s);
+        expect(capture(store) == local && AttendanceBackup::write(path, local) && AttendanceBackup::read(path) == local,
+               "full round trip");
+        Snapshot incoming;
+        incoming.records = { { first, { } }, { third, { } }, { extra, { } } };
+        const auto missing = preview(local, incoming, { });
+        expect(missing.added == 1 && missing.replaced == 0 && missing.result.records[first] == night &&
+                   missing.result.settings == local.settings,
+               "only missing");
+        const auto range = preview(local, incoming, { Mode::Range, first, second, { } });
+        expect(range.added == 0 && range.replaced == 1 && range.result.records[second] == pending &&
+                   range.result.records[third] == holiday,
+               "range keeps absent dates");
+        const auto chosen = preview(local, incoming, { Mode::Selected, { }, { }, { third } });
+        expect(chosen.added == 1 && chosen.replaced == 1 && chosen.result.records[first] == night &&
+                   chosen.result.records[third] == AttendanceRecord { },
+               "manual conflict");
+        const auto full = preview(local, incoming, { .mode = Mode::Full });
+        expect(full.added == 1 && full.removed == 1 && full.replaced == 2 && full.result == incoming,
+               "full preview counts");
+        const auto safety = dir.filePath(u"before.json"_s);
+        expect(!restore(store, local, incoming, dir.filePath(u"missing/before.json"_s)) && capture(store) == local,
+               "no write without emergency copy");
+        expect(!restore(store, incoming, local, safety) && !QFile::exists(safety), "reject stale preview");
+        expect(restore(store, local, full.result, safety) && AttendanceBackup::read(safety) == local,
+               "restore with safety copy");
+        QSettings reopened;
+        expect(capture(reopened) == incoming, "reopen replaced data");
+        const auto original = AttendanceBackup::read(safety);
+        expect(original && restore(reopened, incoming, *original, dir.filePath(u"after.json"_s)) &&
+                   capture(store) == local,
+               "recover previous settings and all states");
+        store.setValue(extra.toString(Qt::ISODate) + u"/activeSlot", 1);
+        expect(!capture(store) && !restore(store, local, incoming, dir.filePath(u"blocked.json"_s)),
+               "refuse incomplete snapshots");
+        store.clear();
+        store.setValue(u"metadata/storageVersion"_s, 99);
+        expect(!capture(store), "protect newer version");
+        QFile file(path);
+        expect(file.open(QIODevice::ReadOnly), "read fixture");
+        const auto root = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        auto tampered = root;
+        tampered[u"records"_s] = QJsonArray { };
+        expect(file.open(QIODevice::WriteOnly), "tamper with backup");
+        file.write(QJsonDocument(tampered).toJson());
+        file.close();
+        expect(!AttendanceBackup::read(path), "checksum detects removed rows");
+        const auto reject = [&](QJsonObject object, const char* label) {
+            object.remove(u"sha256"_s);
+            object.insert(
+                u"sha256"_s,
+                QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(object).toJson(QJsonDocument::Compact),
+                                                             QCryptographicHash::Sha256)
+                                        .toHex()));
+            expect(file.open(QIODevice::WriteOnly), "write fixture");
+            file.write(QJsonDocument(object).toJson());
+            file.close();
+            expect(!AttendanceBackup::read(path), label);
+        };
+        auto copy = root;
+        copy.insert(u"backupVersion"_s, 2);
+        reject(copy, "unknown backup version");
+        copy = root;
+        auto rows = copy[u"records"_s].toArray();
+        if (rows.isEmpty()) {
+            expect(false, "expected records");
+            return;
+        }
+        rows.append(rows.first().toObject());
+        copy[u"records"_s] = rows;
+        reject(copy, "duplicate date");
+        rows.removeLast();
+        auto row = rows.first().toObject();
+        row.remove(u"allWorkIsOvertime"_s);
+        rows[0] = row;
+        copy[u"records"_s] = rows;
+        reject(copy, "missing false flag");
+        row[u"allWorkIsOvertime"_s] = false;
+        row[u"nextDay"_s] = false;
+        rows[0] = row;
+        copy[u"records"_s] = rows;
+        reject(copy, "invalid shift");
+        expect(file.open(QIODevice::WriteOnly), "truncate fixture");
+        file.write("{");
+        file.close();
+        expect(!AttendanceBackup::read(path), "interrupted file");
+    }
 } // namespace
 
 int main(int argc, char* argv[])
@@ -67,5 +192,6 @@ int main(int argc, char* argv[])
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
     testHistory();
+    testBackup(dir);
     return failures ? 1 : 0;
 }

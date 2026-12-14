@@ -27,6 +27,7 @@ target_sources(attendance_core
         Calendar/src/CalendarNavigationBar.cpp
         Calendar/src/CalendarPresentation.cpp
         Calendar/src/CustomCalendarWidget.cpp
+        Settings/src/AttendanceBackup.cpp
         Settings/src/AttendanceSettings.cpp
         Settings/src/BatchAttendance.cpp
         Settings/src/GlobalSettingsDialog.cpp
@@ -47,6 +48,7 @@ target_sources(attendance_core
         Calendar/CalendarNavigationBar.h
         Calendar/CalendarPresentation.h
         Calendar/CustomCalendarWidget.h
+        Settings/AttendanceBackup.h
         Settings/AttendanceSettings.h
         Settings/BatchAttendance.h
         Settings/GlobalSettingsDialog.h
