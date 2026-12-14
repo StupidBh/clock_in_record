@@ -3,6 +3,7 @@ add_library(Attendance::Domain ALIAS attendance_domain)
 target_sources(attendance_domain
         PRIVATE
         Attendance/src/AttendanceFormatter.cpp
+        Attendance/src/AttendanceTypes.cpp
         Attendance/src/MonthlyCsv.cpp
         Attendance/src/MonthlyStatisticsCalculator.cpp
         Attendance/src/WorkTimeCalculator.cpp

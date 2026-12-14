@@ -615,7 +615,7 @@ namespace {
 
         const WorkSchedule schedule;
         for (const QDate date : { currentMonth, adjacentDate, distantDate, maximumDate }) {
-            AttendanceRecord record = AttendanceSettings::createRecord(date, schedule);
+            AttendanceRecord record = AttendanceRecords::createRecord(date, schedule);
             record.arrivalTime = QTime(8, 30);
             record.departureTime = QTime(18, 30);
             record.needAverageCal = date != adjacentDate;
@@ -937,7 +937,7 @@ namespace {
         auto* calendar = window.findChild<CustomCalendarWidget*>();
         auto* table = calendar->findChild<QTableView*>();
         const QDate sample(2024, 4, 1);
-        auto record = AttendanceSettings::createRecord(sample, { });
+        auto record = AttendanceRecords::createRecord(sample, { });
         record.arrivalTime = QTime(8, 15);
         record.departureTime = QTime(18, 45);
         expectTrue("seed compact display", AttendanceSettings::saveRecord(settings, sample, record));
@@ -965,7 +965,7 @@ namespace {
         QSettings store;
         store.clear();
         const QDate date(2026, 6, 4);
-        auto original = AttendanceSettings::createRecord(date, { });
+        auto original = AttendanceRecords::createRecord(date, { });
         original.nextDay = true;
         original.departureTime = QTime(1, 35);
         expectTrue("seed overnight record", AttendanceSettings::saveRecord(store, date, original));

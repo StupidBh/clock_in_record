@@ -138,23 +138,6 @@ namespace {
         return slot;
     }
 
-    bool validRecord(QDate date, const AttendanceRecord& record)
-    {
-        if (!WorkTimeCalculator::hasValidSchedule(record.schedule) || record.dayType < DayType::Automatic ||
-            record.dayType > DayType::Leave || (record.allWorkIsOvertime && isWorkday(date, record.dayType))) {
-            return false;
-        }
-        if (record.state == RecordState::Marker) {
-            return record.dayType != DayType::Automatic && !record.arrivalTime.isValid() &&
-                   !record.departureTime.isValid() && !record.nextDay;
-        }
-        if (record.state == RecordState::Pending) {
-            return record.dayType != DayType::Leave && record.arrivalTime.isValid() &&
-                   !record.departureTime.isValid() && !record.nextDay;
-        }
-        return WorkTimeCalculator::hasValidAttendanceRange(record);
-    }
-
     void writeRecordValues(QSettings& settings, const QString& group, const AttendanceRecord& record)
     {
         settings.setValue(groupKey(group, "needAverageCal"_L1), record.needAverageCal);
@@ -206,7 +189,7 @@ namespace {
             }
             record.nextDay = *overnight;
         }
-        if (!validRecord(date, record)) {
+        if (!AttendanceRecords::validRecord(date, record)) {
             return std::nullopt;
         }
         return record;
@@ -420,22 +403,6 @@ namespace AttendanceSettings {
         return loadRecord(settings, date, { }).has_value();
     }
 
-    AttendanceRecord createRecord(const QDate& date, const WorkSchedule& schedule)
-    {
-        AttendanceRecord record { .schedule = schedule };
-        record.arrivalTime = schedule.workStartTime;
-        record.departureTime = schedule.workEndTime;
-        setDayType(record, date, DayType::Automatic);
-        return record;
-    }
-
-    void setDayType(AttendanceRecord& record, QDate date, DayType type)
-    {
-        record.dayType = type;
-        record.needAverageCal = isWorkday(date, type);
-        record.allWorkIsOvertime = type == DayType::Holiday || type == DayType::Rest;
-    }
-
     bool punchIn(QSettings& settings, QDateTime now, const WorkSchedule& schedule)
     {
         if (!now.isValid()) {
@@ -447,7 +414,7 @@ namespace AttendanceSettings {
                      : existing.error() != RecordReadError::Missing) {
             return false;
         }
-        auto record = existing.value_or(createRecord(date, schedule));
+        auto record = existing.value_or(AttendanceRecords::createRecord(date, schedule));
         record.schedule = schedule;
         record.state = RecordState::Pending;
         record.arrivalTime = QTime(now.time().hour(), now.time().minute());
@@ -499,8 +466,9 @@ namespace AttendanceSettings {
             return std::unexpected(RecordReadError::Corrupt);
         }
         AttendanceRecord record { .schedule = loadLegacySchedule(settings, group, scheduleFallback) };
-        const auto included = parseBool(
-            settings.value(groupKey(group, "needAverageCal"_L1), createRecord(date, scheduleFallback).needAverageCal));
+        const auto included =
+            parseBool(settings.value(groupKey(group, "needAverageCal"_L1),
+                                     AttendanceRecords::createRecord(date, scheduleFallback).needAverageCal));
         if (!included || !WorkTimeCalculator::hasValidSchedule(record.schedule)) {
             return std::unexpected(RecordReadError::Corrupt);
         }
@@ -516,7 +484,8 @@ namespace AttendanceSettings {
             return false;
         }
         const auto existing = loadRecord(settings, date, record.schedule);
-        if ((!existing && existing.error() != RecordReadError::Missing) || !validRecord(date, record)) {
+        if ((!existing && existing.error() != RecordReadError::Missing) ||
+            !AttendanceRecords::validRecord(date, record)) {
             return false;
         }
 
@@ -582,7 +551,7 @@ namespace AttendanceSettings {
             auto record = loadRecord(settings, date, currentSchedule);
             if (!record && parseBool(settings.value(completionKey(group))) == false) {
                 // An interrupted legacy write can still have a complete attendance range.
-                AttendanceRecord recovered = createRecord(date, currentSchedule);
+                AttendanceRecord recovered = AttendanceRecords::createRecord(date, currentSchedule);
                 recovered.arrivalTime = parseTime(settings.value(groupKey(group, "arrival"_L1)));
                 recovered.departureTime = parseTime(settings.value(groupKey(group, "departure"_L1)));
                 const auto included =

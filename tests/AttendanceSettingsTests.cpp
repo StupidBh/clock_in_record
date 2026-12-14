@@ -83,7 +83,7 @@ namespace {
         expectEqual("target round trip", loadedGlobalSettings.targetOvertimeMinutes, 90);
 
         const QDate weekday(2026, 8, 10);
-        AttendanceRecord record = AttendanceSettings::createRecord(weekday, loadedGlobalSettings.schedule);
+        AttendanceRecord record = AttendanceRecords::createRecord(weekday, loadedGlobalSettings.schedule);
         record.arrivalTime = QTime(8, 15);
         record.departureTime = QTime(19, 30);
         expectTrue("record save", AttendanceSettings::saveRecord(settings, weekday, record));
@@ -177,7 +177,7 @@ namespace {
         expectTrue("reuse corrupt global slot", activeSlotGroup(settings, u"settings"_s) == activeGlobalGroup);
 
         const QDate recordDate(2026, 8, 17);
-        AttendanceRecord firstRecord = AttendanceSettings::createRecord(recordDate, firstGlobalSettings.schedule);
+        AttendanceRecord firstRecord = AttendanceRecords::createRecord(recordDate, firstGlobalSettings.schedule);
         firstRecord.arrivalTime = QTime(8, 0);
         expectTrue("first versioned record save", AttendanceSettings::saveRecord(settings, recordDate, firstRecord));
 
@@ -273,7 +273,7 @@ namespace {
         settings.clear();
         const QDate date(2026, 6, 1);
         AttendanceRecord holiday;
-        AttendanceSettings::setDayType(holiday, date, DayType::Holiday);
+        AttendanceRecords::setDayType(holiday, date, DayType::Holiday);
         expectTrue("save holiday backup", AttendanceSettings::saveRecord(settings, date, holiday));
         const auto backup = activeSlotGroup(settings, date.toString(Qt::ISODate));
         holiday.departureTime = QTime(19, 0);
@@ -344,14 +344,14 @@ namespace {
         expectTrue("monthly global settings save", AttendanceSettings::saveGlobalSettings(settings, globalSettings));
 
         const QDate firstDate(QDate::currentDate().year(), QDate::currentDate().month(), 1);
-        AttendanceRecord missingWorkRecord = AttendanceSettings::createRecord(firstDate, globalSettings.schedule);
+        AttendanceRecord missingWorkRecord = AttendanceRecords::createRecord(firstDate, globalSettings.schedule);
         missingWorkRecord.arrivalTime = QTime(10, 0);
         missingWorkRecord.departureTime = QTime(18, 0);
         expectTrue("monthly missing record save",
                    AttendanceSettings::saveRecord(settings, firstDate, missingWorkRecord));
 
         const QDate secondDate = firstDate.addDays(1);
-        AttendanceRecord overtimeRecord = AttendanceSettings::createRecord(secondDate, globalSettings.schedule);
+        AttendanceRecord overtimeRecord = AttendanceRecords::createRecord(secondDate, globalSettings.schedule);
         overtimeRecord.arrivalTime = QTime(9, 0);
         overtimeRecord.departureTime = QTime(23, 0);
         expectTrue("monthly overtime record save",
@@ -393,7 +393,7 @@ namespace {
                    AttendanceSettings::saveGlobalSettings(settings, globalSettings));
 
         const QDate date(QDate::currentDate().year(), QDate::currentDate().month(), 1);
-        AttendanceRecord record = AttendanceSettings::createRecord(date, globalSettings.schedule);
+        AttendanceRecord record = AttendanceRecords::createRecord(date, globalSettings.schedule);
         record.needAverageCal = false;
         record.departureTime = QTime(23, 0);
         expectTrue("excluded overtime record save", AttendanceSettings::saveRecord(settings, date, record));
@@ -578,7 +578,7 @@ int main(int argc, char* argv[])
     custom.workStartTime = QTime(8, 30);
     custom.workEndTime = QTime(17, 30);
     const QDate date(2026, 8, 31);
-    const auto fresh = AttendanceSettings::createRecord(date, custom);
+    const auto fresh = AttendanceRecords::createRecord(date, custom);
     expectTrue("prefill both times from schedule",
                fresh.arrivalTime == QTime(8, 30) && fresh.departureTime == QTime(17, 30));
     expectTrue("seed v2 slot", AttendanceSettings::saveRecord(settings, saturday, weekend));
@@ -618,16 +618,16 @@ int main(int argc, char* argv[])
     marker.arrivalTime = { };
     marker.departureTime = { };
     const auto holiday = date.addDays(1);
-    AttendanceSettings::setDayType(marker, holiday, DayType::Leave);
+    AttendanceRecords::setDayType(marker, holiday, DayType::Leave);
     expectTrue("save leave", AttendanceSettings::saveRecord(settings, holiday, marker));
     expectFalse("punch cannot replace leave", AttendanceSettings::punchIn(settings, end, custom));
-    AttendanceSettings::setDayType(marker, holiday, DayType::Holiday);
+    AttendanceRecords::setDayType(marker, holiday, DayType::Holiday);
     expectTrue("save holiday", AttendanceSettings::saveRecord(settings, holiday, marker));
     expectTrue("start on holiday", AttendanceSettings::punchIn(settings, end, custom));
     const auto marked = AttendanceSettings::loadRecord(QSettings { }, holiday, { });
     expectTrue("holiday override retained",
                marked && marked->allWorkIsOvertime && !marked->needAverageCal && marked->dayType == DayType::Holiday);
-    AttendanceSettings::setDayType(marker, saturday, DayType::Workday);
+    AttendanceRecords::setDayType(marker, saturday, DayType::Workday);
     expectTrue("adjusted weekend is workday", marker.needAverageCal && !marker.allWorkIsOvertime);
 
     const QDate futureDate(2026, 6, 1);

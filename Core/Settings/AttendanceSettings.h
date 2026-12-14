@@ -52,8 +52,6 @@ namespace AttendanceSettings {
         loadMonth(const QSettings& settings, QDate month, const WorkSchedule& fallback, QDate exclude = { });
 
     [[nodiscard]] bool hasRecord(const QSettings& settings, const QDate& date);
-    [[nodiscard]] AttendanceRecord createRecord(const QDate& date, const WorkSchedule& schedule);
-    void setDayType(AttendanceRecord& record, QDate date, DayType type);
     [[nodiscard]] bool punchIn(QSettings& settings, QDateTime now, const WorkSchedule& schedule);
     [[nodiscard]] bool punchOut(QSettings& settings, QDate date, QDateTime now);
     [[nodiscard]] RecordReadResult

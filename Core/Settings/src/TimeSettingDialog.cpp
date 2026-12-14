@@ -405,7 +405,7 @@ void TimeSettingDialog::setupUi()
             m_beforeLeave.reset();
         }
         if (options.dayType != type) {
-            AttendanceSettings::setDayType(options, m_date, type);
+            AttendanceRecords::setDayType(options, m_date, type);
             const bool blank = !m_hasAttendance && options.state == RecordState::Complete;
             if (type == DayType::Leave || (blank && type != DayType::Automatic)) {
                 options.state = RecordState::Marker;
@@ -442,7 +442,7 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
         return;
     }
     m_deleteButton->setVisible(storedRecord.has_value());
-    AttendanceRecord loadedRecord = storedRecord.value_or(AttendanceSettings::createRecord(m_date, m_schedule));
+    AttendanceRecord loadedRecord = storedRecord.value_or(AttendanceRecords::createRecord(m_date, m_schedule));
     m_schedule = loadedRecord.schedule;
     resultLayout.addWidget(createScheduleDetails(m_schedule));
 

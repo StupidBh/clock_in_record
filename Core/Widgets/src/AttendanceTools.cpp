@@ -83,9 +83,9 @@ bool AttendanceTools::editRange(QWidget* parent, QDate month, const WorkSchedule
                           : (existing || existing.error() != AttendanceSettings::RecordReadError::Missing)) {
                 continue;
             }
-            auto record = existing.value_or(AttendanceSettings::createRecord(date, schedule));
+            auto record = existing.value_or(AttendanceRecords::createRecord(date, schedule));
             if (mode->currentIndex() == 2) {
-                AttendanceSettings::setDayType(record, date, static_cast<DayType>(type->currentData().toInt()));
+                AttendanceRecords::setDayType(record, date, static_cast<DayType>(type->currentData().toInt()));
                 record.state = RecordState::Marker;
                 record.arrivalTime = { };
                 record.departureTime = { };

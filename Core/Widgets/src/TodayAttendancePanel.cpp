@@ -155,7 +155,7 @@ void TodayAttendancePanel::updateClock(QDateTime now)
     }
 
     const bool corrupt = !stored && stored.error() != AttendanceSettings::RecordReadError::Missing;
-    auto day = stored.value_or(AttendanceSettings::createRecord(m_date, settings.schedule));
+    auto day = stored.value_or(AttendanceRecords::createRecord(m_date, settings.schedule));
     const bool missing = !stored || day.state == RecordState::Marker;
     const bool pending = day.state == RecordState::Pending;
     m_start->setEnabled(missing && !corrupt && day.dayType != DayType::Leave &&

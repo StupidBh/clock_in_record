@@ -16,6 +16,8 @@ struct WorkSchedule
     QTime dinnerBreakStart { 18, 0 }; // 晚餐开始时间
     QTime dinnerBreakEnd { 18, 30 };  // 晚餐结束时间
     QTime mealSubsidyTime { 21, 0 };  // 餐补起算时间
+
+    bool operator==(const WorkSchedule&) const = default;
 };
 
 enum class DayType
@@ -48,7 +50,14 @@ struct AttendanceRecord
     DayType dayType = DayType::Automatic;
     RecordState state = RecordState::Complete;
     bool nextDay = false;
+    bool operator==(const AttendanceRecord&) const = default;
 };
+
+namespace AttendanceRecords {
+    [[nodiscard]] AttendanceRecord createRecord(const QDate& date, const WorkSchedule& schedule);
+    void setDayType(AttendanceRecord& record, QDate date, DayType type);
+    [[nodiscard]] bool validRecord(QDate date, const AttendanceRecord& record);
+}
 
 // 工作时间计算结果
 struct WorkTimeResult
