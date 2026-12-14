@@ -28,7 +28,7 @@ foreach (ATTENDANCE_TEST_SOURCE IN LISTS ATTENDANCE_TEST_SOURCES)
     else ()
         target_link_libraries(${ATTENDANCE_TEST_TARGET} PRIVATE Attendance::Core)
     endif ()
-    if (ATTENDANCE_TEST_TARGET MATCHES "^(ApplicationThemeTests|ApplicationUiTests)$")
+    if (ATTENDANCE_TEST_TARGET MATCHES "^(ApplicationThemeTests|.*UiTests)$")
         target_link_libraries(${ATTENDANCE_TEST_TARGET} PRIVATE attendance_resources)
     endif ()
 

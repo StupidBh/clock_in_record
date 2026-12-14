@@ -1,3 +1,4 @@
+#include "UiTest.h"
 #include "Application/AttendanceMainWindow.h"
 #include "Application/Theme.h"
 #include "Calendar/CustomCalendarWidget.h"
@@ -6,17 +7,11 @@
 #include "Settings/TimeSettingDialog.h"
 #include "Widgets/MonthlyStatisticsPanel.h"
 #include "Widgets/TodayAttendancePanel.h"
-
-#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDialogButtonBox>
-#include <QTableWidget>
 #include <QDoubleSpinBox>
-#include <QFileDialog>
-#include <QFile>
 #include <QElapsedTimer>
 #include <QGroupBox>
 #include <QHelpEvent>
@@ -31,11 +26,8 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
-#include <QSizePolicy>
 #include <QSpinBox>
-#include <QSystemTrayIcon>
 #include <QTableView>
-#include <QTemporaryDir>
 #include <QTextCharFormat>
 #include <QTimeEdit>
 #include <QTimer>
@@ -43,13 +35,9 @@
 #include <QToolTip>
 #include <QWheelEvent>
 
-#include <iostream>
-
-using namespace Qt::StringLiterals;
+using namespace UiTest;
 
 namespace {
-    int failures = 0;
-
     void clickMenuAction(QMenu& menu, QAction& action)
     {
         const QPoint localPosition = menu.actionGeometry(&action).center();
@@ -91,142 +79,6 @@ namespace {
                           Qt::NoScrollPhase,
                           false);
         QApplication::sendEvent(&widget, &event);
-    }
-
-    bool clickWithoutUnexpectedMessageBox(QAbstractButton& button)
-    {
-        bool messageBoxShown = false;
-        QTimer messageBoxGuard;
-        messageBoxGuard.setSingleShot(true);
-        QObject::connect(&messageBoxGuard, &QTimer::timeout, &button, [&messageBoxShown]() {
-            for (QWidget* const widget : QApplication::topLevelWidgets()) {
-                if (auto* const messageBox = qobject_cast<QMessageBox*>(widget)) {
-                    messageBoxShown = true;
-                    messageBox->reject();
-                }
-            }
-        });
-
-        messageBoxGuard.start(100);
-        button.click();
-        messageBoxGuard.stop();
-        return !messageBoxShown;
-    }
-
-    void expectTrue(const char* name, const bool value)
-    {
-        if (value) {
-            return;
-        }
-
-        std::cerr << name << ": expected true\n";
-        failures++;
-    }
-
-    void expectFalse(const char* name, const bool value)
-    {
-        expectTrue(name, !value);
-    }
-
-    void testCalendarCellPresentation()
-    {
-        const QFontMetrics metrics(qApp->font());
-        AttendanceRecord overnight;
-        overnight.nextDay = true;
-        overnight.departureTime = QTime(1, 0);
-        overnight.needAverageCal = false;
-        const auto cell = CalendarPresentation::describe(overnight, { }, false);
-        const auto layout = [&](int badge, int width) {
-            return CalendarPresentation::layout(cell, badge, QSize(width, metrics.height() + 3), metrics, metrics);
-        };
-        const int width = metrics.horizontalAdvance(u"次01:00"_s);
-        expectTrue("overnight badge takes priority",
-                   layout(metrics.horizontalAdvance(u"次日"_s), width).badge == u"次日");
-        expectTrue("narrow overnight exit", layout(0, width).body == u"次01:00");
-        expectTrue("tiny overnight indicator", layout(0, width - 1).body == u"+1");
-        CustomCalendarWidget calendar;
-        calendar.setFirstDayOfWeek(Qt::Monday);
-        calendar.setCurrentPage(2026, 6);
-        calendar.clearDateSelection();
-        calendar.resize(420, 340);
-        calendar.show();
-        QApplication::processEvents();
-        auto* table = calendar.findChild<QTableView*>();
-        auto* viewport = table->viewport();
-        const auto rect = table->visualRect(table->model()->index(2, 0));
-        const auto grab = [&]() {
-            return viewport->grab(rect).toImage();
-        };
-        calendar.replaceAttendanceData({ }, { }, QDate(2026, 6, 1));
-        const auto before = grab();
-        calendar.replaceAttendanceData({ }, { }, QDate(2026, 6, 2));
-        const auto after = grab();
-        expectTrue("midnight moves highlight even with no records", before != after);
-        const auto pos = rect.center().toPointF();
-        QMouseEvent move(QEvent::MouseMove,
-                         pos,
-                         viewport->mapToGlobal(pos),
-                         Qt::NoButton,
-                         Qt::NoButton,
-                         Qt::NoModifier);
-        QApplication::sendEvent(viewport, &move);
-        expectTrue("hover outlines the date", grab() != after);
-        AttendanceTheme::apply(*qApp, Qt::ColorScheme::Dark);
-        QApplication::processEvents();
-        QApplication::sendEvent(viewport, &move);
-        const auto dark = grab();
-        QEvent leave(QEvent::Leave);
-        QApplication::sendEvent(viewport, &leave);
-        expectTrue("hover clears after theme change", grab() != dark);
-        AttendanceTheme::apply(*qApp, Qt::ColorScheme::Light);
-    }
-
-    void testCalendarNavigation()
-    {
-        AttendanceMainWindow window;
-        window.resize(window.minimumSize());
-        window.show();
-        auto* calendar = window.findChild<CustomCalendarWidget*>();
-        auto* year = window.findChild<QSpinBox*>(u"calendarYear"_s);
-        auto* month = window.findChild<QToolButton*>(u"calendarMonth"_s);
-        auto* next = window.findChild<QToolButton*>(u"nextMonth"_s);
-        auto* previous = window.findChild<QToolButton*>(u"previousMonth"_s);
-        auto* table = calendar->findChild<QTableView*>();
-        calendar->setSelectedDate(QDate(2024, 1, 31));
-        next->click();
-        QApplication::processEvents();
-        expectTrue("leap month clamps selection", calendar->selectedDate() == QDate(2024, 2, 29));
-        year->setFocus();
-        year->setValue(2025);
-        QApplication::processEvents();
-        expectTrue("changing years clamps leap day", calendar->selectedDate() == QDate(2025, 2, 28));
-        expectTrue("year editor has dedicated space",
-                   year->isVisible() && month->isVisible() && !year->geometry().intersects(month->geometry()) &&
-                       !year->geometry().intersects(next->geometry()));
-        const auto checkEnter = [&](QDate expected) {
-            table->setFocus();
-            QApplication::processEvents();
-            bool opened = false;
-            QTimer::singleShot(0, &window, [&]() {
-                if (auto* dialog = qobject_cast<TimeSettingDialog*>(QApplication::activeModalWidget())) {
-                    opened = dialog->windowTitle().contains(expected.toString(Qt::ISODate));
-                    dialog->reject();
-                }
-            });
-            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
-            QApplication::sendEvent(table, &enter);
-            expectTrue("enter edits the date on the displayed page", opened);
-        };
-        checkEnter(QDate(2025, 2, 28));
-        calendar->setSelectedDate(QDate(2026, 6, 10));
-        next->click();
-        checkEnter(QDate(2026, 7, 10));
-        calendar->setCurrentPage(2027, 1);
-        checkEnter(QDate(2027, 1, 10));
-        calendar->setSelectedDate(calendar->minimumDate());
-        expectTrue("cannot step before minimum month", !previous->isEnabled());
-        calendar->setSelectedDate(calendar->maximumDate());
-        expectTrue("cannot step past maximum month", !next->isEnabled());
     }
 
     void testMainWindowStructure()
@@ -497,109 +349,105 @@ namespace {
         }
     }
 
-    void testRecordActions()
+    void testCalendarNavigation()
     {
-        QSettings settings;
-        settings.clear();
-
-        const QDate date(2026, 8, 21);
-        TimeSettingDialog newRecordDialog(date);
-        auto* const newRecordDeleteButton = newRecordDialog.findChild<QPushButton*>(u"deleteRecordButton"_s);
-        expectTrue("new record delete button exists", newRecordDeleteButton != nullptr);
-        if (newRecordDeleteButton) {
-            expectTrue("new record delete button hidden", newRecordDeleteButton->isHidden());
-        }
-
-        auto* const saveButton = newRecordDialog.findChild<QPushButton*>(u"primaryButton"_s);
-        expectTrue("save button exists", saveButton != nullptr);
-        if (saveButton) {
-            expectTrue("save uses embedded icon",
-                       saveButton->property("lucideIcon").toString() == u"save" &&
-                           !saveButton->icon().pixmap(16, 16).isNull());
-            expectTrue("dialog save avoids unexpected message box", clickWithoutUnexpectedMessageBox(*saveButton));
-            expectTrue("dialog save stores record", AttendanceSettings::hasRecord(settings, date));
-        }
-
-        AttendanceSettings::GlobalSettings changedRules;
-        changedRules.schedule.workStartTime = QTime(8, 0);
-        changedRules.schedule.lunchBreakStart = QTime(12, 0);
-        expectTrue("change defaults after recording", AttendanceSettings::saveGlobalSettings(settings, changedRules));
-        TimeSettingDialog existingRecordDialog(date);
-        auto* const existingRecordDeleteButton = existingRecordDialog.findChild<QPushButton*>(u"deleteRecordButton"_s);
-        expectTrue("existing record delete button exists", existingRecordDeleteButton != nullptr);
-        if (existingRecordDeleteButton) {
-            expectTrue("existing record delete button shown", !existingRecordDeleteButton->isHidden());
-            expectTrue("delete uses embedded icon",
-                       existingRecordDeleteButton->property("lucideIcon").toString() == u"trash-2" &&
-                           !existingRecordDeleteButton->icon().pixmap(16, 16).isNull());
-        }
-
-        auto* const resultLabel = existingRecordDialog.findChild<QLabel*>(u"calculationResultLabel"_s);
-        expectTrue("calculation result label exists", resultLabel != nullptr);
-        if (resultLabel) {
-            expectFalse("calculation result avoids log syntax", resultLabel->text().contains(u"["_s));
-        }
-
-        expectTrue("structured actual work metric exists",
-                   existingRecordDialog.findChild<QLabel*>(u"actualWorkValueLabel"_s) != nullptr);
-
-        auto* const cancelButton = existingRecordDialog.findChild<QPushButton*>(u"cancelButton"_s);
-        auto* const existingSaveButton = existingRecordDialog.findChild<QPushButton*>(u"primaryButton"_s);
-        expectTrue("cancel button exists", cancelButton != nullptr);
-        if (cancelButton) {
-            expectTrue("cancel button avoids legacy icon", cancelButton->icon().isNull());
-        }
-
-        if (existingRecordDeleteButton) {
-            existingRecordDialog.show();
+        AttendanceMainWindow window;
+        window.resize(window.minimumSize());
+        window.show();
+        auto* calendar = window.findChild<CustomCalendarWidget*>();
+        auto* year = window.findChild<QSpinBox*>(u"calendarYear"_s);
+        auto* month = window.findChild<QToolButton*>(u"calendarMonth"_s);
+        auto* next = window.findChild<QToolButton*>(u"nextMonth"_s);
+        auto* previous = window.findChild<QToolButton*>(u"previousMonth"_s);
+        auto* table = calendar->findChild<QTableView*>();
+        calendar->setSelectedDate(QDate(2024, 1, 31));
+        next->click();
+        QApplication::processEvents();
+        expectTrue("leap month clamps selection", calendar->selectedDate() == QDate(2024, 2, 29));
+        year->setFocus();
+        year->setValue(2025);
+        QApplication::processEvents();
+        expectTrue("changing years clamps leap day", calendar->selectedDate() == QDate(2025, 2, 28));
+        expectTrue("year editor has dedicated space",
+                   year->isVisible() && month->isVisible() && !year->geometry().intersects(month->geometry()) &&
+                       !year->geometry().intersects(next->geometry()));
+        const auto checkEnter = [&](QDate expected) {
+            table->setFocus();
             QApplication::processEvents();
-            auto* details = existingRecordDialog.findChild<QWidget*>(u"scheduleDetails"_s);
-            auto* toggle = details ? details->findChild<QToolButton*>() : nullptr;
-            expectTrue("record shows saved standard hours", toggle && toggle->text().contains(u"09:00–18:00"));
-            if (toggle) {
-                const auto breaks = details->findChildren<QLabel*>();
-                expectTrue("break details start collapsed", breaks.size() == 2 && !breaks.first()->isVisible());
-                toggle->click();
-                QStringList visibleBreaks;
-                for (const auto* label : breaks) {
-                    if (label->isVisible()) {
-                        visibleBreaks.append(label->text().simplified());
-                    }
+            bool opened = false;
+            QTimer::singleShot(0, &window, [&]() {
+                if (auto* dialog = qobject_cast<TimeSettingDialog*>(QApplication::activeModalWidget())) {
+                    opened = dialog->windowTitle().contains(expected.toString(Qt::ISODate));
+                    dialog->reject();
                 }
-                expectTrue("break details use saved ranges",
-                           visibleBreaks.contains(u"午休 12:30–13:30"_s) &&
-                               visibleBreaks.contains(u"晚休 18:00–18:30"_s));
-            }
-            if (cancelButton && existingSaveButton) {
-                expectTrue("delete action stays left of cancel", existingRecordDeleteButton->x() < cancelButton->x());
-                expectTrue("save action stays rightmost", cancelButton->x() < existingSaveButton->x());
-            }
-            bool unexpectedDeleteMessage = false;
-            QTimer deleteMessageGuard;
-            QObject::connect(&deleteMessageGuard,
-                             &QTimer::timeout,
-                             existingRecordDeleteButton,
-                             [&unexpectedDeleteMessage]() {
-                                 for (QWidget* const widget : QApplication::topLevelWidgets()) {
-                                     if (auto* const messageBox = qobject_cast<QMessageBox*>(widget)) {
-                                         if (QAbstractButton* const yesButton = messageBox->button(QMessageBox::Yes)) {
-                                             yesButton->click();
-                                         }
-                                         else {
-                                             unexpectedDeleteMessage = true;
-                                             messageBox->reject();
-                                         }
-                                     }
-                                 }
-                             });
-            deleteMessageGuard.start(50);
-            existingRecordDeleteButton->click();
-            deleteMessageGuard.stop();
-            expectFalse("dialog delete avoids unexpected message box", unexpectedDeleteMessage);
-            expectFalse("dialog delete removes record", AttendanceSettings::hasRecord(settings, date));
-        }
+            });
+            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QApplication::sendEvent(table, &enter);
+            expectTrue("enter edits the date on the displayed page", opened);
+        };
+        checkEnter(QDate(2025, 2, 28));
+        calendar->setSelectedDate(QDate(2026, 6, 10));
+        next->click();
+        checkEnter(QDate(2026, 7, 10));
+        calendar->setCurrentPage(2027, 1);
+        checkEnter(QDate(2027, 1, 10));
+        calendar->setSelectedDate(calendar->minimumDate());
+        expectTrue("cannot step before minimum month", !previous->isEnabled());
+        calendar->setSelectedDate(calendar->maximumDate());
+        expectTrue("cannot step past maximum month", !next->isEnabled());
+    }
 
-        settings.clear();
+    void testCalendarCellPresentation()
+    {
+        const QFontMetrics metrics(qApp->font());
+        AttendanceRecord overnight;
+        overnight.nextDay = true;
+        overnight.departureTime = QTime(1, 0);
+        overnight.needAverageCal = false;
+        const auto cell = CalendarPresentation::describe(overnight, { }, false);
+        const auto layout = [&](int badge, int width) {
+            return CalendarPresentation::layout(cell, badge, QSize(width, metrics.height() + 3), metrics, metrics);
+        };
+        const int width = metrics.horizontalAdvance(u"次01:00"_s);
+        expectTrue("overnight badge takes priority",
+                   layout(metrics.horizontalAdvance(u"次日"_s), width).badge == u"次日");
+        expectTrue("narrow overnight exit", layout(0, width).body == u"次01:00");
+        expectTrue("tiny overnight indicator", layout(0, width - 1).body == u"+1");
+        CustomCalendarWidget calendar;
+        calendar.setFirstDayOfWeek(Qt::Monday);
+        calendar.setCurrentPage(2026, 6);
+        calendar.clearDateSelection();
+        calendar.resize(420, 340);
+        calendar.show();
+        QApplication::processEvents();
+        auto* table = calendar.findChild<QTableView*>();
+        auto* viewport = table->viewport();
+        const auto rect = table->visualRect(table->model()->index(2, 0));
+        const auto grab = [&]() {
+            return viewport->grab(rect).toImage();
+        };
+        calendar.replaceAttendanceData({ }, { }, QDate(2026, 6, 1));
+        const auto before = grab();
+        calendar.replaceAttendanceData({ }, { }, QDate(2026, 6, 2));
+        const auto after = grab();
+        expectTrue("midnight moves highlight even with no records", before != after);
+        const auto pos = rect.center().toPointF();
+        QMouseEvent move(QEvent::MouseMove,
+                         pos,
+                         viewport->mapToGlobal(pos),
+                         Qt::NoButton,
+                         Qt::NoButton,
+                         Qt::NoModifier);
+        QApplication::sendEvent(viewport, &move);
+        expectTrue("hover outlines the date", grab() != after);
+        AttendanceTheme::apply(*qApp, Qt::ColorScheme::Dark);
+        QApplication::processEvents();
+        QApplication::sendEvent(viewport, &move);
+        const auto dark = grab();
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(viewport, &leave);
+        expectTrue("hover clears after theme change", grab() != dark);
+        AttendanceTheme::apply(*qApp, Qt::ColorScheme::Light);
     }
 
     void testCalendarPresentationSnapshot()
@@ -730,551 +578,16 @@ namespace {
                    AttendanceSettings::loadGlobalSettings(QSettings { }).schedule.workStartTime == QTime(8, 30));
         storage.clear();
     }
-
-    void testPendingScheduleSnapshot()
-    {
-        QSettings settings;
-        settings.clear();
-        const QDate date(2026, 6, 2);
-        AttendanceMainWindow window;
-        auto* const start = window.findChild<QTimeEdit*>(u"globalWorkStartEdit"_s);
-        auto* const calendar = window.findChild<CustomCalendarWidget*>();
-        expectTrue("schedule editor and calendar exist", start && calendar);
-        if (!start || !calendar) {
-            return;
-        }
-        start->setTime(QTime(8, 30));
-        expectTrue("schedule still pending on date click",
-                   AttendanceSettings::loadGlobalSettings(settings).schedule.workStartTime == QTime(9, 0));
-        QTimer::singleShot(0, &window, [&window]() {
-            auto* const dialog = window.findChild<TimeSettingDialog*>();
-            expectTrue("date click opened record editor", dialog != nullptr);
-            if (dialog) {
-                auto* const save = dialog->findChild<QPushButton*>(u"primaryButton"_s);
-                expectTrue("pending schedule can save", save && clickWithoutUnexpectedMessageBox(*save));
-                dialog->close();
-            }
-        });
-        calendar->clicked(date);
-        const auto stored = AttendanceSettings::loadRecord(settings, date, { });
-        expectTrue("date click saves pending schedule as snapshot",
-                   stored && stored->schedule.workStartTime == QTime(8, 30) && stored->arrivalTime == QTime(8, 30));
-    }
-
-    void testCorruptRecordDialog()
-    {
-        QSettings settings;
-        settings.clear();
-        const QDate date(2026, 6, 3);
-        const QString group = date.toString(Qt::ISODate);
-        for (const QString& marker : { u"/activeSlot"_s, u"/complete"_s }) {
-            settings.setValue(group + marker, marker == u"/activeSlot" ? QVariant(0) : QVariant(true));
-            const auto record = AttendanceSettings::loadRecord(settings, date, { });
-            expectTrue("committed unreadable record is corrupt",
-                       !record && record.error() == AttendanceSettings::RecordReadError::Corrupt);
-            TimeSettingDialog dialog(date);
-            expectTrue("unreadable record has no invented schedule", !dialog.findChild<QWidget*>(u"scheduleDetails"_s));
-            auto* const save = dialog.findChild<QPushButton*>(u"primaryButton"_s);
-            auto* const warning = dialog.findChild<QLabel*>(u"calculationResultLabel"_s);
-            expectTrue("corrupt record warns and blocks save",
-                       warning && warning->text().contains(u"损坏") && save && !save->isEnabled());
-            expectFalse("storage refuses corrupt overwrite", AttendanceSettings::saveRecord(settings, date, { }));
-            expectTrue("corrupt record remains intact", settings.contains(group + marker));
-            settings.clear();
-        }
-    }
-
-    void testIncompleteMonth()
-    {
-        QSettings settings;
-        settings.clear();
-        const QDate date = QDate::currentDate();
-        const QDate first(date.year(), date.month(), 1);
-        settings.setValue(first.toString(Qt::ISODate) + u"/activeSlot", 0);
-        AttendanceRecord valid;
-        valid.departureTime = QTime(21, 0);
-        expectTrue("save readable neighbor", AttendanceSettings::saveRecord(settings, first.addDays(1), valid));
-        AttendanceMainWindow window;
-        auto* warning = window.findChild<QLabel*>(u"unreadableDatesLabel"_s);
-        auto* meal = window.findChild<QLabel*>(u"statsMealValueLabel"_s);
-        expectTrue("partial month lists affected date",
-                   warning && !warning->isHidden() && warning->text().contains(first.toString(Qt::ISODate)));
-        expectTrue("partial month still counts readable records", meal && meal->text() == u"1次");
-        window.show();
-        for (const auto scheme : { Qt::ColorScheme::Dark, Qt::ColorScheme::Light }) {
-            AttendanceTheme::apply(*qApp, scheme);
-            QApplication::processEvents();
-            expectTrue("existing report links follow theme",
-                       warning->text().contains(qApp->palette().color(QPalette::Link).name()));
-        }
-        auto* calendar = window.findChild<CustomCalendarWidget*>();
-        calendar->showNextMonth();
-        QApplication::processEvents();
-        expectTrue("other month has no warning", warning && warning->isHidden());
-    }
-
-    void testExportMonthlyCsv()
-    {
-        QTemporaryDir directory;
-        QSettings settings;
-        settings.clear();
-        const QDate day(2024, 2, 29);
-        expectTrue("seed export month", AttendanceSettings::saveRecord(settings, day, { }));
-        AttendanceMainWindow window;
-        window.resize(720, 520);
-        window.show();
-        auto* calendar = window.findChild<CustomCalendarWidget*>();
-        auto* button = window.findChild<QPushButton*>(u"exportMonthlyCsvButton"_s);
-        expectTrue("export available at minimum size",
-                   button && button->isVisible() && calendar && directory.isValid());
-        if (!button || !calendar || !directory.isValid()) {
-            return;
-        }
-        calendar->setCurrentPage(day.year(), day.month());
-        const QString path = directory.filePath(u"考勤.csv"_s);
-        QTimer::singleShot(0, &window, [&]() {
-            auto* dialog = window.findChild<QFileDialog*>();
-            expectTrue("save dialog suggests selected month",
-                       dialog && dialog->selectedFiles().value(0).endsWith(u"考勤-2024-02.csv"));
-            if (dialog) {
-                dialog->selectFile(path);
-                QMetaObject::invokeMethod(dialog, "accept");
-            }
-        });
-        button->click();
-        QFile file(path);
-        expectTrue("export saved to selected path",
-                   file.open(QIODevice::ReadOnly) && file.readAll().contains("2024-02-29,09:00,18:00"));
-        QTimer::singleShot(0, &window, [&]() { window.findChild<QFileDialog*>()->reject(); });
-        button->click();
-        expectTrue("cancel returns to main window", !QApplication::activeModalWidget());
-    }
-
-    void testForecastRefresh()
-    {
-        QSettings storage;
-        storage.clear();
-        const QDate today = QDate::currentDate();
-        const QDate other(today.year(), today.month(), today.day() == 1 ? 2 : 1);
-        AttendanceRecord shift;
-        shift.state = RecordState::Pending;
-        shift.departureTime = { };
-        expectTrue("seed pending forecast", AttendanceSettings::saveRecord(storage, today, shift));
-        AttendanceMainWindow window;
-        auto* panel = window.findChild<TodayAttendancePanel*>();
-        auto* projection = panel->findChild<QLabel*>(u"todayProjection"_s);
-        auto* timer = panel->findChild<QTimer*>(u"shiftClock"_s);
-        const auto initial = projection->text();
-        expectTrue("initial monthly forecast", initial.contains(u"月均达标 21:00"));
-        storage.setValue(other.toString(Qt::ISODate) + u"/activeSlot", 0);
-        QMetaObject::invokeMethod(timer, "timeout");
-        window.findChild<CustomCalendarWidget*>()->showNextMonth();
-        QApplication::processEvents();
-        expectTrue("clock and navigation reuse projection", projection->text() == initial);
-        panel->recordChanged();
-        expectTrue("record changes invalidate projection", projection->text().contains(u"月均达标 数据不全"));
-        TimeSettingDialog editor(today);
-        auto* forecast = editor.findChild<QLabel*>(u"forecast"_s);
-        expectTrue("pending editor also warns about incomplete month", forecast->text().contains(u"月均达标 数据不全"));
-        expectTrue("remove damaged day", AttendanceSettings::removeRecord(storage, other));
-        panel->recordChanged();
-        expectTrue("repair restores monthly forecast", projection->text() == initial);
-        window.findChild<QDoubleSpinBox*>(u"targetOvertimeHoursSpinBox"_s)->setValue(1.5);
-        QApplication::processEvents();
-        expectTrue("preview uses new target", projection->text().contains(u"月均达标 20:00"));
-    }
-
-    void testIndependentPunches()
-    {
-        QSettings settings;
-        settings.clear();
-        const auto today = QDate::currentDate();
-        const auto yesterday = today.addDays(-1);
-        WorkSchedule previous;
-        previous.mealSubsidyTime = QTime(20, 15);
-        expectTrue("seed yesterday pending",
-                   AttendanceSettings::punchIn(settings, { yesterday, QTime(23, 59) }, previous));
-        const auto icon = qApp->windowIcon();
-        qApp->setWindowIcon(QIcon(u":/Icons/logo.ico"_s));
-        AttendanceMainWindow window;
-        qApp->setWindowIcon(icon);
-        window.resize(720, 520);
-        window.show();
-        QApplication::processEvents();
-        auto* start = window.findChild<QPushButton*>(u"punchIn"_s);
-        auto* finishYesterday = window.findChild<QPushButton*>(u"punchOutYesterday"_s);
-        auto* forecast = window.findChild<QLabel*>(u"todayProjection"_s);
-        expectTrue("independent punch controls exist", start && finishYesterday && forecast);
-        if (!start || !finishYesterday || !forecast) {
-            return;
-        }
-        QAction* trayYesterday = nullptr;
-        if (QSystemTrayIcon::isSystemTrayAvailable()) {
-            auto* tray = window.findChild<QSystemTrayIcon*>();
-            if (tray && tray->contextMenu()) {
-                for (auto* action : tray->contextMenu()->actions()) {
-                    if (action->text() == finishYesterday->text()) {
-                        trayYesterday = action;
-                    }
-                }
-            }
-            expectTrue("tray offers yesterday separately",
-                       trayYesterday && trayYesterday->isVisible() && trayYesterday->isEnabled());
-        }
-        expectTrue("yesterday can finish without replacing today",
-                   finishYesterday->isVisible() && finishYesterday->isEnabled() && start->isEnabled());
-        expectTrue("overnight forecast uses saved schedule",
-                   forecast->text().contains(u"昨日班次") && forecast->text().contains(u"20:15"));
-        expectTrue("today can start before yesterday closes", clickWithoutUnexpectedMessageBox(*start));
-        const auto open = AttendanceSettings::loadRecord(QSettings { }, yesterday, { });
-        expectTrue("today start leaves yesterday open", open && open->state == RecordState::Pending);
-        expectTrue("today takes forecast priority",
-                   forecast->text().contains(u"今日班次") && forecast->text().contains(u"21:00"));
-        QApplication::processEvents();
-        auto* pendingCount = window.findChild<QLabel*>(u"pendingCount"_s);
-        expectTrue("pending count visible at minimum size", pendingCount && !pendingCount->visibleRegion().isEmpty());
-        expectTrue("two shifts fit small window", window.size() == QSize(720, 520) && finishYesterday->isVisible());
-        auto* calendar = window.findChild<CustomCalendarWidget*>();
-        auto* table = calendar->findChild<QTableView*>();
-        const QDate sample(2024, 4, 1);
-        auto record = AttendanceRecords::createRecord(sample, { });
-        record.arrivalTime = QTime(8, 15);
-        record.departureTime = QTime(18, 45);
-        expectTrue("seed compact display", AttendanceSettings::saveRecord(settings, sample, record));
-        calendar->setCurrentPage(2024, 4);
-        QApplication::processEvents();
-        auto cell = table->visualRect(table->model()->index(2, 0));
-        cell.setTop(cell.center().y());
-        const auto punchImage = table->viewport()->grab(cell).toImage();
-        window.findChild<QPushButton*>(u"hoursView"_s)->click();
-        expectTrue("compact modes paint distinct details below the date",
-                   punchImage != table->viewport()->grab(cell).toImage());
-        expectTrue("finish yesterday separately", clickWithoutUnexpectedMessageBox(*finishYesterday));
-        const auto closed = AttendanceSettings::loadRecord(QSettings { }, yesterday, { });
-        const auto current = AttendanceSettings::loadRecord(QSettings { }, today, { });
-        expectTrue("only yesterday closes",
-                   closed && closed->state == RecordState::Complete && closed->nextDay && current &&
-                       current->state == RecordState::Pending);
-        expectTrue("yesterday action removed after finish", finishYesterday->isHidden() && !start->isEnabled());
-        expectTrue("tray removes completed yesterday", !trayYesterday || !trayYesterday->isVisible());
-        settings.clear();
-    }
-
-    void testClearDeparture()
-    {
-        QSettings store;
-        store.clear();
-        const QDate date(2026, 6, 4);
-        auto original = AttendanceRecords::createRecord(date, { });
-        original.nextDay = true;
-        original.departureTime = QTime(1, 35);
-        expectTrue("seed overnight record", AttendanceSettings::saveRecord(store, date, original));
-        TimeSettingDialog editor(date);
-        editor.show();
-        editor.findChild<QComboBox*>(u"recordState"_s)->setCurrentIndex(static_cast<int>(RecordState::Pending));
-        for (bool accept : { false, true }) {
-            bool prompted = false;
-            QTimer::singleShot(0, &editor, [&]() {
-                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                if (!box) {
-                    return;
-                }
-                prompted = box->text().contains(u"次日 01:35") && box->defaultButton() == box->escapeButton();
-                for (auto* button : box->buttons()) {
-                    if (box->buttonRole(button) == (accept ? QMessageBox::DestructiveRole : QMessageBox::RejectRole)) {
-                        button->click();
-                        return;
-                    }
-                }
-                box->reject();
-            });
-            editor.findChild<QPushButton*>(u"primaryButton"_s)->click();
-            QApplication::processEvents();
-            expectTrue("explicit confirmation with original departure", prompted);
-            const auto saved = AttendanceSettings::loadRecord(QSettings { }, date, { });
-            if (accept) {
-                expectTrue("confirmed pending persists",
-                           saved && saved->state == RecordState::Pending && !saved->nextDay &&
-                               !saved->departureTime.isValid() && !editor.isVisible());
-            }
-            else {
-                expectTrue("cancel keeps overnight departure",
-                           saved && saved->nextDay && saved->departureTime == original.departureTime &&
-                               editor.isVisible());
-            }
-        }
-        store.clear();
-    }
-
-    void testLeaveRoundTrip()
-    {
-        QSettings settings;
-        settings.clear();
-        const QDate date(2026, 6, 1);
-        expectTrue("seed draft before leave", AttendanceSettings::punchIn(settings, { date, QTime(9, 13) }, { }));
-        TimeSettingDialog dialog(date);
-        dialog.show();
-        auto* type = dialog.findChild<QComboBox*>(u"dayType"_s);
-        auto* mode = dialog.findChild<QComboBox*>(u"recordState"_s);
-        auto* departure = dialog.findChild<QTimeEdit*>(u"departureEdit"_s);
-        auto* save = dialog.findChild<QPushButton*>(u"primaryButton"_s);
-        expectTrue("leave controls exist", type && mode && departure && save);
-        if (!type || !mode || !departure || !save) {
-            return;
-        }
-        type->setCurrentIndex(static_cast<int>(DayType::Leave));
-        expectTrue("leave forces marker", !mode->isEnabled() && dialog.record().state == RecordState::Marker);
-        type->setCurrentIndex(static_cast<int>(DayType::Automatic));
-        expectTrue("undo leave restores pending mode",
-                   mode->isEnabled() && !departure->isEnabled() && dialog.record().state == RecordState::Pending);
-        expectTrue("save restored draft", clickWithoutUnexpectedMessageBox(*save));
-        const auto draft = AttendanceSettings::loadRecord(QSettings { }, date, { });
-        expectTrue("undo leave never invents departure",
-                   draft && draft->state == RecordState::Pending && draft->arrivalTime == QTime(9, 13) &&
-                       !draft->departureTime.isValid());
-        TimeSettingDialog custom(date.addDays(1));
-        auto* customType = custom.findChild<QComboBox*>(u"dayType"_s);
-        customType->setCurrentIndex(static_cast<int>(DayType::Holiday));
-        custom.findChild<QComboBox*>(u"recordState"_s)->setCurrentIndex(static_cast<int>(RecordState::Complete));
-        custom.findChild<QCheckBox*>(u"allWorkIsOvertimeCheckBox"_s)->setChecked(false);
-        customType->setCurrentIndex(static_cast<int>(DayType::Leave));
-        customType->setCurrentIndex(static_cast<int>(DayType::Holiday));
-        expectTrue("undo leave preserves unsaved holiday options",
-                   custom.record().state == RecordState::Complete && !custom.record().allWorkIsOvertime);
-        settings.clear();
-    }
-
-    void testTodayAndReports()
-    {
-        QSettings settings;
-        settings.clear();
-        const auto today = QDate::currentDate();
-        {
-            AttendanceMainWindow window;
-            window.resize(720, 520);
-            window.show();
-            QApplication::processEvents();
-            auto* status = window.findChild<QLabel*>(u"todayStatus"_s);
-            auto* details = window.findChild<QLabel*>(u"todayShiftDetails"_s);
-            expectTrue("unpunched status", status && status->text() == u"未打卡");
-            auto* start = window.findChild<QPushButton*>(u"punchIn"_s);
-            expectTrue("one click starts shift",
-                       start && start->isEnabled() && clickWithoutUnexpectedMessageBox(*start));
-            const auto draft = AttendanceSettings::loadRecord(settings, today, { });
-            expectTrue("draft saved without departure",
-                       draft && draft->state == RecordState::Pending && !start->isEnabled());
-            expectTrue("pending status shows arrival",
-                       status && status->text() == u"待下班" && details && draft &&
-                           details->text().contains(draft->arrivalTime.toString(u"HH:mm"_s)));
-            auto* forecast = window.findChild<QLabel*>(u"todayProjection"_s);
-            expectTrue("live projection", forecast && forecast->text().contains(u"餐补 21:00"));
-            expectTrue("draft not counted",
-                       window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s)->text() == u"0 / 0 天");
-            auto* hours = window.findChild<QPushButton*>(u"hoursView"_s);
-            auto* punches = window.findChild<QPushButton*>(u"punchView"_s);
-            expectTrue("punch mode by default", punches->isChecked() && !hours->isChecked());
-            hours->click();
-            hours->click();
-            expectTrue("hours mode exclusive", hours->isChecked() && !punches->isChecked());
-            expectTrue("show only the next punch action",
-                       start->isHidden() && window.findChild<QPushButton*>(u"punchOut"_s)->isVisible());
-            expectTrue("small window with forecast", window.width() == 720 && window.height() == 520);
-        }
-        {
-            TimeSettingDialog dialog(today);
-            auto* mode = dialog.findChild<QComboBox*>(u"recordState"_s);
-            expectTrue("draft reopens", mode && mode->currentIndex() == 1);
-            if (!mode) {
-                return;
-            }
-            mode->setCurrentIndex(0);
-            dialog.findChild<QTimeEdit*>(u"arrivalEdit"_s)->setTime(QTime(9, 0));
-            dialog.findChild<QCheckBox*>(u"nextDay"_s)->click();
-            dialog.findChild<QTimeEdit*>(u"departureEdit"_s)->setTime(QTime(1, 0));
-            expectTrue("overnight preview",
-                       dialog.findChild<QLabel*>(u"actualWorkValueLabel"_s)->text() == u"14小时30分钟");
-            expectTrue("manual finish",
-                       clickWithoutUnexpectedMessageBox(*dialog.findChild<QPushButton*>(u"primaryButton"_s)));
-        }
-        const auto closed = AttendanceSettings::loadRecord(settings, today, { });
-        expectTrue("manual finish persists", closed && closed->nextDay && closed->state == RecordState::Complete);
-        const QDate first(2024, 2, 1);
-        TimeSettingDialog leave(first);
-        leave.findChild<QComboBox*>(u"dayType"_s)->setCurrentIndex(static_cast<int>(DayType::Leave));
-        expectTrue("leave marker save",
-                   clickWithoutUnexpectedMessageBox(*leave.findChild<QPushButton*>(u"primaryButton"_s)));
-        const auto marker = AttendanceSettings::loadRecord(settings, first, { });
-        expectTrue("leave has no punches",
-                   marker && marker->state == RecordState::Marker && !marker->arrivalTime.isValid());
-        AttendanceMainWindow window;
-        window.show();
-        auto* calendar = window.findChild<CustomCalendarWidget*>();
-        calendar->setCurrentPage(2024, 2);
-        QApplication::processEvents();
-        auto* date = window.findChild<QLabel*>(u"todayDate"_s);
-        auto* status = window.findChild<QLabel*>(u"todayStatus"_s);
-        auto* details = window.findChild<QLabel*>(u"todayShiftDetails"_s);
-        expectTrue("today stays distinct from the browsed month",
-                   date && date->text().contains(today.toString(u"M月d日"_s)) && status &&
-                       status->text() == u"已下班" && details && details->text().contains(u"次日 01:00"));
-        auto* total = window.findChild<QLabel*>(u"targetTotal"_s);
-        auto* percent = window.findChild<QLabel*>(u"targetPercent"_s);
-        expectTrue("no eligible days explains hidden progress",
-                   total && total->text().contains(u"暂无计入目标") && percent && !percent->isVisible());
-        auto* batch = window.findChild<QPushButton*>(u"batchEdit"_s);
-        QTimer::singleShot(0, &window, [&]() {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) {
-                return;
-            }
-            QTimer::singleShot(0, dialog, [&]() {
-                auto* confirm = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                expectTrue("preview skips leave and weekends", confirm && confirm->text().contains(u"20 天"));
-                if (confirm && confirm->button(QMessageBox::Yes)) {
-                    confirm->button(QMessageBox::Yes)->click();
-                }
-            });
-            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
-            dialog->close();
-        });
-        batch->click();
-        expectTrue("batch fills 20 remaining weekdays",
-                   window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s)->text() == u"20 / 20 天");
-        expectTrue("weekend skipped", !AttendanceSettings::hasRecord(settings, first.addDays(2)));
-        QApplication::processEvents();
-        auto* progress = window.findChild<QProgressBar*>(u"targetProgress"_s);
-        expectTrue("target spans both columns",
-                   progress->isVisible() &&
-                       progress->width() == progress->parentWidget()->layout()->contentsRect().width());
-        expectTrue("target hours and progress visible without hovering",
-                   total && total->isVisible() && total->text() == u"目标 50小时" && percent && percent->isVisible() &&
-                       percent->text() == u"0%");
-        for (const auto scheme : { Qt::ColorScheme::Light, Qt::ColorScheme::Dark }) {
-            AttendanceTheme::apply(*qApp, scheme);
-            QApplication::processEvents();
-            const auto color = calendar->dateTextFormat(first.addDays(1)).background().color();
-            expectTrue("existing cells follow theme change",
-                       color ==
-                           AttendanceTheme::attendanceBackground(qApp->palette(), AttendanceTheme::DayTone::Normal));
-        }
-        AttendanceRecord extra;
-        extra.departureTime = QTime(21, 0);
-        expectTrue("seed annual overtime", AttendanceSettings::saveRecord(settings, QDate(2024, 3, 4), extra));
-        QTimer::singleShot(0, &window, [&]() {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            expectTrue("annual dialog opens", dialog != nullptr);
-            if (!dialog) {
-                return;
-            }
-            auto* table = dialog->findChild<QTableWidget*>(u"annualTable"_s);
-            expectTrue("annual has monthly hours",
-                       table && table->rowCount() == 12 && table->item(1, 2)->text() == u"160小时");
-            const auto trend = [table](int row, int column) {
-                return table->cellWidget(row, column)->findChild<QProgressBar*>();
-            };
-            expectTrue("annual trends scale independently",
-                       trend(1, 6)->maximum() == 160 * 60 && trend(1, 6)->value() == 160 * 60 &&
-                           trend(1, 7)->value() == 0 && trend(2, 7)->maximum() == 150 && trend(2, 7)->value() == 150);
-            auto* year = dialog->findChild<QSpinBox*>(u"annualYear"_s);
-            year->setValue(2001);
-            expectTrue("empty year has no stale trends",
-                       table->item(1, 2)->text() == u"—" && trend(1, 6)->value() == 0 && trend(2, 7)->value() == 0 &&
-                           trend(2, 7)->maximum() > 0);
-            year->setValue(2024);
-            expectTrue("annual trends restore after year switch", trend(2, 7)->value() == 150);
-            dialog->accept();
-        });
-        window.findChild<QPushButton*>(u"annualReport"_s)->click();
-        settings.clear();
-    }
-
-    void testTimeRangeFeedback()
-    {
-        QSettings().clear();
-        TimeSettingDialog editor(QDate(2026, 6, 6));
-        editor.resize(420, 400);
-        editor.show();
-        QApplication::processEvents();
-        auto* arrival = editor.findChild<QTimeEdit*>(u"arrivalEdit"_s);
-        auto* departure = editor.findChild<QTimeEdit*>(u"departureEdit"_s);
-        auto* overnight = editor.findChild<QCheckBox*>(u"nextDay"_s);
-        auto* save = editor.findChild<QPushButton*>(u"primaryButton"_s);
-        auto* guidance = editor.findChild<QLabel*>(u"forecast"_s);
-        expectTrue("paired time fields fit compact editor",
-                   arrival->y() == departure->y() && departure->geometry().right() < overnight->geometry().left() &&
-                       !overnight->visibleRegion().isEmpty());
-        departure->setTime(QTime(1, 30));
-        expectTrue("invalid range highlights both fields",
-                   !save->isEnabled() && guidance->isHidden() && arrival->property("validationError").toBool() &&
-                       departure->property("validationError").toBool());
-        overnight->click();
-        expectTrue("overnight correction restores preview",
-                   save->isEnabled() && !guidance->isHidden() && !departure->property("validationError").toBool());
-    }
-
-    void testWeekendOption()
-    {
-        QSettings { }.clear();
-        const QDate saturday(2024, 2, 3);
-        for (int offset = 0; offset < 3; ++offset) {
-            const QDate date = saturday.addDays(offset);
-            TimeSettingDialog dialog(date);
-            dialog.show();
-            QApplication::processEvents();
-            auto* option = dialog.findChild<QCheckBox*>(u"allWorkIsOvertimeCheckBox"_s);
-            expectTrue("option visible on Saturday and Sunday", option && option->isVisible() == (offset < 2));
-            if (offset == 2 || !option) {
-                continue;
-            }
-            expectFalse("weekend option off by default", option->isChecked());
-            option->click();
-            const auto* standard = dialog.findChild<QLabel*>(u"standardWorkValueLabel"_s);
-            const auto* overtime = dialog.findChild<QLabel*>(u"overtimeValueLabel"_s);
-            expectTrue("weekend preview",
-                       standard && standard->text() == u"0分钟" && overtime && overtime->text() == u"8小时");
-            expectFalse("weekend target stays unchecked", dialog.record().needAverageCal);
-            dialog.findChild<QPushButton*>(u"primaryButton"_s)->click();
-            TimeSettingDialog reopened(date);
-            expectTrue("weekend option reopens checked", reopened.record().allWorkIsOvertime);
-        }
-    }
 } // namespace
 
 int main(int argc, char* argv[])
 {
-    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-    QApplication application(argc, argv);
-    application.setStyle(u"Fusion"_s);
-    application.setFont(QFont(u"Microsoft YaHei"_s, 9));
-    AttendanceTheme::apply(application, Qt::ColorScheme::Light);
-    QTemporaryDir settingsDirectory;
-    if (!settingsDirectory.isValid()) {
-        std::cerr << "failed to create temporary settings directory\n";
-        return 1;
-    }
-
-    QCoreApplication::setOrganizationName(u"AttendanceAppTests"_s);
-    QCoreApplication::setApplicationName(u"ApplicationUiTests"_s);
-    QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDirectory.path());
-
-    testMainWindowStructure();
-    testCalendarNavigation();
-    testCalendarCellPresentation();
-    testCalendarPresentationSnapshot();
-    testRecordActions();
-    testSettingsPreviewAndRecovery();
-    testPendingScheduleSnapshot();
-    testCorruptRecordDialog();
-    testIncompleteMonth();
-    testExportMonthlyCsv();
-    testTimeRangeFeedback();
-    testWeekendOption();
-    testForecastRefresh();
-    testIndependentPunches();
-    testClearDeparture();
-    testLeaveRoundTrip();
-    testTodayAndReports();
-
-    return failures == 0 ? 0 : 1;
+    return run(argc,
+               argv,
+               u"ApplicationUiTests"_s,
+               { testMainWindowStructure,
+                 testCalendarNavigation,
+                 testCalendarCellPresentation,
+                 testCalendarPresentationSnapshot,
+                 testSettingsPreviewAndRecovery });
 }
