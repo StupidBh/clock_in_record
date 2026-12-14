@@ -28,18 +28,19 @@
 
 ## 运行方法
 
-界面测试按正式程序的 Fusion 样式及微软雅黑 9pt 运行，覆盖打卡操作切换、双模式互斥、整行目标进度与主题切换后的日期链接。主题测试还检查主按钮、日期链接对比度和嵌入图标。
-
-完成 [Debug 构建](../Readme.md#构建与安装)后，从仓库根目录执行。使用 CLion 的其他 CMake Profile 时，将 `--test-dir`
-后的路径换成实际构建目录。
+按[构建说明](../Readme.md#构建与安装)生成的测试程序位于 `build/Debug/Tests` 和 `build/Release/Tests`。
+从仓库根目录执行下列命令，`--test-dir` 指向包含 `CMakeCache.txt` 的构建目录。使用其他 CMake Profile 时请替换为实际路径。
 
 ```powershell
 # 列出已注册的测试项
-ctest --test-dir build/windows-x64 -C Debug -N
+ctest --test-dir build/Debug -C Debug -N
 
-# 按上表名称运行单项，例如记录与设置
-ctest --test-dir build/windows-x64 -C Debug -R '^AttendanceSettingsTests$' --output-on-failure
+# 运行单项
+ctest --test-dir build/Debug -C Debug -R '^AttendanceSettingsTests$' --output-on-failure
 
-# 运行全部测试
-ctest --test-dir build/windows-x64 -C Debug --output-on-failure
+# 运行全部 Debug 测试
+ctest --test-dir build/Debug -C Debug --output-on-failure
+
+# 完成 Release 构建后运行全部 Release 测试
+ctest --test-dir build/Release -C Release --output-on-failure
 ```

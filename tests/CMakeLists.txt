@@ -5,6 +5,16 @@ file(GLOB ATTENDANCE_TEST_HEADERS CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
 )
 
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/Tests")
+set(CMAKE_PDB_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/pdb/$<CONFIG>")
+
+# Skip Visual Studio's extra configuration subdirectory when the build tree already names it.
+cmake_path(GET PROJECT_BINARY_DIR FILENAME build_dir_name)
+if (build_dir_name IN_LIST CMAKE_CONFIGURATION_TYPES)
+    string(TOUPPER "${build_dir_name}" build_config)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${build_config} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+endif ()
+
 foreach (ATTENDANCE_TEST_SOURCE IN LISTS ATTENDANCE_TEST_SOURCES)
     get_filename_component(ATTENDANCE_TEST_TARGET "${ATTENDANCE_TEST_SOURCE}" NAME_WE)
 

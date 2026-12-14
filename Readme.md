@@ -32,21 +32,27 @@ AttendanceApp 是 Windows x64 桌面考勤工具。在月历上记录每天的�
 
 ## 构建与安装
 
-已验证的环境为 Windows x64、Visual Studio 2026（MSVC 19.50 或更高版本，C++23）、CMake 4.3 或更高版本，以及与编译器兼容的 **Qt 6.11.1**（Core、Widgets、Network）。
+已验证的环境为 Windows x64、Visual Studio 2026（MSVC 19.50 或更高版本，C++23）、CMake 4.3 或更高版本，以及与编译器兼容的 **Qt
+6.11.1**（Core、Widgets、Network）。
 
-在 PowerShell 中将环境变量 `Qt6_DIR` 设置为本机 Qt 安装目录下的 `lib/cmake/Qt6`，从仓库根目录构建并启动 Debug 版。使用 CLion 时，在 CMake Profile 中选择相同的 x64 工具链并指定 `Qt6_DIR`。
+在 PowerShell 中将环境变量 `Qt6_DIR` 设置为本机 Qt 安装目录下的 `lib/cmake/Qt6`，从仓库根目录构建并启动 Debug 版。使用
+CLion 时，为 Debug 和 Release 分别指定 `build/Debug` 和 `build/Release` 作为生成目录，并选择相同的 x64 工具链及 `Qt6_DIR`。
 
 ```powershell
-cmake -S . -B build/windows-x64 -G "Visual Studio 18 2026" -A x64 "-DQt6_DIR=$env:Qt6_DIR"
-cmake --build build/windows-x64 --config Debug
-.\build\windows-x64\bin\Debug\AttendanceApp.exe
+cmake -S . -B build/Debug -G "Visual Studio 18 2026" -A x64 "-DQt6_DIR=$env:Qt6_DIR"
+cmake --build build/Debug --config Debug
+.\bin\Debug\AttendanceApp.exe
 ```
 
-复用该构建目录生成 Release 安装包，安装后的程序位于 `build/package/bin/AttendanceApp.exe`。
+主程序和 Qt 运行依赖输出到 `bin/Debug` 或 `bin/Release`。测试程序输出到 `build/Debug/Tests` 或 `build/Release/Tests`。
+中间文件、静态库和调试符号保留在对应的构建目录中。
+
+本机可直接运行 `bin/Release/AttendanceApp.exe`。分发时使用以下安装命令将程序及运行依赖部署到 `build/package/bin`。
 
 ```powershell
-cmake --build build/windows-x64 --config Release
-cmake --install build/windows-x64 --config Release --prefix "$PWD/build/package"
+cmake -S . -B build/Release -G "Visual Studio 18 2026" -A x64 "-DQt6_DIR=$env:Qt6_DIR"
+cmake --build build/Release --config Release
+cmake --install build/Release --config Release --prefix "$PWD/build/package"
 ```
 
 ## 开发文档

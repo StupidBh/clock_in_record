@@ -8,7 +8,7 @@ if (NOT WIN32 OR NOT MSVC OR MSVC_VERSION LESS 1950 OR NOT MSVC_CXX_ARCHITECTURE
 endif ()
 
 set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin/$<CONFIG>")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib/$<CONFIG>")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib/$<CONFIG>")
 
 # 查找 Qt 库
@@ -29,5 +29,5 @@ target_compile_definitions(attendance_project_options INTERFACE
 add_subdirectory(Core)
 
 if (BUILD_TESTING)
-    add_subdirectory(tests)
+    add_subdirectory(tests TestProjects)
 endif ()
