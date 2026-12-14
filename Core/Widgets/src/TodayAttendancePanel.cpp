@@ -117,8 +117,9 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
         const auto rules = settings.monthlyRules();
         const auto others = AttendanceSettings::loadMonth(store, date, settings.schedule, date);
         const auto totals =
-            MonthlyStatisticsCalculator::buildReport(date, others.records, others.corruptDates, rules).totals;
-        auto guidance = forecastGuidance(shift, totals, rules, !others.corruptDates.isEmpty());
+            AttendanceStatistics::buildMonthlyReport(date, others.records, others.corruptDates, rules).totals;
+        const auto forecast = AttendanceStatistics::forecast(shift, totals, rules);
+        auto guidance = forecastGuidance(shift, forecast, rules, !others.corruptDates.isEmpty());
         if (yesterdayPending && !guidance.isEmpty()) {
             guidance.prepend(pending ? u"今日班次"_s : u"昨日班次"_s);
         }

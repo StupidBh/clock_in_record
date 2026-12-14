@@ -1,6 +1,6 @@
 #pragma once
 #include "Attendance/AttendanceTypes.h"
-#include "Attendance/MonthlyStatisticsCalculator.h"
+#include "Attendance/AttendanceStatistics.h"
 
 #include <QDate>
 #include <QString>
@@ -12,7 +12,7 @@ namespace AttendanceFormatter {
     [[nodiscard]] QString departureText(const AttendanceRecord& record);
     [[nodiscard]] QString forecastTime(std::optional<int> minutes);
     [[nodiscard]] QStringList forecastGuidance(const AttendanceRecord& shift,
-                                               const MonthlyStatistics& otherDays,
+                                               const DepartureForecast& forecast,
                                                MonthlyRules rules,
                                                bool incompleteMonth);
     [[nodiscard]] QString formatDailyResult(const WorkTimeResult& result);

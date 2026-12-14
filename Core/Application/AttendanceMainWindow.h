@@ -1,5 +1,5 @@
 #pragma once
-#include "Attendance/MonthlyStatisticsCalculator.h"
+#include "Attendance/AttendanceStatistics.h"
 #include "Settings/AttendanceSettings.h"
 
 #include <QDate>

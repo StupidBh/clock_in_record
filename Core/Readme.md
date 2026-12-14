@@ -19,10 +19,14 @@
   在日期格显示打卡时间和目标统计标记，并提供右键删除入口。[Application/](Application/) · [Calendar/](Calendar/)
 - `TimeSettingDialog` 编辑当天记录并预览计算结果。`AttendanceSettings` 通过 `QSettings`
   保存全局设置和每条记录的作息快照，负责旧格式迁移，并在活动存储槽损坏时尝试从备用槽恢复。[Settings/](Settings/)
-- `TodayAttendancePanel` 管理打卡和托盘提醒，`MonthlyStatisticsPanel` 展示统计与抵扣明细，`AttendanceTools` 负责批量编辑和年报。
-  `CollapsibleGroupBox` 展开和收起单日作息详情。全局设置由主窗口的独立对话框维护，关闭时写入待保存的有效修改或恢复已保存设置。[Widgets/](Widgets/)
-- `WorkTimeCalculator` 计算单日原始工时。`MonthlyStatisticsCalculator` 按月汇总，`AttendanceFormatter` 生成界面文本，
-  `MonthlyCsv` 将同一份月报写成 CSV 明细和合计。[Attendance/src/](Attendance/src/)
+- `TodayAttendancePanel` 管理打卡和托盘提醒，`MonthlyStatisticsPanel` 展示统计与抵扣明细，`AttendanceTools` 和
+  `AnnualStatisticsDialog` 分别展示批量编辑与年报。
+  `CollapsibleGroupBox`
+  展开和收起单日作息详情。全局设置由主窗口的独立对话框维护，关闭时写入待保存的有效修改或恢复已保存设置。[Widgets/](Widgets/)
+- `WorkTimeCalculator` 计算单日原始工时。[AttendanceStatistics](Attendance/AttendanceStatistics.h) 统一计算月报、年报和下班预测。
+  `buildAnnualReport` 按月调用 `buildMonthlyReport`，合计各月结算后的值，分别记录实际工时和加班的峰值。
+  `AttendanceFormatter` 根据计算结果生成界面文本，`MonthlyCsv` 将同一份月报写成 CSV
+  明细和合计。[Attendance/src/](Attendance/src/)
 
 ## 工时与统计口径
 
@@ -35,10 +39,11 @@
 | 加班目标   | 有效且勾选“计入加班目标统计”的记录计入目标天数，其他可读记录的加班仍计入合计。日均加班为月度加班除以目标天数，零天时无日均值。目标差额为月度加班减去当前日均目标乘以目标天数。 |
 | 餐补       | 当前启用餐补统计时，有效出勤记录的离开时间达到该记录保存的餐补起算时间即计一次，与是否计入加班目标无关。                                                                       |
 
-`MonthlyStatisticsCalculator::forecast`
-先排除当天旧值，以分钟二分搜索最早达到条件的时间。满标准时长只比较实际和标准分钟数，并不消除迟到或早退。月均预测包括当日目标资格，按当前月度规则抵扣。年报逐月结算再相加，不跨月抵扣。
+首页与单日编辑器先排除当天旧值，再调用 `AttendanceStatistics::forecast`
+以分钟二分搜索最早达到条件的时间。满标准时长只比较实际和标准分钟数，并不消除迟到或早退。月均预测包括当日目标资格，按当前月度规则抵扣。年报逐月结算再相加，不跨月抵扣。
 
-版本 1、2 的旧槽按星期和同日完整记录读取。槽中出现 `state`、`dayType`、`nextDay` 任一字段时，按版本 3 校验，这三个字段和 `allWorkIsOvertime` 缺一不可。活动槽无法读取时尝试备用槽。
+版本 1、2 的旧槽按星期和同日完整记录读取。槽中出现 `state`、`dayType`、`nextDay` 任一字段时，按版本 3 校验，这三个字段和
+`allWorkIsOvertime` 缺一不可。活动槽无法读取时尝试备用槽。
 迁移旧记录时，无法恢复的日期保留原数据并标为损坏，不阻止其他日期升级。新槽写入、校验或同步失败时中止迁移。
 
 仅上班缺少离开时间，仅标注无打卡时间，两者都保留在日历和 CSV 明细中，不计出勤、目标、工时和餐补。打卡按分钟保存，完成时沿用上班时的作息。

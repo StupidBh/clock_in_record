@@ -46,18 +46,17 @@ namespace AttendanceFormatter {
     }
 
     QStringList forecastGuidance(const AttendanceRecord& shift,
-                                 const MonthlyStatistics& otherDays,
+                                 const DepartureForecast& forecast,
                                  MonthlyRules rules,
                                  bool incompleteMonth)
     {
-        const auto forecast = MonthlyStatisticsCalculator::forecast(shift, otherDays, rules);
         QStringList guidance;
         if (!shift.allWorkIsOvertime) {
             guidance << u"满标准时长 %1"_s.arg(forecastTime(forecast.standard));
         }
         if (rules.targetMinutesPerDay > 0) {
             guidance << u"当日目标 %1"_s.arg(forecastTime(forecast.dailyTarget));
-            if (shift.needAverageCal || otherDays.workDays > 0 || incompleteMonth) {
+            if (forecast.targetDays > 0 || incompleteMonth) {
                 const auto time = incompleteMonth ? u"数据不全"_s : forecastTime(forecast.monthlyTarget);
                 guidance << u"月均达标 %1"_s.arg(time);
             }

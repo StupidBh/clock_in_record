@@ -3,15 +3,15 @@ add_library(Attendance::Domain ALIAS attendance_domain)
 target_sources(attendance_domain
         PRIVATE
         Attendance/src/AttendanceFormatter.cpp
+        Attendance/src/AttendanceStatistics.cpp
         Attendance/src/AttendanceTypes.cpp
         Attendance/src/MonthlyCsv.cpp
-        Attendance/src/MonthlyStatisticsCalculator.cpp
         Attendance/src/WorkTimeCalculator.cpp
         PUBLIC FILE_SET HEADERS BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}" FILES
         Attendance/AttendanceFormatter.h
-        Attendance/MonthlyCsv.h
+        Attendance/AttendanceStatistics.h
         Attendance/AttendanceTypes.h
-        Attendance/MonthlyStatisticsCalculator.h
+        Attendance/MonthlyCsv.h
         Attendance/WorkTimeCalculator.h
 )
 target_link_libraries(attendance_domain PUBLIC attendance_project_options Qt6::Core)
@@ -30,10 +30,11 @@ target_sources(attendance_core
         Settings/src/AttendanceSettings.cpp
         Settings/src/GlobalSettingsDialog.cpp
         Settings/src/TimeSettingDialog.cpp
+        Widgets/src/AnnualStatisticsDialog.cpp
+        Widgets/src/AttendanceTools.cpp
         Widgets/src/CollapsibleGroupBox.cpp
         Widgets/src/MonthlyStatisticsPanel.cpp
         Widgets/src/TodayAttendancePanel.cpp
-        Widgets/src/AttendanceTools.cpp
         PUBLIC
         FILE_SET public_headers
         TYPE HEADERS
@@ -48,10 +49,11 @@ target_sources(attendance_core
         Settings/AttendanceSettings.h
         Settings/GlobalSettingsDialog.h
         Settings/TimeSettingDialog.h
+        Widgets/AnnualStatisticsDialog.h
+        Widgets/AttendanceTools.h
         Widgets/CollapsibleGroupBox.h
         Widgets/MonthlyStatisticsPanel.h
         Widgets/TodayAttendancePanel.h
-        Widgets/AttendanceTools.h
 )
 
 target_link_libraries(attendance_core PUBLIC

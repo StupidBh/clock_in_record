@@ -1,6 +1,6 @@
 #include "Attendance/MonthlyCsv.h"
 #include "Attendance/AttendanceFormatter.h"
-#include "Attendance/MonthlyStatisticsCalculator.h"
+#include "Attendance/AttendanceStatistics.h"
 
 #include <array>
 
@@ -59,7 +59,7 @@ QByteArray MonthlyCsv::render(const QDate& month,
                               bool offsetEnabled,
                               int targetMinutesPerDay)
 {
-    return render(MonthlyStatisticsCalculator::buildReport(
+    return render(AttendanceStatistics::buildMonthlyReport(
         month,
         visibleRecords,
         corruptDates,

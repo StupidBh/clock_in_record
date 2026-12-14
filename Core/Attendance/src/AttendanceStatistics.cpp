@@ -1,4 +1,4 @@
-#include "Attendance/MonthlyStatisticsCalculator.h"
+#include "Attendance/AttendanceStatistics.h"
 #include "Attendance/WorkTimeCalculator.h"
 
 std::optional<double> MonthlyStatistics::averageOvertimeMinutes() const
@@ -19,7 +19,7 @@ namespace {
     {
         MonthlyDay day { .record = record,
                          .rawWork = WorkTimeCalculator::calculateWorkTimeResult(record),
-                         .countsMeal = MonthlyStatisticsCalculator::countsMealSubsidy(record, mealEnabled) };
+                         .countsMeal = AttendanceStatistics::countsMealSubsidy(record, mealEnabled) };
         if (day.countsMeal) {
             ++totals.mealSubsidyCount;
         }
@@ -80,7 +80,7 @@ namespace {
     }
 } // namespace
 
-namespace MonthlyStatisticsCalculator {
+namespace AttendanceStatistics {
     bool countsMealSubsidy(const AttendanceRecord& record, bool mealSubsidyEnabled)
     {
         return mealSubsidyEnabled && WorkTimeCalculator::hasValidAttendanceRange(record) &&
@@ -90,15 +90,15 @@ namespace MonthlyStatisticsCalculator {
     DepartureForecast forecast(AttendanceRecord day, const MonthlyStatistics& otherDays, MonthlyRules rules)
     {
         DepartureForecast result;
+        result.targetDays = otherDays.workDays + (day.needAverageCal ? 1 : 0);
         if (!day.arrivalTime.isValid() || day.state == RecordState::Marker || day.dayType == DayType::Leave ||
             !WorkTimeCalculator::hasValidSchedule(day.schedule)) {
             return result;
         }
-        const int days = otherDays.workDays + (day.needAverageCal ? 1 : 0);
-        if (days && WorkTimeCalculator::hasValidAttendanceRange(day)) {
+        if (result.targetDays && WorkTimeCalculator::hasValidAttendanceRange(day)) {
             const auto projected =
                 combined(otherDays, WorkTimeCalculator::calculateWorkTimeResult(day), rules.offsetEnabled);
-            result.projectedAverage = static_cast<double>(projected.overtimeMinutes) / days;
+            result.projectedAverage = static_cast<double>(projected.overtimeMinutes) / result.targetDays;
         }
         if (!day.allWorkIsOvertime) {
             result.standard = earliestDeparture(day, [](const WorkTimeResult& work) {
@@ -110,10 +110,10 @@ namespace MonthlyStatisticsCalculator {
             result.dailyTarget = earliestDeparture(day, [&](const WorkTimeResult& work) {
                 return WorkTimeCalculator::applyOvertimeOffset(work, rules.offsetEnabled).overtimeMinutes >= target;
             });
-            if (days) {
+            if (result.targetDays) {
                 result.monthlyTarget = earliestDeparture(day, [&](const WorkTimeResult& work) {
                     return work.actualWorkMinutes >= work.standardWorkMinutes &&
-                           combined(otherDays, work, rules.offsetEnabled).overtimeMinutes >= days * target;
+                           combined(otherDays, work, rules.offsetEnabled).overtimeMinutes >= result.targetDays * target;
                 });
             }
         }
@@ -131,10 +131,10 @@ namespace MonthlyStatisticsCalculator {
         return totals;
     }
 
-    MonthlyReport buildReport(const QDate& month,
-                              const QMap<QDate, AttendanceRecord>& visibleRecords,
-                              const QSet<QDate>& corruptDates,
-                              MonthlyRules rules)
+    MonthlyReport buildMonthlyReport(const QDate& month,
+                                     const QMap<QDate, AttendanceRecord>& visibleRecords,
+                                     const QSet<QDate>& corruptDates,
+                                     MonthlyRules rules)
     {
         MonthlyReport report;
         report.rules = rules;
@@ -154,4 +154,35 @@ namespace MonthlyStatisticsCalculator {
         finishMonth(report.totals, rules.offsetEnabled);
         return report;
     }
-} // namespace MonthlyStatisticsCalculator
+
+    AnnualStatistics buildAnnualReport(int year,
+                                       const QMap<QDate, AttendanceRecord>& records,
+                                       const QSet<QDate>& corruptDates,
+                                       MonthlyRules rules)
+    {
+        AnnualStatistics result;
+        auto& total = result.totals;
+        for (int month = 1; month <= 12; ++month) {
+            const auto report = buildMonthlyReport(QDate(year, month, 1), records, corruptDates, rules);
+            const auto& stats = report.totals;
+            result.months[month - 1] = stats;
+            for (const auto& day : report.days) {
+                if (!day) {
+                    ++result.unreadableDays;
+                }
+            }
+            // Offset is settled inside each monthly report, never across months.
+            total.pendingDays += stats.pendingDays;
+            total.workDays += stats.workDays;
+            total.attendanceDays += stats.attendanceDays;
+            total.actualWorkMinutes += stats.actualWorkMinutes;
+            total.overtimeMinutes += stats.overtimeMinutes;
+            total.offsetMinutes += stats.offsetMinutes;
+            total.missingWorkMinutes += stats.missingWorkMinutes;
+            total.mealSubsidyCount += stats.mealSubsidyCount;
+            result.peakWork = qMax(result.peakWork, stats.actualWorkMinutes);
+            result.peakOvertime = qMax(result.peakOvertime, stats.overtimeMinutes);
+        }
+        return result;
+    }
+} // namespace AttendanceStatistics

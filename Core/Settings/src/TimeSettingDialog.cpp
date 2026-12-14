@@ -125,8 +125,9 @@ void TimeSettingDialog::calculateWorkTime() const
     m_forecast->clear();
     m_forecast->hide();
     const auto showForecast = [&]() {
+        const auto forecast = AttendanceStatistics::forecast(currentRecord, m_otherDays, m_rules);
         const auto guidance =
-            AttendanceFormatter::forecastGuidance(currentRecord, m_otherDays, m_rules, m_incompleteMonth);
+            AttendanceFormatter::forecastGuidance(currentRecord, forecast, m_rules, m_incompleteMonth);
         QStringList lines;
         for (qsizetype i = 0; i < guidance.size(); i += 2) {
             lines << guidance.mid(i, 2).join(u"     "_s);
@@ -461,7 +462,7 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
     }
     const auto others = AttendanceSettings::loadMonth(settings, m_date, m_schedule, m_date);
     m_incompleteMonth = !others.corruptDates.isEmpty();
-    m_otherDays = MonthlyStatisticsCalculator::buildReport(m_date, others.records, others.corruptDates, m_rules).totals;
+    m_otherDays = AttendanceStatistics::buildMonthlyReport(m_date, others.records, others.corruptDates, m_rules).totals;
 
     const QSignalBlocker arrivalBlocker(m_arrivalTimeEdit);
     const QSignalBlocker departureBlocker(m_departureTimeEdit);

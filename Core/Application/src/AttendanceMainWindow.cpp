@@ -1,7 +1,7 @@
 #include "Application/AttendanceMainWindow.h"
 #include "Application/Theme.h"
 #include "Attendance/MonthlyCsv.h"
-#include "Attendance/MonthlyStatisticsCalculator.h"
+#include "Attendance/AttendanceStatistics.h"
 #include "Calendar/CalendarNavigationBar.h"
 #include "Calendar/CustomCalendarWidget.h"
 #include "Settings/AttendanceSettings.h"
@@ -9,6 +9,7 @@
 #include "Settings/TimeSettingDialog.h"
 #include "Widgets/MonthlyStatisticsPanel.h"
 #include "Widgets/TodayAttendancePanel.h"
+#include "Widgets/AnnualStatisticsDialog.h"
 #include "Widgets/AttendanceTools.h"
 
 #include <QApplication>
@@ -196,7 +197,7 @@ void AttendanceMainWindow::setupUi()
         }
     });
     connect(annual, &QPushButton::clicked, this, [this]() {
-        AttendanceTools::showYear(this, m_calendar->yearShown(), m_settings->settings());
+        AnnualStatisticsDialog::showYear(this, m_calendar->yearShown(), m_settings->settings());
     });
 
     auto* const splitter = new QSplitter(Qt::Horizontal);
@@ -332,7 +333,7 @@ void AttendanceMainWindow::updateMonthlyStatistics()
 {
     const QDate month(m_calendar->yearShown(), m_calendar->monthShown(), 1);
     const auto& settings = m_settings->settings();
-    m_monthlyReport = MonthlyStatisticsCalculator::buildReport(month,
+    m_monthlyReport = AttendanceStatistics::buildMonthlyReport(month,
                                                                m_visible.records,
                                                                m_visible.corruptDates,
                                                                settings.monthlyRules());

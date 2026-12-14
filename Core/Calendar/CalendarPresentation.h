@@ -1,6 +1,6 @@
 #pragma once
 #include "Application/Theme.h"
-#include "Attendance/MonthlyStatisticsCalculator.h"
+#include "Attendance/AttendanceStatistics.h"
 #include <QFontMetrics>
 #include <QSize>
 

@@ -1,6 +1,6 @@
 #pragma once
 #include "Settings/AttendanceSettings.h"
-#include "Attendance/MonthlyStatisticsCalculator.h"
+#include "Attendance/AttendanceStatistics.h"
 
 #include <QDate>
 #include <QDialog>

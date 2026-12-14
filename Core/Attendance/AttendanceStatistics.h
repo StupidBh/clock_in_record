@@ -5,8 +5,9 @@
 #include <QMap>
 #include <QSet>
 
-#include <span>
+#include <array>
 #include <optional>
+#include <span>
 
 struct MonthlyStatistics
 {
@@ -46,6 +47,15 @@ struct MonthlyReport
     MonthlyStatistics totals;
 };
 
+struct AnnualStatistics
+{
+    std::array<MonthlyStatistics, 12> months;
+    MonthlyStatistics totals;
+    int unreadableDays = 0;
+    int peakWork = 0;
+    int peakOvertime = 0;
+};
+
 struct DepartureForecast
 {
     // Minutes from midnight on the arrival date, including the following day.
@@ -53,16 +63,21 @@ struct DepartureForecast
     std::optional<int> dailyTarget;
     std::optional<int> monthlyTarget;
     std::optional<double> projectedAverage;
+    int targetDays = 0;
 };
 
-namespace MonthlyStatisticsCalculator {
+namespace AttendanceStatistics {
     [[nodiscard]] bool countsMealSubsidy(const AttendanceRecord& record, bool mealSubsidyEnabled);
     [[nodiscard]] DepartureForecast
         forecast(AttendanceRecord day, const MonthlyStatistics& otherDays, MonthlyRules rules);
     [[nodiscard]] MonthlyStatistics
         calculate(std::span<const AttendanceRecord> records, bool mealSubsidyEnabled, bool overtimeOffsetsMissingWork);
-    [[nodiscard]] MonthlyReport buildReport(const QDate& month,
-                                            const QMap<QDate, AttendanceRecord>& visibleRecords,
-                                            const QSet<QDate>& corruptDates,
-                                            MonthlyRules rules);
-}
+    [[nodiscard]] MonthlyReport buildMonthlyReport(const QDate& month,
+                                                   const QMap<QDate, AttendanceRecord>& visibleRecords,
+                                                   const QSet<QDate>& corruptDates,
+                                                   MonthlyRules rules);
+    [[nodiscard]] AnnualStatistics buildAnnualReport(int year,
+                                                     const QMap<QDate, AttendanceRecord>& records,
+                                                     const QSet<QDate>& corruptDates,
+                                                     MonthlyRules rules);
+} // namespace AttendanceStatistics

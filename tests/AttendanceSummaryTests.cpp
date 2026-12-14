@@ -1,6 +1,6 @@
 #include "Attendance/AttendanceFormatter.h"
 #include "Attendance/MonthlyCsv.h"
-#include "Attendance/MonthlyStatisticsCalculator.h"
+#include "Attendance/AttendanceStatistics.h"
 #include "Attendance/WorkTimeCalculator.h"
 
 #include <QString>
@@ -49,7 +49,7 @@ namespace {
         invalidSchedule.schedule.workEndTime = invalidSchedule.schedule.workStartTime;
 
         const std::array records { missingWork, overtime, excludedFromAverage, invalidSchedule };
-        const MonthlyStatistics statistics = MonthlyStatisticsCalculator::calculate(records, true, true);
+        const MonthlyStatistics statistics = AttendanceStatistics::calculate(records, true, true);
 
         expectEqual("monthly work days", statistics.workDays, 2);
         expectEqual("monthly offset overtime", statistics.overtimeMinutes, 240);
@@ -68,7 +68,7 @@ namespace {
             for (const bool allOvertime : { false, true }) {
                 weekend.allWorkIsOvertime = allOvertime;
                 const auto report =
-                    MonthlyStatisticsCalculator::buildReport(date, { { date, weekend } }, { }, { true, true, 95 });
+                    AttendanceStatistics::buildMonthlyReport(date, { { date, weekend } }, { }, { true, true, 95 });
                 expectEqual("weekend target day independent", report.totals.workDays, included ? 1 : 0);
                 expectEqual("weekend at subsidy threshold", report.totals.mealSubsidyCount, 1);
                 expectEqual("weekend monthly overtime", report.totals.overtimeMinutes, allOvertime ? 630 : 150);
@@ -80,9 +80,9 @@ namespace {
                 }
             }
         }
-        expectEqual("weekend meal disabled", MonthlyStatisticsCalculator::countsMealSubsidy(weekend, false), false);
+        expectEqual("weekend meal disabled", AttendanceStatistics::countsMealSubsidy(weekend, false), false);
         weekend.departureTime = QTime(20, 59);
-        expectEqual("weekend below threshold", MonthlyStatisticsCalculator::countsMealSubsidy(weekend, true), false);
+        expectEqual("weekend below threshold", AttendanceStatistics::countsMealSubsidy(weekend, true), false);
     }
 
     void testFormatting()
@@ -156,7 +156,7 @@ namespace {
                                                       { first.addDays(28), lateDay },
                                                       { first.addDays(-1), lateDay } };
         const QSet<QDate> corrupt { first.addDays(1), first.addMonths(1) };
-        const auto report = MonthlyStatisticsCalculator::buildReport(
+        const auto report = AttendanceStatistics::buildMonthlyReport(
             first.addDays(28),
             records,
             corrupt,
@@ -213,7 +213,7 @@ namespace {
         marker.dayType = DayType::Leave;
         marker.arrivalTime = { };
         const MonthlyRules rules { true, true, 150 };
-        const auto report = MonthlyStatisticsCalculator::buildReport(
+        const auto report = AttendanceStatistics::buildMonthlyReport(
             date,
             { { date, night }, { date.addDays(1), draft }, { date.addDays(2), marker } },
             { },
@@ -230,30 +230,40 @@ namespace {
         AttendanceRecord candidate;
         candidate.departureTime = QTime(21, 0);
         MonthlyStatistics prior { .workDays = 1, .missingWorkMinutes = 60 };
-        const auto forecast = MonthlyStatisticsCalculator::forecast(candidate, prior, rules);
+        const auto forecast = AttendanceStatistics::forecast(candidate, prior, rules);
         expectEqual("full duration", forecast.standard.value_or(-1), 1080);
         expectEqual("target after dinner", forecast.dailyTarget.value_or(-1), 1260);
         expectEqual("monthly offset overnight", forecast.monthlyTarget.value_or(-1), 1470);
         expectEqual("projected net average", forecast.projectedAverage == 45.0, true);
-        const auto complete = AttendanceFormatter::forecastGuidance(candidate, prior, rules, false);
-        const auto pending = AttendanceFormatter::forecastGuidance(draft, prior, rules, false);
+        const auto complete = AttendanceFormatter::forecastGuidance(candidate, forecast, rules, false);
+        const auto pendingForecast = AttendanceStatistics::forecast(draft, prior, rules);
+        const auto pending = AttendanceFormatter::forecastGuidance(draft, pendingForecast, rules, false);
         expectEqual("pending and complete share thresholds", complete.mid(0, pending.size()) == pending, true);
         expectEqual("thresholds retain next day", pending.contains(u"月均达标 次日 00:30"_s), true);
         expectEqual("only complete estimates average", complete.size() == pending.size() + 1, true);
-        const auto incomplete = AttendanceFormatter::forecastGuidance(candidate, prior, rules, true);
+        const auto incomplete = AttendanceFormatter::forecastGuidance(candidate, forecast, rules, true);
         expectEqual("missing records hide unreliable average",
                     incomplete.contains(u"月均达标 数据不全"_s) && incomplete.size() == pending.size(),
                     true);
         expectEqual("draft can forecast",
-                    MonthlyStatisticsCalculator::forecast(draft, { }, rules).dailyTarget.value_or(-1),
+                    AttendanceStatistics::forecast(draft, { }, rules).dailyTarget.value_or(-1),
                     1260);
         expectEqual("unreachable target",
-                    MonthlyStatisticsCalculator::forecast(candidate, { }, { true, true, 1440 }).dailyTarget.has_value(),
+                    AttendanceStatistics::forecast(candidate, { }, { true, true, 1440 }).dailyTarget.has_value(),
                     false);
         candidate.needAverageCal = false;
-        expectEqual("no denominator",
-                    MonthlyStatisticsCalculator::forecast(candidate, { }, rules).projectedAverage.has_value(),
-                    false);
+        const auto noTarget = AttendanceStatistics::forecast(candidate, { }, rules);
+        expectEqual("no denominator", noTarget.projectedAverage.has_value(), false);
+        expectEqual(
+            "no monthly target without eligible days",
+            AttendanceFormatter::forecastGuidance(candidate, noTarget, rules, false).join(u' ').contains(u"月均达标"),
+            false);
+        const auto priorOnly = AttendanceStatistics::forecast(candidate, prior, rules);
+        expectEqual("earlier eligible days still count", priorOnly.targetDays, 1);
+        expectEqual(
+            "prior days keep the monthly forecast",
+            AttendanceFormatter::forecastGuidance(candidate, priorOnly, rules, false).join(u' ').contains(u"月均达标"),
+            true);
     }
 } // namespace
 

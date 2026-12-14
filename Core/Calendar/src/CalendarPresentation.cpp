@@ -32,7 +32,7 @@ CalendarAttendanceData CalendarPresentation::describe(const AttendanceRecord& re
     if (!record.needAverageCal) {
         cell.details += u"\n不计入加班目标";
     }
-    if (MonthlyStatisticsCalculator::countsMealSubsidy(record, rules.mealEnabled)) {
+    if (AttendanceStatistics::countsMealSubsidy(record, rules.mealEnabled)) {
         cell.details += u"\n餐补";
         cell.badge += u"餐";
     }
