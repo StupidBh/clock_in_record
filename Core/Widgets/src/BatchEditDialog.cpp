@@ -1,0 +1,186 @@
+#include "Widgets/BatchEditDialog.h"
+#include "Settings/AttendanceSettings.h"
+#include "Settings/BatchAttendance.h"
+#include "Attendance/AttendanceFormatter.h"
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDateEdit>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTimeEdit>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+    QString describe(const AttendanceRecord& record)
+    {
+        if (record.state == RecordState::Marker) {
+            return AttendanceFormatter::dayTypeName(record.dayType);
+        }
+        return record.arrivalTime.toString(u"HH:mm"_s) + u" – " + AttendanceFormatter::departureText(record);
+    }
+
+    bool confirm(QWidget* parent, const BatchAttendance::Plan& changes, bool undo, QDate today)
+    {
+        QStringList details;
+        int past = 0, current = 0, future = 0;
+        for (const auto& [date, change] : changes.asKeyValueRange()) {
+            if (date < today) {
+                ++past;
+            }
+            else if (date == today) {
+                ++current;
+            }
+            else {
+                ++future;
+            }
+            const auto before = change.before ? describe(*change.before) : u"空白"_s;
+            const auto after = describe(change.after);
+            details << u"%1   %2 → %3"_s.arg(date.toString(Qt::ISODate), undo ? after : before, undo ? before : after);
+        }
+        QString message =
+            u"共 %1 天（历史 %2 天，今天 %3 天，未来 %4 天）"_s.arg(changes.size()).arg(past).arg(current).arg(future);
+        if (!undo && current + future && changes.first().after.state == RecordState::Complete) {
+            message += u"\n今天或未来的完整记录会提前计入统计，届时不能直接打卡。";
+        }
+        message += u"\n\n" + details.first();
+        if (details.size() > 1) {
+            message += u"\n其余日期请展开详细信息查看。";
+        }
+        QMessageBox box(QMessageBox::Question,
+                        undo ? u"撤销上次批量编辑"_s : u"确认批量编辑"_s,
+                        message,
+                        QMessageBox::Yes | QMessageBox::No,
+                        parent);
+        box.setDefaultButton(QMessageBox::No);
+        box.setDetailedText(details.join(u'\n'));
+        box.setInformativeText(undo ? u"后续改动的日期将跳过。确认撤销？"_s
+                                    : u"本次运行中仅可撤销最后一批。确认写入？"_s);
+        return box.exec() == QMessageBox::Yes;
+    }
+} // namespace
+
+bool BatchEditDialog::open(QWidget* parent, QDate month, const WorkSchedule& schedule, BatchAttendance& batch)
+{
+    QDialog dialog(parent);
+    dialog.setWindowTitle(u"批量编辑"_s);
+    auto* form = new QFormLayout(&dialog);
+    const auto dateEditor = [&](QDate value, const QString& label) {
+        auto* date = new QDateEdit(value);
+        date->setDateRange(month, month.addDays(month.daysInMonth() - 1));
+        date->setCalendarPopup(true);
+        date->setDisplayFormat(u"yyyy-MM-dd"_s);
+        form->addRow(label, date);
+        return date;
+    };
+    auto* first = dateEditor(month, u"开始日期"_s);
+    const auto monthEnd = month.addDays(month.daysInMonth() - 1);
+    const auto cutoff = qBound(month, QDate::currentDate().addDays(-1), monthEnd);
+    auto* last = dateEditor(cutoff, u"结束日期"_s);
+    last->setObjectName(u"batchLast"_s);
+    auto* weekdays = new QCheckBox(u"仅周一至周五"_s);
+    weekdays->setChecked(true);
+    form->addRow(weekdays);
+    auto* mode = new QComboBox();
+    mode->setObjectName(u"batchMode"_s);
+    mode->addItems({ u"补录空白日期"_s, u"修改已有完整打卡时间"_s, u"标注空白日期"_s });
+    form->addRow(u"操作"_s, mode);
+    auto* future = new QCheckBox(u"包含今天及未来日期（会提前计入统计）"_s);
+    future->setObjectName(u"batchFuture"_s);
+    form->addRow(future);
+    auto* type = new QComboBox();
+    for (auto value : { DayType::Workday, DayType::Rest, DayType::Holiday, DayType::Leave }) {
+        type->addItem(AttendanceFormatter::dayTypeName(value), static_cast<int>(value));
+    }
+    form->addRow(u"日期类型"_s, type);
+    type->setEnabled(false);
+    auto* start = new QTimeEdit(schedule.workStartTime);
+    auto* end = new QTimeEdit(schedule.workEndTime);
+    start->setDisplayFormat(u"HH:mm"_s);
+    end->setDisplayFormat(u"HH:mm"_s);
+    auto* next = new QCheckBox(u"次日离开"_s);
+    form->addRow(u"到达"_s, start);
+    form->addRow(u"离开"_s, end);
+    form->addRow(next);
+    const auto updateLimit = [=]() {
+        const bool allowFuture = mode->currentIndex() == 2 || future->isChecked();
+        if (allowFuture && last->date() == cutoff) {
+            last->setDate(monthEnd);
+        }
+        else if (!allowFuture && last->date() > cutoff && first->date() <= cutoff) {
+            last->setDate(cutoff);
+        }
+    };
+    QObject::connect(future, &QCheckBox::toggled, &dialog, updateLimit);
+    QObject::connect(mode, &QComboBox::currentIndexChanged, &dialog, [=](int index) {
+        future->setEnabled(index != 2);
+        updateLimit();
+        type->setEnabled(index == 2);
+        start->setEnabled(index != 2);
+        end->setEnabled(index != 2);
+        next->setEnabled(index != 2);
+    });
+    if (!batch.latest().isEmpty()) {
+        auto* undo =
+            new QPushButton(u"撤销上次批量编辑（%1，%2 天）"_s.arg(batch.latest().firstKey().toString(u"yyyy-MM"_s))
+                                .arg(batch.latest().size()));
+        undo->setObjectName(u"undoBatch"_s);
+        form->addRow(undo);
+        QObject::connect(undo, &QPushButton::clicked, &dialog, [&]() {
+            if (!confirm(&dialog, batch.latest(), true, QDate::currentDate())) {
+                return;
+            }
+            QSettings store;
+            const auto result = batch.undo(store);
+            QStringList messages;
+            if (result.failed.isValid()) {
+                messages << u"%1 撤销失败，可重试。"_s.arg(result.failed.toString(Qt::ISODate));
+            }
+            for (const auto& date : result.conflicts) {
+                messages << u"%1 已更改或无法读取，已跳过。"_s.arg(date.toString(Qt::ISODate));
+            }
+            if (!messages.isEmpty()) {
+                QMessageBox::warning(&dialog, u"已撤销 %1 天"_s.arg(result.written), messages.join(u'\n'));
+            }
+            dialog.accept();
+        });
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Save)->setText(u"预览"_s);
+    buttons->button(QDialogButtonBox::Cancel)->setText(u"取消"_s);
+    form->addRow(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
+        QSettings store;
+        const auto today = QDate::currentDate();
+        const BatchAttendance::Options options {
+            first->date(),         last->date(),        static_cast<BatchAttendance::Mode>(mode->currentIndex()),
+            weekdays->isChecked(), future->isChecked(), static_cast<DayType>(type->currentData().toInt()),
+            start->time(),         end->time(),         next->isChecked()
+        };
+        const auto data = AttendanceSettings::loadMonth(store, month, schedule);
+        const auto changes = BatchAttendance::plan(options, today, schedule, data.records, data.corruptDates);
+        if (!changes || changes->isEmpty()) {
+            QMessageBox::information(&dialog,
+                                     u"批量编辑"_s,
+                                     changes ? u"没有符合条件的变更。默认跳过今天及未来的打卡。"_s : changes.error());
+            return;
+        }
+        if (!confirm(&dialog, *changes, false, today)) {
+            return;
+        }
+        const auto result = batch.apply(store, *changes);
+        if (result.failed.isValid()) {
+            QMessageBox::warning(&dialog,
+                                 u"写入中止"_s,
+                                 u"%1 记录已变化或写入失败。此前已保存 %2 天，后续日期未修改。"_s
+                                     .arg(result.failed.toString(Qt::ISODate))
+                                     .arg(result.written));
+        }
+        dialog.accept();
+    });
+    return dialog.exec() == QDialog::Accepted;
+}

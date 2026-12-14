@@ -28,10 +28,11 @@ target_sources(attendance_core
         Calendar/src/CalendarPresentation.cpp
         Calendar/src/CustomCalendarWidget.cpp
         Settings/src/AttendanceSettings.cpp
+        Settings/src/BatchAttendance.cpp
         Settings/src/GlobalSettingsDialog.cpp
         Settings/src/TimeSettingDialog.cpp
         Widgets/src/AnnualStatisticsDialog.cpp
-        Widgets/src/AttendanceTools.cpp
+        Widgets/src/BatchEditDialog.cpp
         Widgets/src/CollapsibleGroupBox.cpp
         Widgets/src/MonthlyStatisticsPanel.cpp
         Widgets/src/TodayAttendancePanel.cpp
@@ -47,10 +48,11 @@ target_sources(attendance_core
         Calendar/CalendarPresentation.h
         Calendar/CustomCalendarWidget.h
         Settings/AttendanceSettings.h
+        Settings/BatchAttendance.h
         Settings/GlobalSettingsDialog.h
         Settings/TimeSettingDialog.h
         Widgets/AnnualStatisticsDialog.h
-        Widgets/AttendanceTools.h
+        Widgets/BatchEditDialog.h
         Widgets/CollapsibleGroupBox.h
         Widgets/MonthlyStatisticsPanel.h
         Widgets/TodayAttendancePanel.h

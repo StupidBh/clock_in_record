@@ -7,11 +7,13 @@
 |--------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | [WorkTimeCalculatorTests](WorkTimeCalculatorTests.cpp) | 单日工时、提前到达、迟到早退、晚休跨下班、无效区间、重叠休息、周末全加班和跨日分钟守恒。                                                                                       |
 | [AttendanceSummaryTests](AttendanceSummaryTests.cpp)   | 目标天数、月度抵扣、预测、餐补、草稿和摘要。预测文本区分无目标天数和仅此前日期计入目标的情况。CSV 包括编码、闰月、损坏行、跨日、历史作息、每日原始值、月末净值及零目标日均值。 |
-| [AttendancePlanningTests](AttendancePlanningTests.cpp) | 年报检查闰日、跨年边界、月内抵扣、异常日期和趋势峰值。                          |
+| [AttendancePlanningTests](AttendancePlanningTests.cpp) | 通过 `BatchAttendance::plan` 检查批量筛选、今日和未来日期保护、节假日标注、无效时段和跨日修改。年报检查闰日、跨年边界、月内抵扣、异常日期和趋势峰值。                          |
 | [AttendanceSettingsTests](AttendanceSettingsTests.cpp) | 保存重开、删除、作息快照、旧数据迁移、损坏日期隔离、写入中断、备用槽恢复、版本保护和打卡状态。主窗口检查延迟保存、目标精度、跨日抵扣和零目标天数。                             |
+| [AttendanceBackupTests](AttendanceBackupTests.cpp)     | 批量操作检查部分成功、撤销重试和手动修改保护。                                 |
 | [ApplicationUiTests](ApplicationUiTests.cpp)           | 主窗口布局、日历导航、键盘编辑、切月、闰日切年、紧凑跨日标记、午夜切换、明暗主题及设置预览、无效草稿回退和写入重试。                                                           |
 | [AttendanceEditorUiTests](AttendanceEditorUiTests.cpp) | 单日修改与删除、作息未保存时补录、损坏记录保护、时间输入布局、无效区间修正、清除次日离开的确认与取消、请假切回和周末选项。                                                     |
 | [ReportUiTests](ReportUiTests.cpp)                     | 月报异常摘要、目标进度、导出和取消、首页预测复用与失效、昨日与今日独立打卡、托盘入口、批量补录、主题切换和年度趋势。                                                           |
+| [DataManagementUiTests](DataManagementUiTests.cpp)     | 小窗口批量日期默认值、未来标注、差异预览、写入与撤销。使用独立测试目录。                                             |
 | [ApplicationThemeTests](ApplicationThemeTests.cpp)     | 明暗主题中的文字对比度、日历状态、图例、周末、选中项、主按钮、日期链接及嵌入图标。                                                                                             |
 | [SingleInstanceTests](SingleInstanceTests.cpp)         | 并发启动的主实例和激活确认、用户范围服务名、访问选项、回调及异常服务响应。                                                                                                     |
 

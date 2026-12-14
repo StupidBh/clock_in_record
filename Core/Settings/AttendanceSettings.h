@@ -11,6 +11,8 @@
 #include <expected>
 
 namespace AttendanceSettings {
+    inline constexpr int CurrentStorageVersion = 3;
+
     struct GlobalSettings
     {
         WorkSchedule schedule;
@@ -18,6 +20,8 @@ namespace AttendanceSettings {
         bool overtimeOffsetsMissingWork = false;
         int targetOvertimeMinutes = 150;
         bool requiresRepair = false;
+
+        bool operator==(const GlobalSettings&) const = default;
 
         [[nodiscard]] MonthlyRules monthlyRules() const
         {

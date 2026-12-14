@@ -1,6 +1,7 @@
 #pragma once
 #include "Attendance/AttendanceStatistics.h"
 #include "Settings/AttendanceSettings.h"
+#include "Settings/BatchAttendance.h"
 
 #include <QDate>
 #include <QMainWindow>
@@ -45,6 +46,7 @@ private:
     GlobalSettingsDialog* m_settings = nullptr;
     AttendanceSettings::RecordRange m_visible;
     MonthlyReport m_monthlyReport;
+    BatchAttendance m_batchAttendance;
     bool m_monthRefreshPending = false;
     bool m_statisticsRefreshPending = false;
 };

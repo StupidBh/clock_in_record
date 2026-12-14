@@ -15,7 +15,7 @@ namespace {
     constexpr auto SlotsGroup = "slots"_L1;
     constexpr auto StorageVersionKey = "metadata/storageVersion"_L1;
     constexpr int SlotCount = 2;
-    constexpr int CurrentStorageVersion = 3;
+    using AttendanceSettings::CurrentStorageVersion;
 
     struct ScheduleField
     {

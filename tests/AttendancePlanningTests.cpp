@@ -1,4 +1,5 @@
 #include "Attendance/AttendanceStatistics.h"
+#include "Settings/BatchAttendance.h"
 #include <iostream>
 
 namespace {
@@ -10,6 +11,52 @@ namespace {
             ++failures;
             std::cerr << label << '\n';
         }
+    }
+
+    void testBatch()
+    {
+        const QDate today(2024, 2, 28);
+        BatchAttendance::Options options { .first = today.addDays(-2),
+                                           .last = today.addDays(1),
+                                           .arrival = QTime(9, 0),
+                                           .departure = QTime(18, 0) };
+        const auto safe = BatchAttendance::plan(options, today, { }, { }, { });
+        expect(safe && safe->size() == 2 && safe->lastKey() == today.addDays(-1), "exclude today and tomorrow");
+        expect(BatchAttendance::plan(options, options.first, { }, { }, { })->isEmpty(), "first day and future month");
+        options.includeTodayAndFuture = true;
+        expect(BatchAttendance::plan(options, today, { }, { }, { })->size() == 4, "opt in to future complete records");
+        options.includeTodayAndFuture = false;
+        options.mode = BatchAttendance::Mode::Mark;
+        options.marker = DayType::Holiday;
+        const auto markers = BatchAttendance::plan(options, today, { }, { }, { today });
+        expect(markers && markers->size() == 3 && markers->last().after.state == RecordState::Marker &&
+                   markers->last().after.allWorkIsOvertime && !markers->last().after.arrivalTime.isValid(),
+               "mark future holidays, protect corrupt dates");
+        AttendanceRecord original;
+        original.schedule.workStartTime = QTime(8, 30);
+        original.needAverageCal = false;
+        AttendanceRecord pending = original;
+        pending.state = RecordState::Pending;
+        pending.departureTime = { };
+        const QMap<QDate, AttendanceRecord> existing { { options.first, original },
+                                                       { today.addDays(-1), pending },
+                                                       { today, original } };
+        options.mode = BatchAttendance::Mode::Modify;
+        expect(BatchAttendance::plan(options, today, { }, existing, { })->isEmpty(),
+               "ignore unchanged and pending records");
+        options.departure = QTime(1, 30);
+        expect(!BatchAttendance::plan(options, today, { }, existing, { }), "reject reversed shift");
+        options.nextDay = true;
+        const auto changes = BatchAttendance::plan(options, today, { }, existing, { });
+        expect(changes && changes->size() == 1 && changes->first().before == original &&
+                   changes->first().after.nextDay && changes->first().after.schedule == original.schedule &&
+                   !changes->first().after.needAverageCal,
+               "overwrite only times and preserve options");
+        options.first = today.addDays(1);
+        options.last = today;
+        expect(!BatchAttendance::plan(options, today, { }, { }, { }), "reject reversed dates");
+        options.last = today.addDays(2);
+        expect(!BatchAttendance::plan(options, today, { }, { }, { }), "reject mixed months");
     }
 
     void testYear()
@@ -42,6 +89,7 @@ namespace {
 
 int main()
 {
+    testBatch();
     testYear();
     return failures ? 1 : 0;
 }

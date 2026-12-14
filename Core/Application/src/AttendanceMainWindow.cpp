@@ -10,7 +10,7 @@
 #include "Widgets/MonthlyStatisticsPanel.h"
 #include "Widgets/TodayAttendancePanel.h"
 #include "Widgets/AnnualStatisticsDialog.h"
-#include "Widgets/AttendanceTools.h"
+#include "Widgets/BatchEditDialog.h"
 
 #include <QApplication>
 #include <QFileDialog>
@@ -192,7 +192,7 @@ void AttendanceMainWindow::setupUi()
     mainLayout->addLayout(toolbar);
     connect(batch, &QPushButton::clicked, this, [this]() {
         const QDate first(m_calendar->yearShown(), m_calendar->monthShown(), 1);
-        if (AttendanceTools::editRange(this, first, m_settings->settings().schedule)) {
+        if (BatchEditDialog::open(this, first, m_settings->settings().schedule, m_batchAttendance)) {
             reloadAttendance();
         }
     });

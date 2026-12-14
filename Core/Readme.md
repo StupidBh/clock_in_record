@@ -19,7 +19,7 @@
   在日期格显示打卡时间和目标统计标记，并提供右键删除入口。[Application/](Application/) · [Calendar/](Calendar/)
 - `TimeSettingDialog` 编辑当天记录并预览计算结果。`AttendanceSettings` 通过 `QSettings`
   保存全局设置和每条记录的作息快照，负责旧格式迁移，并在活动存储槽损坏时尝试从备用槽恢复。[Settings/](Settings/)
-- `TodayAttendancePanel` 管理打卡和托盘提醒，`MonthlyStatisticsPanel` 展示统计与抵扣明细，`AttendanceTools` 和
+- `TodayAttendancePanel` 管理打卡和托盘提醒，`MonthlyStatisticsPanel` 展示统计与抵扣明细，`BatchEditDialog` 和
   `AnnualStatisticsDialog` 分别展示批量编辑与年报。
   `CollapsibleGroupBox`
   展开和收起单日作息详情。全局设置由主窗口的独立对话框维护，关闭时写入待保存的有效修改或恢复已保存设置。[Widgets/](Widgets/)
@@ -27,6 +27,13 @@
   `buildAnnualReport` 按月调用 `buildMonthlyReport`，合计各月结算后的值，分别记录实际工时和加班的峰值。
   `AttendanceFormatter` 根据计算结果生成界面文本，`MonthlyCsv` 将同一份月报写成 CSV
   明细和合计。[Attendance/src/](Attendance/src/)
+
+## 批量操作与备份
+
+- `AttendanceRecords` 统一负责创建记录、设置日期类型和校验记录。[BatchAttendance](Settings/BatchAttendance.h) 在
+  `Attendance::Core` 中管理批量编辑。
+  `plan` 只使用传入的日期、作息和记录生成计划，过滤未授权的今日及未来打卡、损坏记录、状态不匹配和无变化的日期。
+  `apply` 在写入前比对预览快照，只记住最近一批成功写入的日期。`undo` 按完整记录比对，冲突跳过，写入失败可重试。历史仅保存在主窗口内存中。
 
 ## 工时与统计口径
 
