@@ -115,9 +115,10 @@ namespace {
                 }
             }
             plan = preview(local, incoming, options);
-            auto note = options.mode == Mode::Full
-                            ? u"完整恢复会删除备份中不存在的日期，并替换全局设置、模板、调休流水和托盘提醒。"_s
-                            : u"保留本机设置。仅勾选的冲突日期或指定范围内的同日记录会被覆盖。"_s;
+            auto note =
+                options.mode == Mode::Full
+                    ? u"完整恢复会删除备份中不存在的日期，并替换全局设置、模板、排班、费率、年假、调休流水和托盘提醒。"_s
+                    : u"保留本机设置。仅勾选的冲突日期或指定范围内的同日记录会被覆盖。"_s;
             if (!plan.overlaps.isEmpty()) {
                 note += u'\n' + ShiftWarnings::summary(plan.overlaps);
             }
@@ -168,7 +169,9 @@ bool BackupDialog::open(QWidget* parent)
     QDialog dialog(parent);
     dialog.setWindowTitle(u"数据管理"_s);
     auto* layout = new QVBoxLayout(&dialog);
-    auto* hint = new QLabel(u"备份包括全部考勤、作息、统计规则和托盘提醒。\nJSON 文件未加密，请妥善保管。"_s);
+    auto* hint = new QLabel(
+        u"备份包括全部考勤、作息、统计规则和托盘提醒。\n含排班、时薪、年假和调休等个人数据，JSON 未加密，请妥善保管。"_s);
+    hint->setWordWrap(true);
     layout->addWidget(hint);
     const auto root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     const auto folder = root.isEmpty() ? QString() : QDir(root).filePath(u"Backups"_s);

@@ -2,6 +2,7 @@
 #include <QDate>
 #include <QStringList>
 #include <QTime>
+#include <optional>
 
 [[nodiscard]] inline bool isWeekend(const QDate& date)
 {
@@ -70,6 +71,16 @@ struct AttendanceRecord
     bool nextDay = false;
     DayDetails details;
     bool operator==(const AttendanceRecord&) const = default;
+};
+
+struct ShiftCycle
+{
+    QDate first, last;
+    // Null entries are rest days. Working entries are snapshots, not template names.
+    QList<std::optional<WorkSchedule>> days;
+    bool operator==(const ShiftCycle&) const = default;
+
+    [[nodiscard]] bool covers(QDate date) const { return !days.isEmpty() && date >= first && date <= last; }
 };
 
 namespace AttendanceRecords {

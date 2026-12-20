@@ -13,7 +13,7 @@
 #include <functional>
 
 namespace AttendanceSettings {
-    inline constexpr int CurrentStorageVersion = 4;
+    inline constexpr int CurrentStorageVersion = 5;
 
     struct GlobalSettings
     {

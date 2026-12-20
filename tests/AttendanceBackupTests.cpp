@@ -217,8 +217,11 @@ namespace {
             expect(AttendanceBackup::read(path).has_value() == valid, label);
         };
         auto copy = root;
-        copy.insert(u"backupVersion"_s, 3);
+        copy.insert(u"backupVersion"_s, 4);
         reject(copy, "unknown backup version");
+        copy[u"backupVersion"_s] = 2;
+        copy[u"storageVersion"_s] = 4;
+        reject(copy, "v2 backup accepted", true);
         copy[u"backupVersion"_s] = 1;
         copy[u"storageVersion"_s] = 3;
         QJsonArray legacy;

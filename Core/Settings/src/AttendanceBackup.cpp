@@ -40,8 +40,9 @@ namespace {
                  timeValue(s[u"mealSubsidy"_s]) };
     }
 
-    QJsonObject encode(const Snapshot& data, bool legacy = false)
+    QJsonObject encode(const Snapshot& data, int version = 3)
     {
+        const bool legacy = version == 1;
         QJsonArray records;
         for (const auto& [date, record] : data.records.asKeyValueRange()) {
             const QJsonValue details = legacy ? QJsonValue::Undefined : QJsonValue(DetailCodec::encode(record.details));
@@ -65,8 +66,11 @@ namespace {
                                    { u"targetOvertimeMinutes"_s, settings.targetOvertimeMinutes },
                                    { u"plan"_s, plan },
                                    { u"reminders"_s, data.reminders } };
-        return { { u"backupVersion"_s, legacy ? 1 : 2 },
-                 { u"storageVersion"_s, legacy ? 3 : AttendanceSettings::CurrentStorageVersion },
+        return { { u"backupVersion"_s, version },
+                 { u"storageVersion"_s,
+                   version == 1   ? 3
+                   : version == 2 ? 4
+                                  : AttendanceSettings::CurrentStorageVersion },
                  { u"settings"_s, global },
                  { u"records"_s, records } };
     }
@@ -95,9 +99,9 @@ namespace {
 
     ReadResult decode(QJsonObject root)
     {
-        const bool legacy = root[u"backupVersion"_s].toInt() == 1 && root[u"storageVersion"_s].toInt() == 3;
-        if (!legacy && (root[u"backupVersion"_s].toInt() != 2 ||
-                        root[u"storageVersion"_s].toInt() != AttendanceSettings::CurrentStorageVersion)) {
+        const int version = root[u"backupVersion"_s].toInt();
+        const bool legacy = version == 1;
+        if (version < 1 || version > 3 || root[u"storageVersion"_s].toInt() != version + 2) {
             return std::unexpected(u"无法识别备份格式或版本。"_s);
         }
         const auto checksum = root.take(u"sha256"_s).toString();
@@ -141,7 +145,7 @@ namespace {
             data.records.insert(date, record);
         }
         // Canonical round trip also rejects missing fields, implicit JSON conversions and duplicate dates.
-        if (!valid(data) || encode(data, legacy) != root) {
+        if (!valid(data) || (version < 3 && data.settings.plan.hasPolicy()) || encode(data, version) != root) {
             return std::unexpected(u"备份中的设置、日期或打卡记录无效。"_s);
         }
         return data;

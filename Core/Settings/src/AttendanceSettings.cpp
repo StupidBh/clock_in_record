@@ -687,8 +687,8 @@ namespace AttendanceSettings {
         if (versionOk && storedVersion == CurrentStorageVersion) {
             return true;
         }
-        if (versionOk && storedVersion >= 1 && storedVersion <= 3) {
-            // Existing slots need no rewrite; v4 adds optional, explicitly marked detail blocks.
+        if (versionOk && storedVersion >= 1 && storedVersion < CurrentStorageVersion) {
+            // Existing slots need no rewrite; new profile fields are optional.
             settings.setValue(StorageVersionKey, CurrentStorageVersion);
             return syncSuccessfully(settings);
         }
