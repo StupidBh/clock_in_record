@@ -4,11 +4,13 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <utility>
+
 using namespace Qt::StringLiterals;
 
-CollapsibleGroupBox::CollapsibleGroupBox(const QString& title, QWidget* parent) :
+CollapsibleGroupBox::CollapsibleGroupBox(QString title, QWidget* parent) :
     QWidget(parent),
-    m_title(title)
+    m_title(std::move(title))
 {
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
@@ -41,7 +43,7 @@ void CollapsibleGroupBox::setContentLayout(QLayout* layout)
     m_contentWidget->setLayout(layout);
 }
 
-void CollapsibleGroupBox::toggle(bool checked)
+void CollapsibleGroupBox::toggle(const bool checked)
 {
     setSizePolicy(QSizePolicy::Preferred, checked ? QSizePolicy::Expanding : QSizePolicy::Fixed);
     if (parentWidget() && parentWidget()->layout()) {

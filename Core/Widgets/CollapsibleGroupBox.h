@@ -9,7 +9,7 @@ class CollapsibleGroupBox final : public QWidget {
     Q_OBJECT
 
 public:
-    explicit CollapsibleGroupBox(const QString& title, QWidget* parent = nullptr);
+    explicit CollapsibleGroupBox(QString title, QWidget* parent = nullptr);
 
     void setContentLayout(QLayout* layout);
 
