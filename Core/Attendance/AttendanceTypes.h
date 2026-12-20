@@ -1,5 +1,6 @@
 #pragma once
 #include <QDate>
+#include <QStringList>
 #include <QTime>
 
 [[nodiscard]] inline bool isWeekend(const QDate& date)
@@ -40,6 +41,23 @@ enum class RecordState
     return type == DayType::Automatic ? !isWeekend(date) : type == DayType::Workday;
 }
 
+// Half-open intervals measured from midnight on the arrival date.
+struct MinuteRange
+{
+    int start;
+    int end;
+    bool operator==(const MinuteRange&) const = default;
+};
+
+struct DayDetails
+{
+    QList<MinuteRange> gaps; // Each departure and subsequent return, in chronological order.
+    QList<MinuteRange> leave;
+    QString note;
+    QStringList tags;
+    bool operator==(const DayDetails&) const = default;
+};
+
 struct AttendanceRecord
 {
     WorkSchedule schedule;
@@ -50,6 +68,7 @@ struct AttendanceRecord
     DayType dayType = DayType::Automatic;
     RecordState state = RecordState::Complete;
     bool nextDay = false;
+    DayDetails details;
     bool operator==(const AttendanceRecord&) const = default;
 };
 
@@ -57,6 +76,8 @@ namespace AttendanceRecords {
     [[nodiscard]] AttendanceRecord createRecord(const QDate& date, const WorkSchedule& schedule);
     [[nodiscard]] WorkSchedule scheduleForPunch(const AttendanceRecord& record, const WorkSchedule& current);
     void setDayType(AttendanceRecord& record, QDate date, DayType type);
+    [[nodiscard]] bool validIntervals(const AttendanceRecord& record);
+    [[nodiscard]] QList<MinuteRange> punchIntervals(const AttendanceRecord& record);
     [[nodiscard]] bool validRecord(QDate date, const AttendanceRecord& record);
 }
 
@@ -70,4 +91,5 @@ struct WorkTimeResult
     int overtimeMinutes = 0;     // 加班时间（分钟）
     int missingWorkMinutes = 0;  // 标准工作时段内缺少的工作时间（分钟）
     int totalBreakMinutes = 0;   // 总休息时间（分钟）
+    int leaveMinutes = 0;
 };

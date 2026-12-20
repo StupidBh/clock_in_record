@@ -12,7 +12,7 @@
 #include <functional>
 
 namespace AttendanceSettings {
-    inline constexpr int CurrentStorageVersion = 3;
+    inline constexpr int CurrentStorageVersion = 4;
 
     struct GlobalSettings
     {
@@ -63,6 +63,7 @@ namespace AttendanceSettings {
     using ConfirmOverlaps = std::function<bool(const QList<ShiftOverlap>&)>;
     [[nodiscard]] bool
         punchIn(QSettings& settings, QDateTime now, const WorkSchedule& schedule, const ConfirmOverlaps& confirm = { });
+    [[nodiscard]] bool resume(QSettings& settings, QDateTime now, const ConfirmOverlaps& confirm = { });
     [[nodiscard]] bool punchOut(QSettings& settings, QDate date, QDateTime now, const ConfirmOverlaps& confirm = { });
     [[nodiscard]] RecordReadResult
         loadRecord(const QSettings& settings, const QDate& date, const WorkSchedule& scheduleFallback);

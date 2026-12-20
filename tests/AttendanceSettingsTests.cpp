@@ -126,7 +126,7 @@ namespace {
                    settings.value(activeSlotGroup(settings, legacyGroup) + u"/complete"_s).toBool());
         expectTrue("interrupted record completion marker",
                    settings.value(activeSlotGroup(settings, interruptedGroup) + u"/complete"_s).toBool());
-        expectEqual("record storage version", settings.value(u"metadata/storageVersion"_s).toInt(), 3);
+        expectEqual("record storage version", settings.value(u"metadata/storageVersion"_s).toInt(), 4);
         const auto migratedInterruptedRecord =
             AttendanceSettings::loadRecord(settings, interruptedDate, loadedGlobalSettings.schedule);
         expectTrue("interrupted record loads after migration", migratedInterruptedRecord.has_value());
@@ -229,7 +229,7 @@ namespace {
                     AttendanceSettings::loadRecord(settings, corruptLegacyDate, WorkSchedule { }).has_value());
         expectTrue("corrupt committed date does not block migration",
                    AttendanceSettings::migrateLegacyRecords(settings, WorkSchedule { }));
-        expectEqual("migration publishes version", settings.value(u"metadata/storageVersion"_s).toInt(), 3);
+        expectEqual("migration publishes version", settings.value(u"metadata/storageVersion"_s).toInt(), 4);
         expectTrue("corrupt committed date remains visible",
                    AttendanceSettings::loadMonth(QSettings { }, corruptLegacyDate, { })
                        .corruptDates.contains(corruptLegacyDate));
@@ -254,7 +254,7 @@ namespace {
         const QDateTime start(QDate(2026, 6, 1), QTime(9, 0));
         expectTrue("unrelated punch migrates healthy dates", AttendanceSettings::punchIn(settings, start, { }));
         QSettings reopened;
-        expectEqual("version protects new punch", reopened.value(u"metadata/storageVersion"_s).toInt(), 3);
+        expectEqual("version protects new punch", reopened.value(u"metadata/storageVersion"_s).toInt(), 4);
         const auto pending = AttendanceSettings::loadRecord(reopened, start.date(), { });
         expectTrue("pending punch reopens", pending && pending->state == RecordState::Pending);
         const auto month = AttendanceSettings::loadMonth(reopened, damaged, { });
@@ -723,7 +723,7 @@ int main(int argc, char* argv[])
     expectTrue("adjusted weekend is workday", marker.needAverageCal && !marker.allWorkIsOvertime);
 
     const QDate futureDate(2026, 6, 1);
-    settings.setValue(u"metadata/storageVersion"_s, 4);
+    settings.setValue(u"metadata/storageVersion"_s, 5);
     settings.setValue(u"2026-06-01/futureField"_s, 42);
     const auto keys = settings.allKeys();
     expectTrue("detect newer version", AttendanceSettings::hasNewerStorageVersion(settings));
@@ -733,7 +733,7 @@ int main(int argc, char* argv[])
     expectFalse("future migration protected", AttendanceSettings::migrateLegacyRecords(settings, { }));
     expectTrue("future keys preserved",
                keys == settings.allKeys() && settings.value(u"2026-06-01/futureField"_s).toInt() == 42 &&
-                   settings.value(u"metadata/storageVersion"_s).toInt() == 4);
+                   settings.value(u"metadata/storageVersion"_s).toInt() == 5);
 
     return failures == 0 ? 0 : 1;
 }

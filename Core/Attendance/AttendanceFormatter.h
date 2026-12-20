@@ -8,6 +8,8 @@
 
 namespace AttendanceFormatter {
     [[nodiscard]] QString formatMinutes(int minutes);
+    [[nodiscard]] QString ranges(const QList<MinuteRange>& intervals);
+    [[nodiscard]] QStringList dayDetails(const DayDetails& details);
     [[nodiscard]] QString dayTypeName(DayType type);
     [[nodiscard]] QString departureText(const AttendanceRecord& record);
     [[nodiscard]] QString forecastTime(std::optional<int> minutes);

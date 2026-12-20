@@ -18,6 +18,36 @@ namespace AttendanceFormatter {
         return u"%1%2小时%3分钟"_s.arg(sign).arg(hours).arg(remainingMinutes);
     }
 
+    QString ranges(const QList<MinuteRange>& intervals)
+    {
+        const auto clock = [](int minute) {
+            return u"%1:%2"_s.arg(minute / 60, 2, 10, u'0').arg(minute % 60, 2, 10, u'0');
+        };
+        QStringList items;
+        for (const auto [start, end] : intervals) {
+            items << clock(start) + u'-' + clock(end);
+        }
+        return items.join(u", "_s);
+    }
+
+    QStringList dayDetails(const DayDetails& details)
+    {
+        QStringList result;
+        if (!details.gaps.isEmpty()) {
+            result << u"离岗：" + ranges(details.gaps);
+        }
+        if (!details.leave.isEmpty()) {
+            result << u"请假：" + ranges(details.leave);
+        }
+        if (!details.note.isEmpty()) {
+            result << u"备注：" + details.note;
+        }
+        if (!details.tags.isEmpty()) {
+            result << u"标签：" + details.tags.join(u'、');
+        }
+        return result;
+    }
+
     QString dayTypeName(DayType type)
     {
         switch (type) {

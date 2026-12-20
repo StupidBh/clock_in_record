@@ -61,7 +61,8 @@ namespace {
     {
         const int arrival = day.arrivalTime.msecsSinceStartOfDay() / 60000;
         day.state = RecordState::Complete;
-        int lo = arrival + 1, hi = arrival + 1441;
+        int lo = (day.details.gaps.isEmpty() ? arrival : day.details.gaps.last().end) + 1;
+        int hi = arrival + 1441;
         while (lo < hi) {
             const int mid = (lo + hi) / 2;
             day.nextDay = mid >= 1440;
@@ -103,10 +104,18 @@ namespace AttendanceStatistics {
                 !AttendanceRecords::validRecord(next, *second) || second->arrivalTime >= first.departureTime) {
                 continue;
             }
-            const bool pending = second->state == RecordState::Pending;
-            const auto end =
-                pending || second->nextDay ? first.departureTime : qMin(first.departureTime, second->departureTime);
-            result.append({ next, second->arrivalTime, end, pending });
+            const auto spans = AttendanceRecords::punchIntervals(*second);
+            for (const auto& a : AttendanceRecords::punchIntervals(first)) {
+                for (const auto& b : spans) {
+                    const int start = qMax(a.start - 1440, b.start);
+                    const int end = qMin(a.end - 1440, b.end);
+                    if (start < end) {
+                        const bool pending = second->state == RecordState::Pending && b == spans.last();
+                        result.append(
+                            { next, QTime(0, 0).addSecs(start * 60), QTime(0, 0).addSecs(end * 60), pending });
+                    }
+                }
+            }
         }
         return result;
     }

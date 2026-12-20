@@ -23,15 +23,73 @@ namespace AttendanceRecords {
         record.allWorkIsOvertime = type == DayType::Holiday || type == DayType::Rest;
     }
 
+    bool validIntervals(const AttendanceRecord& record)
+    {
+        const auto& [gaps, leave, note, tags] = record.details;
+        if (gaps.size() > 32 || leave.size() > 32 ||
+            (record.state == RecordState::Marker && (!gaps.isEmpty() || !leave.isEmpty())) ||
+            (record.allWorkIsOvertime && !leave.isEmpty())) {
+            return false;
+        }
+        const int arrival = record.arrivalTime.msecsSinceStartOfDay() / 60000;
+        const int limit = record.state == RecordState::Pending
+                              ? arrival + 1440
+                              : record.departureTime.msecsSinceStartOfDay() / 60000 + (record.nextDay ? 1440 : 0);
+        int cursor = arrival;
+        for (const auto [start, end] : gaps) {
+            if (start <= cursor || end <= start || end >= limit) {
+                return false;
+            }
+            cursor = end;
+        }
+        cursor = record.schedule.workStartTime.msecsSinceStartOfDay() / 60000;
+        for (const auto [start, end] : leave) {
+            if (start < cursor || end <= start || end > record.schedule.workEndTime.msecsSinceStartOfDay() / 60000) {
+                return false;
+            }
+            cursor = end;
+        }
+        return true;
+    }
+
+    QList<MinuteRange> punchIntervals(const AttendanceRecord& record)
+    {
+        QList<MinuteRange> spans;
+        if (record.state == RecordState::Marker) {
+            return spans;
+        }
+        int cursor = record.arrivalTime.msecsSinceStartOfDay() / 60000;
+        for (const auto [start, end] : record.details.gaps) {
+            spans.append({ cursor, start });
+            cursor = end;
+        }
+        const int last = record.state == RecordState::Pending
+                             ? record.arrivalTime.msecsSinceStartOfDay() / 60000 + 1440
+                             : record.departureTime.msecsSinceStartOfDay() / 60000 + (record.nextDay ? 1440 : 0);
+        spans.append({ cursor, last });
+        return spans;
+    }
+
     bool validRecord(QDate date, const AttendanceRecord& record)
     {
         if (!WorkTimeCalculator::hasValidSchedule(record.schedule) || record.dayType < DayType::Automatic ||
             record.dayType > DayType::Leave || (record.allWorkIsOvertime && isWorkday(date, record.dayType))) {
             return false;
         }
+        const auto& details = record.details;
+        if (!validIntervals(record) || details.note.size() > 500 || details.note.contains(u'\n') ||
+            details.note.contains(u'\r') || details.tags.size() > 16) {
+            return false;
+        }
+        for (const auto& tag : details.tags) {
+            if (tag.trimmed().isEmpty() || tag != tag.trimmed() || tag.size() > 32 || tag.contains(u',') ||
+                tag.contains(u'，') || tag.contains(u'\n') || tag.contains(u'\r') || details.tags.count(tag) > 1) {
+                return false;
+            }
+        }
         if (record.state == RecordState::Marker) {
-            return record.dayType != DayType::Automatic && !record.arrivalTime.isValid() &&
-                   !record.departureTime.isValid() && !record.nextDay;
+            return (record.dayType != DayType::Automatic || details != DayDetails { }) &&
+                   !record.arrivalTime.isValid() && !record.departureTime.isValid() && !record.nextDay;
         }
         if (record.state == RecordState::Pending) {
             return record.dayType != DayType::Leave && record.arrivalTime.isValid() &&

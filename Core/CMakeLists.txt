@@ -30,6 +30,7 @@ target_sources(attendance_core
         Settings/src/AttendanceBackup.cpp
         Settings/src/AttendanceSettings.cpp
         Settings/src/BatchAttendance.cpp
+        Settings/src/DetailCodec.cpp
         Settings/src/GlobalSettingsDialog.cpp
         Settings/src/TimeSettingDialog.cpp
         Widgets/src/AnnualStatisticsDialog.cpp
@@ -53,6 +54,7 @@ target_sources(attendance_core
         Settings/AttendanceBackup.h
         Settings/AttendanceSettings.h
         Settings/BatchAttendance.h
+        Settings/DetailCodec.h
         Settings/GlobalSettingsDialog.h
         Settings/TimeSettingDialog.h
         Widgets/AnnualStatisticsDialog.h

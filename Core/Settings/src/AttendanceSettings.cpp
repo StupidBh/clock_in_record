@@ -1,5 +1,7 @@
 #include "Settings/AttendanceSettings.h"
 #include "Attendance/WorkTimeCalculator.h"
+#include "Settings/DetailCodec.h"
+#include <QJsonDocument>
 
 #include <QLatin1StringView>
 
@@ -161,6 +163,11 @@ namespace {
         settings.setValue(groupKey(group, "dayType"_L1), static_cast<int>(record.dayType));
         settings.setValue(groupKey(group, "state"_L1), static_cast<int>(record.state));
         settings.setValue(groupKey(group, "nextDay"_L1), record.nextDay);
+        if (record.details != DayDetails { }) {
+            settings.setValue(groupKey(group, "extended"_L1), true);
+            settings.setValue(groupKey(group, "details"_L1),
+                              QJsonDocument(DetailCodec::encode(record.details)).toJson(QJsonDocument::Compact));
+        }
         writeTime(settings, groupKey(group, "arrival"_L1), record.arrivalTime);
         writeTime(settings, groupKey(group, "departure"_L1), record.departureTime);
         saveSchedule(settings, group, record.schedule);
@@ -204,6 +211,15 @@ namespace {
                 return std::nullopt;
             }
             record.nextDay = *overnight;
+        }
+        const auto extended = settings.value(groupKey(storedGroup, "extended"_L1));
+        const auto payload = settings.value(groupKey(storedGroup, "details"_L1));
+        if (extended.isValid() || payload.isValid()) {
+            const auto details = DetailCodec::decode(QJsonDocument::fromJson(payload.toByteArray()).object());
+            if (!hasV3Fields || parseBool(extended) != true || !details) {
+                return std::nullopt;
+            }
+            record.details = *details;
         }
         if (!AttendanceRecords::validRecord(date, record)) {
             return std::nullopt;
@@ -487,6 +503,19 @@ namespace AttendanceSettings {
         return savePunch(settings, date, record, confirm);
     }
 
+    bool resume(QSettings& settings, QDateTime now, const ConfirmOverlaps& confirm)
+    {
+        auto record = loadRecord(settings, now.date(), { });
+        if (!now.isValid() || !record || record->state != RecordState::Complete || record->nextDay) {
+            return false;
+        }
+        record->details.gaps.append(
+            { record->departureTime.msecsSinceStartOfDay() / 60000, now.time().msecsSinceStartOfDay() / 60000 });
+        record->departureTime = { };
+        record->state = RecordState::Pending;
+        return savePunch(settings, now.date(), *record, confirm);
+    }
+
     bool punchOut(QSettings& settings, QDate date, QDateTime now, const ConfirmOverlaps& confirm)
     {
         auto record = loadRecord(settings, date, { });
@@ -556,7 +585,7 @@ namespace AttendanceSettings {
 
         // Publish the version before any record an older client would misinterpret.
         if ((record.allWorkIsOvertime || record.state != RecordState::Complete ||
-             record.dayType != DayType::Automatic || record.nextDay) &&
+             record.dayType != DayType::Automatic || record.nextDay || record.details != DayDetails { }) &&
             settings.value(StorageVersionKey).toInt() != CurrentStorageVersion &&
             !migrateLegacyRecords(settings, loadGlobalSettings(settings).schedule)) {
             return false;
@@ -594,8 +623,8 @@ namespace AttendanceSettings {
         if (versionOk && storedVersion == CurrentStorageVersion) {
             return true;
         }
-        if (versionOk && (storedVersion == 1 || storedVersion == 2)) {
-            // Versions 1 and 2 are complete same-day records with automatic day type.
+        if (versionOk && storedVersion >= 1 && storedVersion <= 3) {
+            // Existing slots need no rewrite; v4 adds optional, explicitly marked detail blocks.
             settings.setValue(StorageVersionKey, CurrentStorageVersion);
             return syncSuccessfully(settings);
         }

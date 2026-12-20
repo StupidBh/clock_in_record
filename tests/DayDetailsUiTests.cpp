@@ -1,0 +1,78 @@
+#include "UiTest.h"
+#include "Attendance/MonthlyCsv.h"
+#include "Attendance/WorkTimeCalculator.h"
+#include "Settings/AttendanceBackup.h"
+#include "Settings/TimeSettingDialog.h"
+#include <QDialogButtonBox>
+#include <QLineEdit>
+#include <QPushButton>
+
+using namespace UiTest;
+using namespace AttendanceSettings;
+
+namespace {
+    void splitShift()
+    {
+        QSettings store;
+        store.clear();
+        const QDate date(2026, 6, 1);
+        store.setValue(u"metadata/storageVersion"_s, 3);
+        expectTrue("upgrade v3", migrateLegacyRecords(store, { }));
+        expectTrue("start", punchIn(store, { date, QTime(9, 0) }, { }));
+        expectTrue("first end", punchOut(store, date, { date, QTime(12, 0) }));
+        expectFalse("resume must be later", resume(store, { date, QTime(12, 0) }));
+        expectTrue("resume", resume(store, { date, QTime(14, 0) }));
+        const auto pending = loadRecord(QSettings { }, date, { });
+        expectTrue("two spans pending", pending && pending->details.gaps == QList<MinuteRange> { { 720, 840 } });
+        expectFalse("no empty segment", punchOut(store, date, { date, QTime(14, 0) }));
+        expectTrue("last end", punchOut(store, date, { date, QTime(18, 0) }));
+        TimeSettingDialog dialog(date);
+        dialog.show();
+        QTimer::singleShot(0, &dialog, []() {
+            auto* form = QApplication::activeModalWidget();
+            auto* gaps = form->findChild<QLineEdit*>(u"gaps"_s);
+            expectTrue("edit gaps", gaps->text() == u"12:00-14:00");
+            form->findChild<QLineEdit*>(u"leave"_s)->setText(u"11:30-14:30"_s);
+            form->findChild<QLineEdit*>(u"note"_s)->setText(u"=test,\"A\""_s);
+            form->findChild<QLineEdit*>(u"tags"_s)->setText(u"外出，会议,外出"_s);
+            form->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        dialog.findChild<QPushButton*>(u"dayDetails"_s)->click();
+        const auto day = dialog.record();
+        const auto work = WorkTimeCalculator::calculateWorkTimeResult(day);
+        expectTrue("break and gaps deducted once",
+                   work.standardWorkMinutes == 360 && work.actualWorkMinutes == 360 && !work.missingWorkMinutes &&
+                       work.leaveMinutes == 120 && day.details.tags.size() == 2);
+        dialog.findChild<QPushButton*>(u"primaryButton"_s)->click();
+        expectTrue("reopen day", loadRecord(QSettings { }, date, { }) == day);
+        const auto csv = MonthlyCsv::render(date, { { date, day } }, { }, false, false, 0);
+        expectTrue("label and escape note", csv.contains(u"备注：=test,\"\"A\"\""_s.toUtf8()));
+        QTemporaryDir dir;
+        const auto backup = AttendanceBackup::capture(store);
+        const auto file = dir.filePath(u"details.json"_s);
+        expectTrue("backup round trip",
+                   backup && AttendanceBackup::write(file, *backup) && AttendanceBackup::read(file) == *backup);
+        const auto group = date.toString(Qt::ISODate);
+        const int slot = store.value(group + u"/activeSlot").toInt();
+        store.remove(group + u"/slots/%1/details"_s.arg(slot));
+        store.sync();
+        const auto fallback = loadRecord(QSettings { }, date, { });
+        expectTrue("interrupted detail falls back", fallback && fallback->details.note.isEmpty());
+        auto invalid = day;
+        invalid.details.gaps.append({ 800, 900 });
+        expectFalse("overlapping gaps", saveRecord(store, date, invalid));
+        auto night = day;
+        night.arrivalTime = QTime(22, 0);
+        night.departureTime = QTime(4, 0);
+        night.nextDay = true;
+        night.details = { .gaps = { { 1440, 1560 } } };
+        auto next = AttendanceRecord { .arrivalTime = QTime(0, 0), .departureTime = QTime(2, 0) };
+        const QMap<QDate, AttendanceRecord> shifts { { date, night }, { date.addDays(1), next } };
+        expectTrue("no conflict inside gap", AttendanceStatistics::shiftOverlaps(shifts, { date }).isEmpty());
+    }
+} // namespace
+
+int main(int argc, char* argv[])
+{
+    return run(argc, argv, u"DayDetailsUiTests"_s, { splitShift });
+}

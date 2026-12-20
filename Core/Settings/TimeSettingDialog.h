@@ -25,6 +25,7 @@ public:
 
 private slots:
     void calculateWorkTime() const;
+    void editDetails();
     void deleteAndClose();
     void saveAndClose();
 
@@ -33,6 +34,8 @@ private:
     void loadRecord(QVBoxLayout& resultLayout);
 
     QDate m_date;
+    DayDetails m_details;
+    QPushButton* m_detailsButton = nullptr;
     QComboBox* m_dayType = nullptr;
     QComboBox* m_state = nullptr;
     QCheckBox* m_nextDay = nullptr;

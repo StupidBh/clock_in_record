@@ -16,15 +16,21 @@ CalendarAttendanceData CalendarPresentation::describe(const AttendanceRecord& re
 {
     CalendarAttendanceData cell;
     const auto type = AttendanceFormatter::dayTypeName(record.dayType);
+    const auto extra = AttendanceFormatter::dayDetails(record.details);
+    const auto summary = extra.isEmpty() ? QString() : u'\n' + extra.join(u'\n');
     if (record.state == RecordState::Marker) {
-        cell.primary = cell.compact = cell.details = type;
+        cell.primary = cell.compact = record.dayType == DayType::Automatic ? u"备忘"_s : type;
+        cell.details = cell.primary + summary;
         cell.tone = DayTone::Marker;
         return cell;
     }
     cell.nextDay = record.nextDay;
     cell.primary = record.arrivalTime.toString(u"HH:mm"_s);
     cell.secondary = AttendanceFormatter::departureText(record);
-    cell.details = cell.primary + u" — " + cell.secondary;
+    cell.details = cell.primary + u" — " + cell.secondary + summary;
+    if (!extra.isEmpty()) {
+        cell.badge += u"注";
+    }
     if (record.dayType != DayType::Automatic) {
         cell.details += u" · " + type;
         cell.badge += type.left(2);

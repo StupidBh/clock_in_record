@@ -50,6 +50,7 @@ namespace WorkTimeCalculator {
     {
         return record.state == RecordState::Complete && record.dayType != DayType::Leave &&
                record.arrivalTime.isValid() && record.departureTime.isValid() &&
+               AttendanceRecords::validIntervals(record) &&
                (record.nextDay ? minute(record.departureTime) <= minute(record.arrivalTime)
                                : minute(record.departureTime) > minute(record.arrivalTime));
     }
@@ -70,20 +71,38 @@ namespace WorkTimeCalculator {
         // Anchor the standard shift to the arrival date. Only the breaks repeat after midnight.
         const int arrival = minute(record.arrivalTime);
         const int departure = minute(record.departureTime) + (record.nextDay ? MinutesPerDay : 0);
-        result.totalBreakMinutes = breakMinutes(schedule, arrival, departure);
-        result.actualWorkMinutes = departure - arrival - result.totalBreakMinutes;
+        const int start = minute(schedule.workStartTime);
+        const int end = minute(schedule.workEndTime);
+        const auto leaveMinutes = [&](int from, int to) {
+            int minutes = 0;
+            for (const auto& leave : record.details.leave) {
+                minutes += overlap(from, to, leave.start, leave.end) -
+                           breakMinutes(schedule, std::max(from, leave.start), std::min(to, leave.end));
+            }
+            return minutes;
+        };
+        int covered = 0;
+        for (const auto [from, to] : AttendanceRecords::punchIntervals(record)) {
+            const int rest = breakMinutes(schedule, from, to);
+            const int leave = leaveMinutes(from, to);
+            result.totalBreakMinutes += rest;
+            result.actualWorkMinutes += to - from - rest - leave;
+            covered += overlap(from, to, start, end) -
+                       breakMinutes(schedule, std::max(from, start), std::min(to, end)) - leave;
+        }
         if (record.allWorkIsOvertime) {
             result.overtimeMinutes = result.actualWorkMinutes;
             return result;
         }
 
-        const int start = minute(schedule.workStartTime);
-        const int end = minute(schedule.workEndTime);
         result.lateMinutes = std::max(0, arrival - start);
         result.earlyLeaveMinutes = std::max(0, end - departure);
-        result.standardWorkMinutes = end - start - breakMinutes(schedule, start, end);
-        const int covered = overlap(arrival, departure, start, end) -
-                            breakMinutes(schedule, std::max(arrival, start), std::min(departure, end));
+        for (const auto& leave : record.details.leave) {
+            result.lateMinutes -= overlap(start, arrival, leave.start, leave.end);
+            result.earlyLeaveMinutes -= overlap(departure, end, leave.start, leave.end);
+        }
+        result.leaveMinutes = leaveMinutes(start, end);
+        result.standardWorkMinutes = end - start - breakMinutes(schedule, start, end) - result.leaveMinutes;
         result.missingWorkMinutes = result.standardWorkMinutes - covered;
         result.overtimeMinutes = result.actualWorkMinutes - covered;
         return result;

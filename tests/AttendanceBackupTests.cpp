@@ -204,7 +204,7 @@ namespace {
         file.write(QJsonDocument(tampered).toJson());
         file.close();
         expect(!AttendanceBackup::read(path), "checksum detects removed rows");
-        const auto reject = [&](QJsonObject object, const char* label) {
+        const auto reject = [&](QJsonObject object, const char* label, bool valid = false) {
             object.remove(u"sha256"_s);
             object.insert(
                 u"sha256"_s,
@@ -214,11 +214,21 @@ namespace {
             expect(file.open(QIODevice::WriteOnly), "write fixture");
             file.write(QJsonDocument(object).toJson());
             file.close();
-            expect(!AttendanceBackup::read(path), label);
+            expect(AttendanceBackup::read(path).has_value() == valid, label);
         };
         auto copy = root;
-        copy.insert(u"backupVersion"_s, 2);
+        copy.insert(u"backupVersion"_s, 3);
         reject(copy, "unknown backup version");
+        copy[u"backupVersion"_s] = 1;
+        copy[u"storageVersion"_s] = 3;
+        QJsonArray legacy;
+        for (const auto& entry : root[u"records"_s].toArray()) {
+            auto item = entry.toObject();
+            item.remove(u"details"_s);
+            legacy.append(item);
+        }
+        copy[u"records"_s] = legacy;
+        reject(copy, "legacy backup accepted", true);
         copy = root;
         auto rows = copy[u"records"_s].toArray();
         if (rows.isEmpty()) {

@@ -114,6 +114,13 @@ QByteArray MonthlyCsv::render(const MonthlyReport& report)
             row[CountsTowardTarget] = yesOrNo(day->record.needAverageCal);
             row[MealSubsidy] = yesOrNo(day->countsMeal);
         }
+        if (day && day->record.details != DayDetails { }) {
+            auto details = AttendanceFormatter::dayDetails(day->record.details);
+            if (!row[Note].isEmpty()) {
+                details.prepend(row[Note]);
+            }
+            row[Note] = details.join(u"；"_s);
+        }
         appendRow(csv, row);
     }
 

@@ -164,9 +164,14 @@ void TodayAttendancePanel::updateClock(QDateTime now)
     auto day = stored.value_or(AttendanceRecords::createRecord(m_date, settings.schedule));
     const bool missing = !stored || day.state == RecordState::Marker;
     const bool pending = day.state == RecordState::Pending;
-    m_start->setEnabled(missing && !corrupt && day.dayType != DayType::Leave &&
-                        WorkTimeCalculator::hasValidSchedule(settings.schedule));
-    m_end->setEnabled(pending && minute > day.arrivalTime);
+    const bool resume = stored && day.state == RecordState::Complete && !day.nextDay && minute > day.departureTime &&
+                        day.details.gaps.size() < 32;
+    m_start->setText(resume ? u"再次上班"_s : u"上班打卡"_s);
+    m_start->setEnabled(resume || (missing && !corrupt && day.dayType != DayType::Leave &&
+                                   WorkTimeCalculator::hasValidSchedule(settings.schedule)));
+    m_end->setEnabled(
+        pending && minute > day.arrivalTime &&
+        (day.details.gaps.isEmpty() || minute.msecsSinceStartOfDay() / 60000 > day.details.gaps.last().end));
     m_start->setVisible(m_start->isEnabled());
     m_end->setVisible(pending);
     m_end->setToolTip(m_end->isEnabled() ? QString() : u"下班时间须晚于上班时间"_s);
@@ -194,6 +199,9 @@ void TodayAttendancePanel::updateClock(QDateTime now)
             day.state = RecordState::Complete;
             day.departureTime = minute;
         }
+        if (!day.details.gaps.isEmpty()) {
+            details += u" · %1 段"_s.arg(day.details.gaps.size() + 1);
+        }
         details += u"   ·   工时 " + formatMinutes(WorkTimeCalculator::calculateWorkTimeResult(day).actualWorkMinutes);
     }
     m_status->setText(status);
@@ -202,6 +210,7 @@ void TodayAttendancePanel::updateClock(QDateTime now)
     m_projection->setVisible((pending || canEndYesterday) && !m_projection->text().isEmpty());
     if (m_tray) {
         m_tray->setToolTip((u"今日  "_s + status + u"  " + details).trimmed());
+        m_startAction->setText(m_start->text());
         m_startAction->setEnabled(m_start->isEnabled());
         m_endAction->setEnabled(m_end->isEnabled());
         m_yesterdayEndAction->setVisible(canEndYesterday);
@@ -268,10 +277,15 @@ void TodayAttendancePanel::punch(Punch action)
         cancelled = !ShiftWarnings::confirm(this, overlaps);
         return !cancelled;
     };
-    const bool success =
-        action == Punch::Start
-            ? now.date() == date && AttendanceSettings::punchIn(store, now, m_settings.schedule, confirm)
-            : AttendanceSettings::punchOut(store, date, now, confirm);
+    bool success = false;
+    if (action == Punch::Start && now.date() == date) {
+        success = m_today && m_today->state == RecordState::Complete
+                      ? AttendanceSettings::resume(store, now, confirm)
+                      : AttendanceSettings::punchIn(store, now, m_settings.schedule, confirm);
+    }
+    else if (action != Punch::Start) {
+        success = AttendanceSettings::punchOut(store, date, now, confirm);
+    }
     if (!success && !cancelled) {
         emit activateRequested();
         QMessageBox::warning(this, u"打卡未保存"_s, u"请检查当日记录及存储权限。班次需在 1 分钟到 24 小时之间。"_s);

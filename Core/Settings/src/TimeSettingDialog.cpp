@@ -8,6 +8,10 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLineEdit>
+#include <QRegularExpression>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -27,6 +31,24 @@ using namespace Qt::StringLiterals;
 using namespace AttendanceTheme;
 
 namespace {
+    std::optional<QList<MinuteRange>> parseRanges(QString text)
+    {
+        static const QRegularExpression pattern(uR"(^([0-9]{1,2}):([0-5][0-9])\s*-\s*([0-9]{1,2}):([0-5][0-9])$)"_s);
+        QList<MinuteRange> result;
+        if (text.trimmed().isEmpty()) {
+            return result;
+        }
+        for (const auto& item : text.replace(u'，', u',').split(u',')) {
+            const auto match = pattern.match(item.trimmed());
+            if (!match.hasMatch()) {
+                return std::nullopt;
+            }
+            result.append({ match.captured(1).toInt() * 60 + match.captured(2).toInt(),
+                            match.captured(3).toInt() * 60 + match.captured(4).toInt() });
+        }
+        return result;
+    }
+
     QWidget* createScheduleDetails(const WorkSchedule& schedule)
     {
         const auto timeRange = [](QTime start, QTime end) {
@@ -91,6 +113,11 @@ AttendanceRecord TimeSettingDialog::record() const
     record.departureTime = record.state == RecordState::Complete ? m_departureTimeEdit->time() : QTime();
 
     record.schedule = record.state == RecordState::Marker && m_original ? m_original->schedule : m_schedule;
+    record.details = m_details;
+    if (record.state == RecordState::Marker) {
+        record.details.gaps.clear();
+        record.details.leave.clear();
+    }
     return record;
 }
 
@@ -119,10 +146,13 @@ void TimeSettingDialog::calculateWorkTime() const
     m_needAverageCalCheckBox->setEnabled(!marker);
     m_allWorkIsOvertimeCheckBox->setVisible(!marker && !isWorkday(m_date, currentRecord.dayType));
     const bool invalidTime = complete && !WorkTimeCalculator::hasValidAttendanceRange(currentRecord);
-    const bool missingType = marker && currentRecord.dayType == DayType::Automatic;
+    const bool missingType =
+        marker && currentRecord.dayType == DayType::Automatic && currentRecord.details == DayDetails { };
+    m_detailsButton->setText(currentRecord.details == DayDetails { } ? u"分段 / 请假 / 备注"_s : u"编辑详情 •"_s);
+    m_detailsButton->setToolTip(AttendanceFormatter::dayDetails(currentRecord.details).join(u'\n'));
     setStyleProperty(*m_arrivalTimeEdit, "validationError", invalidTime);
     setStyleProperty(*m_departureTimeEdit, "validationError", invalidTime);
-    m_saveButton->setEnabled(!invalidTime && !missingType && WorkTimeCalculator::hasValidSchedule(m_schedule));
+    m_saveButton->setEnabled(AttendanceRecords::validRecord(m_date, currentRecord));
     m_forecast->clear();
     m_forecast->hide();
     const auto showForecast = [&]() {
@@ -136,6 +166,14 @@ void TimeSettingDialog::calculateWorkTime() const
         m_forecast->setText(lines.join(u'\n'));
         m_forecast->setVisible(!guidance.isEmpty());
     };
+    if (!AttendanceRecords::validIntervals(currentRecord)) {
+        clearMetrics();
+        m_resultLabel->setText(u"分段或请假时段无效"_s);
+        m_resultDetailLabel->setText(u"请检查离岗范围、标准时段和全加班选项。"_s);
+        m_resultDetailLabel->show();
+        setTone(*m_resultLabel, u"warning");
+        return;
+    }
     if (!complete) {
         clearMetrics();
         if (!marker) {
@@ -186,6 +224,12 @@ void TimeSettingDialog::calculateWorkTime() const
     }
 
     QStringList details;
+    if (!currentRecord.details.gaps.isEmpty()) {
+        details << u"%1 段打卡"_s.arg(currentRecord.details.gaps.size() + 1);
+    }
+    if (result.leaveMinutes > 0) {
+        details << u"请假 " + AttendanceFormatter::formatMinutes(result.leaveMinutes);
+    }
     if (result.lateMinutes > 0) {
         details.append(u"迟到 %1"_s.arg(AttendanceFormatter::formatMinutes(result.lateMinutes)));
     }
@@ -197,6 +241,74 @@ void TimeSettingDialog::calculateWorkTime() const
     }
     m_resultDetailLabel->setText(details.join(u" · "_s));
     m_resultDetailLabel->setVisible(!details.isEmpty());
+}
+
+void TimeSettingDialog::editDetails()
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle(u"打卡分段、请假与备注"_s);
+    auto* form = new QFormLayout(&dialog);
+    auto* help = new QLabel(
+        u"首到、末离在上一页设置。离岗填写每次下班到再次上班的区间。\n"
+        u"按时间顺序用逗号分隔，如 10:00-10:30, 12:00-14:00。\n"
+        u"次日 01:00 写作 25:00。请假须在本日标准时段内。"_s);
+    help->setWordWrap(true);
+    form->addRow(help);
+    auto* gaps = new QLineEdit(AttendanceFormatter::ranges(m_details.gaps));
+    auto* leave = new QLineEdit(AttendanceFormatter::ranges(m_details.leave));
+    auto* note = new QLineEdit(m_details.note);
+    auto* tags = new QLineEdit(m_details.tags.join(u", "_s));
+    gaps->setObjectName(u"gaps"_s);
+    leave->setObjectName(u"leave"_s);
+    note->setObjectName(u"note"_s);
+    tags->setObjectName(u"tags"_s);
+    note->setMaxLength(500);
+    tags->setPlaceholderText(u"逗号分隔，最多 16 个，每个 32 字"_s);
+    form->addRow(u"离岗时段"_s, gaps);
+    form->addRow(u"部分请假"_s, leave);
+    form->addRow(u"当日备注"_s, note);
+    form->addRow(u"标签"_s, tags);
+    auto draft = record();
+    const bool marker = draft.state == RecordState::Marker;
+    gaps->setEnabled(!marker);
+    leave->setEnabled(!marker);
+    auto* error = new QLabel();
+    error->setWordWrap(true);
+    setTone(*error, u"warning");
+    form->addRow(error);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
+        const auto breaks = parseRanges(gaps->text());
+        const auto absences = parseRanges(leave->text());
+        if (!breaks || !absences) {
+            error->setText(u"请按 HH:mm-HH:mm 填写时段。"_s);
+            return;
+        }
+        DayDetails details { *breaks, *absences, note->text().trimmed() };
+        for (const auto& tag : tags->text().replace(u'，', u',').split(u',')) {
+            const auto name = tag.trimmed();
+            if (name.size() > 32) {
+                error->setText(u"每个标签不能超过 32 字。"_s);
+                return;
+            }
+            if (!name.isEmpty() && !details.tags.contains(name)) {
+                details.tags << name;
+            }
+        }
+        draft.details = details;
+        if (details.tags.size() > 16 || (!marker && !AttendanceRecords::validIntervals(draft))) {
+            error->setText(u"请检查标签数量及时间：每类最多 32 段且不能重叠；离岗须在打卡内，按全加班时不能请假。"_s);
+            return;
+        }
+        m_details = details;
+        dialog.accept();
+    });
+    dialog.resize(460, 320);
+    if (dialog.exec() == Accepted) {
+        calculateWorkTime();
+    }
 }
 
 void TimeSettingDialog::deleteAndClose()
@@ -222,7 +334,8 @@ void TimeSettingDialog::deleteAndClose()
 void TimeSettingDialog::saveAndClose()
 {
     const AttendanceRecord currentRecord = record();
-    if (currentRecord.state == RecordState::Marker && currentRecord.dayType == DayType::Automatic) {
+    if (currentRecord.state == RecordState::Marker && currentRecord.dayType == DayType::Automatic &&
+        currentRecord.details == DayDetails { }) {
         QMessageBox::warning(this, u"日期类型"_s, u"仅标注日期时请选择具体类型。"_s);
         return;
     }
@@ -276,7 +389,13 @@ void TimeSettingDialog::setupUi()
     auto* const dateLabel =
         new QLabel(QLocale(QLocale::Chinese, QLocale::China).toString(m_date, u"yyyy年M月d日 dddd"_s));
     dateLabel->setObjectName(u"dialogDateLabel"_s);
-    mainLayout->addWidget(dateLabel);
+    auto* heading = new QHBoxLayout();
+    heading->addWidget(dateLabel, 1);
+    m_detailsButton = new QPushButton();
+    m_detailsButton->setObjectName(u"dayDetails"_s);
+    heading->addWidget(m_detailsButton);
+    connect(m_detailsButton, &QPushButton::clicked, this, &TimeSettingDialog::editDetails);
+    mainLayout->addLayout(heading);
     auto* fields = new QGridLayout();
     fields->setSpacing(Gap);
     fields->setColumnStretch(1, 1);
@@ -442,6 +561,7 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
         setTone(*m_resultLabel, u"warning");
         m_resultDetailLabel->setText(corrupt ? u"原数据已保留。删除无法撤销，请先确认已有备份包含这一天。"_s
                                              : QString());
+        m_detailsButton->setEnabled(false);
         m_arrivalTimeEdit->setEnabled(false);
         m_departureTimeEdit->setEnabled(false);
         m_needAverageCalCheckBox->setEnabled(false);
@@ -455,6 +575,7 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
     }
     m_deleteButton->setVisible(storedRecord.has_value());
     AttendanceRecord loadedRecord = storedRecord.value_or(AttendanceRecords::createRecord(m_date, m_schedule));
+    m_details = loadedRecord.details;
     if (storedRecord) {
         m_original = *storedRecord;
     }
