@@ -10,6 +10,7 @@
 #include "Widgets/MonthlyStatisticsPanel.h"
 #include "Widgets/TodayAttendancePanel.h"
 #include "Widgets/AnnualStatisticsDialog.h"
+#include "Widgets/AnomalyDialog.h"
 #include "Widgets/BackupDialog.h"
 #include "Widgets/BatchEditDialog.h"
 #include "Widgets/PersonalDialog.h"
@@ -173,6 +174,21 @@ void AttendanceMainWindow::setupUi()
     auto* menu = new QMenu(tools);
     tools->setMenu(menu);
     toolbar->addWidget(tools);
+    auto* review = menu->addAction(u"漏卡与考勤异常中心"_s);
+    review->setObjectName(u"anomalies"_s);
+    connect(review, &QAction::triggered, this, [this]() {
+        const QDate month(m_calendar->yearShown(), m_calendar->monthShown(), 1);
+        if (AnomalyDialog::open(this, month, m_settings->settings())) {
+            reloadAttendance();
+        }
+    });
+    auto* holidays = menu->addAction(u"导入节假日与调班…"_s);
+    holidays->setObjectName(u"importCalendar"_s);
+    connect(holidays, &QAction::triggered, this, [this]() {
+        if (BatchEditDialog::importCalendar(this, m_settings->settings().schedule, m_batchAttendance)) {
+            reloadAttendance();
+        }
+    });
     auto* personal = menu->addAction(u"作息模板与调休余额"_s);
     personal->setObjectName(u"personalPlan"_s);
     connect(personal, &QAction::triggered, this, [this]() {

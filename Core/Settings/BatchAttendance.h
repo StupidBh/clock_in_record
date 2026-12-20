@@ -53,6 +53,12 @@ public:
                                                            const WorkSchedule& schedule,
                                                            const QMap<QDate, AttendanceRecord>& records,
                                                            const QSet<QDate>& corruptDates);
+    using Calendar = QMap<QDate, DayType>;
+    [[nodiscard]] static std::expected<Calendar, QString> parseCalendar(const QByteArray& json);
+    [[nodiscard]] static Plan calendarPlan(const Calendar& calendar,
+                                           const QSettings& store,
+                                           const WorkSchedule& schedule,
+                                           bool replaceMarkers);
     [[nodiscard]] Result apply(QSettings& store, const Plan& plan);
     [[nodiscard]] Result undo(QSettings& store);
 

@@ -35,6 +35,7 @@ target_sources(attendance_core
         Settings/src/PersonalPlan.cpp
         Settings/src/TimeSettingDialog.cpp
         Widgets/src/AnnualStatisticsDialog.cpp
+        Widgets/src/AnomalyDialog.cpp
         Widgets/src/BackupDialog.cpp
         Widgets/src/BatchEditDialog.cpp
         Widgets/src/CollapsibleGroupBox.cpp
@@ -61,6 +62,7 @@ target_sources(attendance_core
         Settings/PersonalPlan.h
         Settings/TimeSettingDialog.h
         Widgets/AnnualStatisticsDialog.h
+        Widgets/AnomalyDialog.h
         Widgets/BackupDialog.h
         Widgets/BatchEditDialog.h
         Widgets/CollapsibleGroupBox.h

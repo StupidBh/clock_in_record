@@ -8,6 +8,8 @@
 #include <QDateEdit>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QLabel>
 #include <QFormLayout>
 #include <QMessageBox>
 #include <QPushButton>
@@ -75,6 +77,62 @@ namespace {
         return box.exec() == QMessageBox::Yes;
     }
 } // namespace
+
+bool BatchEditDialog::importCalendar(QWidget* parent, const WorkSchedule& schedule, BatchAttendance& batch)
+{
+    const auto path = QFileDialog::getOpenFileName(parent, u"导入节假日与调班"_s, { }, u"日历 (*.json)"_s);
+    if (path.isEmpty()) {
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 1024 * 1024) {
+        QMessageBox::warning(parent, u"无法读取"_s, u"请检查文件权限和大小（上限 1 MB）。"_s);
+        return false;
+    }
+    const auto calendar = BatchAttendance::parseCalendar(file.read(1024 * 1024 + 1));
+    if (!calendar || file.error() != QFile::NoError) {
+        QMessageBox::warning(parent, u"日历无效"_s, calendar ? file.errorString() : calendar.error());
+        return false;
+    }
+    QSettings store;
+    QDialog dialog(parent);
+    dialog.setWindowTitle(u"导入节假日与调班"_s);
+    auto* form = new QFormLayout(&dialog);
+    form->addRow(new QLabel(u"仅写入日期标注。保留打卡、请假、损坏记录和备注。"_s));
+    auto* replace = new QCheckBox(u"允许替换已有的非请假标注"_s);
+    form->addRow(replace);
+    auto* summary = new QLabel();
+    form->addRow(summary);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    auto* preview = buttons->button(QDialogButtonBox::Ok);
+    preview->setText(u"预览"_s);
+    form->addRow(buttons);
+    BatchAttendance::Plan changes;
+    const auto refresh = [&]() {
+        changes = BatchAttendance::calendarPlan(*calendar, store, schedule, replace->isChecked());
+        summary->setText(u"共 %1 天，变更 %2 天，跳过 %3 天。"_s.arg(calendar->size())
+                             .arg(changes.size())
+                             .arg(calendar->size() - changes.size()));
+        preview->setEnabled(!changes.isEmpty());
+    };
+    refresh();
+    QObject::connect(replace, &QCheckBox::toggled, &dialog, refresh);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
+        if (!confirm(&dialog, store, changes, false, QDate::currentDate())) {
+            return;
+        }
+        const auto result = batch.apply(store, changes);
+        if (result.failed.isValid()) {
+            QMessageBox::warning(&dialog,
+                                 u"导入中止"_s,
+                                 u"%1 写入失败或发生冲突，已写入 %2 天。"_s.arg(result.failed.toString(Qt::ISODate))
+                                     .arg(result.written));
+        }
+        dialog.accept();
+    });
+    return dialog.exec() == QDialog::Accepted;
+}
 
 bool BatchEditDialog::open(QWidget* parent, QDate month, const WorkSchedule& schedule, BatchAttendance& batch)
 {

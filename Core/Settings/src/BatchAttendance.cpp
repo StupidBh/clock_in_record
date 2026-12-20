@@ -1,5 +1,8 @@
 #include "Settings/BatchAttendance.h"
 #include "Settings/AttendanceSettings.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 using namespace Qt::StringLiterals;
 
@@ -44,6 +47,52 @@ std::expected<BatchAttendance::Plan, QString> BatchAttendance::plan(const Option
         if (!found || record != *existing) {
             changes.insert(date, Change { found ? std::optional(*existing) : std::nullopt, record });
         }
+    }
+    return changes;
+}
+
+std::expected<BatchAttendance::Calendar, QString> BatchAttendance::parseCalendar(const QByteArray& json)
+{
+    const auto rows = QJsonDocument::fromJson(json).array();
+    if (rows.isEmpty() || rows.size() > 1000) {
+        return std::unexpected(u"请选择含 1 至 1000 项的 JSON 数组。"_s);
+    }
+    const QMap<QString, DayType> types { { u"holiday"_s, DayType::Holiday },
+                                         { u"rest"_s, DayType::Rest },
+                                         { u"workday"_s, DayType::Workday } };
+    Calendar calendar;
+    for (const auto& item : rows) {
+        const auto row = item.toObject();
+        const auto text = row[u"date"_s].toString();
+        const auto date = QDate::fromString(text, Qt::ISODate);
+        const auto type = types.constFind(row[u"type"_s].toString());
+        if (row.size() != 2 || !date.isValid() || date.toString(Qt::ISODate) != text || type == types.cend() ||
+            calendar.contains(date)) {
+            return std::unexpected(u"第 %1 项日期、类型、字段无效或日期重复，未导入。"_s.arg(calendar.size() + 1));
+        }
+        calendar.insert(date, *type);
+    }
+    return calendar;
+}
+
+BatchAttendance::Plan BatchAttendance::calendarPlan(const Calendar& calendar,
+                                                    const QSettings& store,
+                                                    const WorkSchedule& schedule,
+                                                    bool replaceMarkers)
+{
+    Plan changes;
+    for (const auto& [date, type] : calendar.asKeyValueRange()) {
+        const auto current = AttendanceSettings::loadRecord(store, date, schedule);
+        if (current ? !replaceMarkers || current->state != RecordState::Marker || current->dayType == DayType::Leave ||
+                          current->dayType == type
+                    : current.error() != AttendanceSettings::RecordReadError::Missing) {
+            continue;
+        }
+        auto record = current.value_or(AttendanceRecords::createRecord(date, schedule));
+        AttendanceRecords::setDayType(record, date, type);
+        record.state = RecordState::Marker;
+        record.arrivalTime = record.departureTime = { };
+        changes.insert(date, Change { current ? std::optional(*current) : std::nullopt, record });
     }
     return changes;
 }

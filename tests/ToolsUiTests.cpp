@@ -2,6 +2,10 @@
 #include "Application/AttendanceMainWindow.h"
 #include "Settings/AttendanceBackup.h"
 #include "Settings/TimeSettingDialog.h"
+#include "Calendar/CustomCalendarWidget.h"
+#include "Widgets/AnomalyDialog.h"
+#include <QFileDialog>
+#include <QListWidget>
 #include <QAction>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -73,9 +77,74 @@ namespace {
         expectTrue("recover previous plan", fallback.requiresRepair && fallback.plan.ledger.size() == 2);
         store.clear();
     }
+
+    void testReviewAndImport()
+    {
+        QSettings store;
+        store.clear();
+        const QDate first(2024, 6, 1);
+        const QByteArray json = R"([{"date":"2024-06-01","type":"workday"},{"date":"2024-06-03","type":"holiday"}])";
+        const auto calendar = BatchAttendance::parseCalendar(json);
+        expectTrue("valid calendar", calendar && calendar->size() == 2);
+        auto invalid = json;
+        invalid.replace("2024-06-03", "2024-06-01");
+        expectFalse("duplicate date", BatchAttendance::parseCalendar(invalid).has_value());
+        invalid.replace("2024-06-01", "2024-06-31");
+        expectFalse("invalid date", BatchAttendance::parseCalendar(invalid).has_value());
+        QTemporaryDir dir;
+        QFile file(dir.filePath(u"calendar.json"_s));
+        expectTrue("write calendar", file.open(QIODevice::WriteOnly) && file.write(json) == json.size());
+        file.close();
+        AttendanceMainWindow window;
+        window.resize(720, 520);
+        window.show();
+        window.findChild<CustomCalendarWidget*>()->setCurrentPage(2024, 6);
+        QApplication::processEvents();
+        QTimer::singleShot(0, &window, [&]() {
+            auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            picker->selectFile(file.fileName());
+            QMetaObject::invokeMethod(picker, "accept");
+            QTimer::singleShot(0, &window, [&]() {
+                auto* preview = QApplication::activeModalWidget();
+                QTimer::singleShot(0, preview, []() {
+                    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    expectTrue("preview entries", box->detailedText().contains(u"2024-06-03"));
+                    box->button(QMessageBox::Yes)->click();
+                });
+                preview->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            });
+        });
+        window.findChild<QAction*>(u"importCalendar"_s)->trigger();
+        const auto data = loadMonth(store, first, { });
+        const auto issues = AnomalyDialog::issues(data, first, first.addDays(3));
+        expectTrue("only adjusted Saturday missing", issues.size() == 1 && issues.contains(first));
+        expectTrue("start cutoff", AnomalyDialog::issues(data, first.addDays(1), first.addDays(3)).isEmpty());
+        QTimer::singleShot(0, &window, [&]() {
+            auto* dialog = QApplication::activeModalWidget();
+            auto* list = dialog->findChild<QListWidget*>(u"issueList"_s);
+            const auto count = list->count();
+            expectTrue("adjusted workday first", count && list->item(0)->text().contains(u"2024-06-01"));
+            QTimer::singleShot(0, dialog, []() {
+                auto* editor = QApplication::activeModalWidget();
+                editor->findChild<QComboBox*>(u"recordState"_s)->setCurrentIndex(0);
+                editor->findChild<QPushButton*>(u"primaryButton"_s)->click();
+            });
+            dialog->findChild<QPushButton*>(u"correctIssue"_s)->click();
+            expectTrue("fixed date disappears", list->count() == count - 1);
+            dialog->close();
+        });
+        window.findChild<QAction*>(u"anomalies"_s)->trigger();
+        BatchAttendance::Calendar changes { { first, DayType::Rest }, { first.addDays(2), DayType::Rest } };
+        expectTrue("skip existing dates", BatchAttendance::calendarPlan(changes, store, { }, false).isEmpty());
+        const auto plan = BatchAttendance::calendarPlan(changes, store, { }, true);
+        expectTrue("only replace marker", plan.size() == 1 && !plan.contains(first));
+        BatchAttendance history;
+        expectTrue("undo imported change", history.apply(store, plan).written == 1 && history.undo(store).written == 1);
+        store.clear();
+    }
 } // namespace
 
 int main(int argc, char* argv[])
 {
-    return run(argc, argv, u"ToolsUiTests"_s, { testPersonalPlan });
+    return run(argc, argv, u"ToolsUiTests"_s, { testPersonalPlan, testReviewAndImport });
 }
