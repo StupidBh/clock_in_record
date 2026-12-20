@@ -87,6 +87,30 @@ namespace AttendanceStatistics {
                (record.nextDay || record.departureTime >= record.schedule.mealSubsidyTime);
     }
 
+    QList<ShiftOverlap> shiftOverlaps(const QMap<QDate, AttendanceRecord>& records, const QSet<QDate>& changedDates)
+    {
+        QList<ShiftOverlap> result;
+        for (const auto& [date, first] : records.asKeyValueRange()) {
+            if (!first.nextDay || !WorkTimeCalculator::hasValidAttendanceRange(first)) {
+                continue;
+            }
+            const auto next = date.addDays(1);
+            if (!changedDates.contains(date) && !changedDates.contains(next)) {
+                continue;
+            }
+            const auto second = records.constFind(next);
+            if (second == records.cend() || second->state == RecordState::Marker ||
+                !AttendanceRecords::validRecord(next, *second) || second->arrivalTime >= first.departureTime) {
+                continue;
+            }
+            const bool pending = second->state == RecordState::Pending;
+            const auto end =
+                pending || second->nextDay ? first.departureTime : qMin(first.departureTime, second->departureTime);
+            result.append({ next, second->arrivalTime, end, pending });
+        }
+        return result;
+    }
+
     DepartureForecast forecast(AttendanceRecord day, const MonthlyStatistics& otherDays, MonthlyRules rules)
     {
         DepartureForecast result;

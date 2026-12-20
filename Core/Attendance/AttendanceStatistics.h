@@ -2,6 +2,7 @@
 #include "Attendance/AttendanceTypes.h"
 
 #include <QDate>
+#include <QList>
 #include <QMap>
 #include <QSet>
 
@@ -66,8 +67,18 @@ struct DepartureForecast
     int targetDays = 0;
 };
 
+struct ShiftOverlap
+{
+    QDate date; // Date of the second arrival.
+    QTime start;
+    QTime end;  // Upper bound only while the second shift is pending.
+    bool pending = false;
+};
+
 namespace AttendanceStatistics {
     [[nodiscard]] bool countsMealSubsidy(const AttendanceRecord& record, bool mealSubsidyEnabled);
+    [[nodiscard]] QList<ShiftOverlap> shiftOverlaps(const QMap<QDate, AttendanceRecord>& records,
+                                                    const QSet<QDate>& changedDates);
     [[nodiscard]] DepartureForecast
         forecast(AttendanceRecord day, const MonthlyStatistics& otherDays, MonthlyRules rules);
     [[nodiscard]] MonthlyStatistics

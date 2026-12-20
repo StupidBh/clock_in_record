@@ -59,6 +59,39 @@ namespace {
         expect(!BatchAttendance::plan(options, today, { }, { }, { }), "reject mixed months");
     }
 
+    void testShiftOverlaps()
+    {
+        using AttendanceStatistics::shiftOverlaps;
+        const QDate first(2024, 12, 31), second(2025, 1, 1);
+        AttendanceRecord night;
+        night.arrivalTime = QTime(22, 0);
+        night.departureTime = QTime(10, 0);
+        night.nextDay = true;
+        QMap<QDate, AttendanceRecord> records { { first, night }, { second, { } } };
+        const auto both = shiftOverlaps(records, { first, second });
+        expect(both.size() == 1 && both.first().date == second && both.first().start == QTime(9, 0) &&
+                   both.first().end == QTime(10, 0) && !both.first().pending,
+               "cross-year overlap appears once");
+        expect(shiftOverlaps(records, { second.addDays(1) }).isEmpty(), "ignore unchanged shifts");
+        auto& day = records[second];
+        day.departureTime = QTime(9, 15);
+        expect(shiftOverlaps(records, { first }).value(0).end == QTime(9, 15), "overlap ends at earlier departure");
+        day.nextDay = true;
+        day.departureTime = QTime(9, 0);
+        expect(shiftOverlaps(records, { second }).value(0).end == QTime(10, 0), "next shift lasts 24 hours");
+        day.arrivalTime = QTime(10, 0);
+        expect(shiftOverlaps(records, { first }).isEmpty(), "touching endpoints do not overlap");
+        day = { };
+        day.state = RecordState::Marker;
+        day.dayType = DayType::Holiday;
+        day.arrivalTime = day.departureTime = { };
+        expect(shiftOverlaps(records, { second }).isEmpty(), "marker is not attendance");
+        day.state = RecordState::Pending;
+        day.arrivalTime = QTime(9, 59);
+        const auto draft = shiftOverlaps(records, { first });
+        expect(draft.size() == 1 && draft.first().pending, "pending start before prior departure");
+    }
+
     void testYear()
     {
         AttendanceRecord extra;
@@ -90,6 +123,7 @@ namespace {
 int main()
 {
     testBatch();
+    testShiftOverlaps();
     testYear();
     return failures ? 1 : 0;
 }
