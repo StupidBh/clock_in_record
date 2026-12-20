@@ -34,6 +34,8 @@ private:
     void loadRecord(QVBoxLayout& resultLayout);
 
     QDate m_date;
+    ShiftCycle m_cycle;
+    DayType m_automaticType = DayType::Automatic;
     DayDetails m_details;
     QPushButton* m_detailsButton = nullptr;
     QComboBox* m_dayType = nullptr;

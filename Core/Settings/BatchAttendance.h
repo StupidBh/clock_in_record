@@ -31,6 +31,7 @@ public:
         QTime arrival;
         QTime departure;
         bool nextDay = false;
+        ShiftCycle cycle;
     };
 
     struct Change

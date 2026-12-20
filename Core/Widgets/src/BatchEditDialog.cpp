@@ -49,7 +49,7 @@ namespace {
                 proposed.insert(date, *change.before);
             }
             const auto before = change.before ? describe(*change.before) : u"空白"_s;
-            const auto after = describe(change.after);
+            const auto after = describe(change.after) + u"  " + AttendanceFormatter::dayTypeName(change.after.dayType);
             details << u"%1   %2 → %3"_s.arg(date.toString(Qt::ISODate), undo ? after : before, undo ? before : after);
         }
         QString message =
@@ -135,7 +135,11 @@ bool BatchEditDialog::importCalendar(QWidget* parent, const WorkSchedule& schedu
     return dialog.exec() == QDialog::Accepted;
 }
 
-bool BatchEditDialog::open(QWidget* parent, QDate month, const WorkSchedule& schedule, BatchAttendance& batch)
+bool BatchEditDialog::open(QWidget* parent,
+                           QDate month,
+                           const WorkSchedule& schedule,
+                           BatchAttendance& batch,
+                           const ShiftCycle& cycle)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(u"批量编辑"_s);
@@ -228,11 +232,16 @@ bool BatchEditDialog::open(QWidget* parent, QDate month, const WorkSchedule& sch
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
         QSettings store;
         const auto today = QDate::currentDate();
-        const BatchAttendance::Options options {
-            first->date(),         last->date(),        static_cast<BatchAttendance::Mode>(mode->currentIndex()),
-            weekdays->isChecked(), future->isChecked(), static_cast<DayType>(type->currentData().toInt()),
-            start->time(),         end->time(),         next->isChecked()
-        };
+        const BatchAttendance::Options options { first->date(),
+                                                 last->date(),
+                                                 static_cast<BatchAttendance::Mode>(mode->currentIndex()),
+                                                 weekdays->isChecked(),
+                                                 future->isChecked(),
+                                                 static_cast<DayType>(type->currentData().toInt()),
+                                                 start->time(),
+                                                 end->time(),
+                                                 next->isChecked(),
+                                                 cycle };
         const auto data = AttendanceSettings::loadMonth(store, month, schedule);
         const auto changes = BatchAttendance::plan(options, today, schedule, data.records, data.corruptDates);
         if (!changes || changes->isEmpty()) {

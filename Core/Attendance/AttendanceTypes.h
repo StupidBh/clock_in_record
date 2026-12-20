@@ -85,7 +85,10 @@ struct ShiftCycle
 
 namespace AttendanceRecords {
     [[nodiscard]] AttendanceRecord createRecord(const QDate& date, const WorkSchedule& schedule);
-    [[nodiscard]] WorkSchedule scheduleForPunch(const AttendanceRecord& record, const WorkSchedule& current);
+    [[nodiscard]] AttendanceRecord planned(QDate date,
+                                           const WorkSchedule& defaults,
+                                           const ShiftCycle& cycle,
+                                           const AttendanceRecord* stored = nullptr);
     void setDayType(AttendanceRecord& record, QDate date, DayType type);
     [[nodiscard]] bool validIntervals(const AttendanceRecord& record);
     [[nodiscard]] QList<MinuteRange> punchIntervals(const AttendanceRecord& record);

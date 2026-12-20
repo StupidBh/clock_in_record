@@ -75,7 +75,7 @@ void PlanningDialog::open(QWidget* parent, QDate month, const AttendanceSettings
     auto* days = makeTable({ u"剩余目标日"_s, u"上班"_s, u"均摊加班"_s, u"建议最早下班"_s });
     planLayout->addWidget(days, 1);
     auto* note = new QLabel(
-        u"从今天起算，保留已完成的打卡。待下班沿用实际到达，其余目标工作日按默认作息。"
+        u"从今天起算，保留已完成的打卡。待下班沿用实际到达，其余目标工作日按排班或默认作息。"
         u"既往漏卡和未完成的历史班次不纳入规划。建议时间须同时满足标准时长。"_s);
     note->setWordWrap(true);
     planLayout->addWidget(note);
@@ -84,7 +84,7 @@ void PlanningDialog::open(QWidget* parent, QDate month, const AttendanceSettings
         if (!data.corruptDates.isEmpty()) {
             return;
         }
-        const auto plan = planMonth(report, today, settings.schedule);
+        const auto plan = planMonth(report, today, settings.schedule, settings.plan.cycle);
         QString text = u"已结算 %1 · 月末目标 %2 · 还需 %3（含必要抵扣） · 剩余 %4 天"_s
                            .arg(formatMinutes(report.totals.overtimeMinutes),
                                 formatMinutes(plan.targetMinutes),
@@ -96,7 +96,10 @@ void PlanningDialog::open(QWidget* parent, QDate month, const AttendanceSettings
         summary->setText(text);
         for (const auto& [date, departure] : plan.departures.asKeyValueRange()) {
             const auto day = data.records.value(date);
-            const auto arrival = day.state == RecordState::Pending ? day.arrivalTime : settings.schedule.workStartTime;
+            const auto arrival =
+                day.state == RecordState::Pending
+                    ? day.arrivalTime
+                    : AttendanceRecords::planned(date, settings.schedule, settings.plan.cycle).arrivalTime;
             append(days,
                    { date.toString(Qt::ISODate),
                      arrival.toString(u"HH:mm"_s),
@@ -133,15 +136,19 @@ void PlanningDialog::open(QWidget* parent, QDate month, const AttendanceSettings
     simulationLayout->addWidget(scenarios, 1);
     const auto updateSimulation = [&]() {
         const auto selected = date->date();
-        const auto shift = data.records.value(selected, AttendanceRecords::createRecord(selected, settings.schedule));
-        const auto arrival = shift.state == RecordState::Marker ? settings.schedule.workStartTime : shift.arrivalTime;
+        const auto existing = data.records.constFind(selected);
+        const auto shift = AttendanceRecords::planned(selected,
+                                                      settings.schedule,
+                                                      settings.plan.cycle,
+                                                      existing == data.records.cend() ? nullptr : &*existing);
+        const auto arrival = shift.state == RecordState::Marker ? shift.schedule.workStartTime : shift.arrivalTime;
         info->setText(
             u"到达 %1。替换当天试算，每隔 30 分钟比较；不含其他待下班或计划打卡。"_s.arg(arrival.toString(u"HH:mm"_s)));
         scenarios->setRowCount(0);
         const int base = time->time().msecsSinceStartOfDay() / 60000 + (overnight->isChecked() ? 1440 : 0);
         for (int delta : { 0, 30, 60, 90 }) {
             const int departure = base + delta;
-            const auto trial = simulate(report, selected, settings.schedule, departure);
+            const auto trial = simulate(report, selected, settings.schedule, departure, settings.plan.cycle);
             if (!trial) {
                 append(scenarios, { departure < 2880 ? forecastTime(departure) : u"超范围"_s, u"不可用"_s });
                 continue;

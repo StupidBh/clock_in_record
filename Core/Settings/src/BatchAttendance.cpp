@@ -29,7 +29,7 @@ std::expected<BatchAttendance::Plan, QString> BatchAttendance::plan(const Option
         if (options.mode == Mode::Modify ? !found || existing->state != RecordState::Complete : found) {
             continue;
         }
-        auto record = found ? *existing : AttendanceRecords::createRecord(date, schedule);
+        auto record = found ? *existing : AttendanceRecords::planned(date, schedule, options.cycle);
         if (options.mode == Mode::Mark) {
             AttendanceRecords::setDayType(record, date, options.marker);
             record.state = RecordState::Marker;

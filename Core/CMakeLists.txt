@@ -46,6 +46,7 @@ target_sources(attendance_core
         Widgets/src/RecordSearch.cpp
         Widgets/src/ShiftWarnings.cpp
         Widgets/src/TodayAttendancePanel.cpp
+        Widgets/src/WorkPolicyDialog.cpp
         PUBLIC
         FILE_SET public_headers
         TYPE HEADERS
@@ -76,6 +77,7 @@ target_sources(attendance_core
         Widgets/RecordSearch.h
         Widgets/ShiftWarnings.h
         Widgets/TodayAttendancePanel.h
+        Widgets/WorkPolicyDialog.h
 )
 
 target_link_libraries(attendance_core PUBLIC

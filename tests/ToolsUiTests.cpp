@@ -7,6 +7,9 @@
 #include <QFileDialog>
 #include <QListWidget>
 #include <QAction>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QJsonDocument>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLabel>
@@ -76,6 +79,117 @@ namespace {
         store.sync();
         const auto fallback = loadGlobalSettings(QSettings { });
         expectTrue("recover previous plan", fallback.requiresRepair && fallback.plan.ledger.size() == 2);
+        store.clear();
+    }
+
+    void testWorkPolicies()
+    {
+        QSettings store;
+        store.clear();
+        const QDate first(2024, 6, 1);
+        GlobalSettings original;
+        auto early = original.schedule;
+        early.workStartTime = QTime(8, 0);
+        original.plan.templates.insert(u"早班"_s, early);
+        expectTrue("seed schedule template", saveGlobalSettings(store, original));
+        store.setValue(u"metadata/storageVersion"_s, 4);
+        store.sync();
+        AttendanceMainWindow window;
+        window.show();
+        window.findChild<CustomCalendarWidget*>()->setCurrentPage(2024, 6);
+        QApplication::processEvents();
+        auto* action = window.findChild<QAction*>(u"workPolicies"_s);
+        QTimer::singleShot(0, &window, [] {
+            auto* dialog = QApplication::activeModalWidget();
+            auto* tabs = dialog->findChild<QTabWidget*>();
+            dialog->findChild<QCheckBox*>(u"cycleEnabled"_s)->setChecked(true);
+            dialog->findChild<QSpinBox*>(u"cycleLength"_s)->setValue(2);
+            dialog->findChild<QComboBox*>(u"cycleDay0"_s)->setCurrentIndex(2);
+            dialog->findChild<QComboBox*>(u"cycleDay1"_s)->setCurrentIndex(0);
+            tabs->setCurrentIndex(1);
+            dialog->findChild<QCheckBox*>(u"payEnabled"_s)->setChecked(true);
+            dialog->findChild<QDoubleSpinBox*>(u"hourlyRate"_s)->setValue(50.00);
+            tabs->setCurrentIndex(2);
+            dialog->findChild<QSpinBox*>(u"leaveQuota"_s)->setValue(960);
+            dialog->findChild<QLineEdit*>(u"leaveReason"_s)->setText(u"年假"_s);
+            dialog->findChild<QPushButton*>(u"useLeave"_s)->click();
+            expectTrue("leave balance", dialog->findChild<QLabel*>(u"leaveBalance"_s)->text().contains(u"剩余 8小时"));
+            if (!clickWithoutUnexpectedMessageBox(
+                    *dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save))) {
+                expectTrue("policy save", false);
+                dialog->close();
+            }
+        });
+        action->trigger();
+        const auto settings = loadGlobalSettings(QSettings { });
+        const auto& plan = settings.plan;
+        const auto& cycle = plan.cycle;
+        expectTrue("policy migration and roundtrip",
+                   store.value(u"metadata/storageVersion"_s).toInt() == CurrentStorageVersion &&
+                       !settings.requiresRepair && plan.templates == original.plan.templates &&
+                       cycle.days.size() == 2 && cycle.first == first && cycle.last == QDate(2024, 12, 31) &&
+                       plan.pay.hourlyCents == 5000 && plan.allowances.value(2024) == 960 &&
+                       plan.usedLeave(2024) == 480 && !plan.usedLeave(2025));
+        expectFalse("no automatic punches", hasRecord(store, first));
+        const auto shift = TimeSettingDialog(first).record();
+        expectTrue("weekend early shift",
+                   shift.arrivalTime == QTime(8, 0) && shift.dayType == DayType::Workday && shift.needAverageCal);
+        const auto blank = AttendanceStatistics::buildMonthlyReport(first, { }, { }, settings.monthlyRules());
+        const auto forecast = AttendanceStatistics::planMonth(blank, first, settings.schedule, cycle);
+        expectTrue("roster drives projection and review",
+                   forecast.departures.size() == 15 && forecast.departures.contains(first) &&
+                       AnomalyDialog::issues({ }, first, first.addDays(4), cycle).keys() ==
+                           QList<QDate> { first, first.addDays(2) });
+        auto marker = AttendanceRecords::createRecord(first, { });
+        marker.state = RecordState::Marker;
+        marker.arrivalTime = marker.departureTime = { };
+        AttendanceRecords::setDayType(marker, first, DayType::Holiday);
+        expectTrue("manual holiday overrides cycle",
+                   AttendanceRecords::planned(first, { }, cycle, &marker).dayType == DayType::Holiday);
+        expectTrue("cycle punch", punchIn(store, QDateTime(first, QTime(8, 0)), { }, { }, cycle));
+        const auto pending = loadRecord(store, first, { });
+        expectTrue("saved snapshot wins",
+                   pending && pending->schedule == early && pending->dayType == DayType::Workday &&
+                       AttendanceRecords::planned(first, { }, { }, &*pending) == *pending);
+        auto work = AttendanceRecords::createRecord(first.addDays(2), { });
+        work.departureTime = QTime(19, 30);
+        auto rest = AttendanceRecords::createRecord(first.addDays(1), { });
+        AttendanceRecords::setDayType(rest, first.addDays(1), DayType::Rest);
+        rest.departureTime = QTime(10, 0);
+        auto holiday = rest;
+        AttendanceRecords::setDayType(holiday, first, DayType::Holiday);
+        auto deficit = AttendanceRecords::createRecord(first.addDays(3), { });
+        deficit.arrivalTime = QTime(10, 0);
+        const auto report = AttendanceStatistics::buildMonthlyReport(first,
+                                                                     { { first, holiday },
+                                                                       { first.addDays(1), rest },
+                                                                       { first.addDays(2), work },
+                                                                       { first.addDays(3), deficit } },
+                                                                     { },
+                                                                     { true, true, 0 });
+        const auto estimate = plan.pay.estimate(report);
+        expectTrue("raw bands unaffected by monthly offset",
+                   report.totals.offsetMinutes == 60 &&
+                       estimate.cents == std::array<qint64, 3> { 7500, 10000, 15000 } && estimate.total() == 32500);
+        QTemporaryDir dir;
+        const auto path = dir.filePath(u"policies.json"_s);
+        const auto backup = AttendanceBackup::capture(store);
+        expectTrue("backup includes personal rules",
+                   backup && AttendanceBackup::write(path, *backup) && AttendanceBackup::read(path) == *backup);
+        expectTrue("remove policies", saveGlobalSettings(store, original));
+        const auto clean = AttendanceBackup::capture(store);
+        expectTrue("selective keeps settings, full restores policy",
+                   clean && backup && AttendanceBackup::preview(*clean, *backup, { }).result.settings == original &&
+                       AttendanceBackup::restore(store, *clean, *backup, dir.filePath(u"before.json"_s)) &&
+                       loadGlobalSettings(QSettings { }) == settings);
+        expectTrue("seed fallback", saveGlobalSettings(store, settings));
+        auto broken = plan.toJson();
+        broken.remove(u"pay"_s);
+        store.setValue(u"settings/slots/%1/plan"_s.arg(store.value(u"settings/activeSlot"_s).toInt()),
+                       QJsonDocument(broken).toJson());
+        store.sync();
+        const auto fallback = loadGlobalSettings(QSettings { });
+        expectTrue("corrupt profile falls back", fallback.requiresRepair && fallback.plan == plan);
         store.clear();
     }
 
@@ -201,5 +315,5 @@ int main(int argc, char* argv[])
     return run(argc,
                argv,
                u"ToolsUiTests"_s,
-               { testPersonalPlan, testReviewAndImport, testPlanning, testSearch });
+               { testPersonalPlan, testWorkPolicies, testReviewAndImport, testPlanning, testSearch });
 }

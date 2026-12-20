@@ -548,7 +548,11 @@ namespace AttendanceSettings {
         return AttendanceStatistics::shiftOverlaps(records, changedDates);
     }
 
-    bool punchIn(QSettings& settings, QDateTime now, const WorkSchedule& schedule, const ConfirmOverlaps& confirm)
+    bool punchIn(QSettings& settings,
+                 QDateTime now,
+                 const WorkSchedule& schedule,
+                 const ConfirmOverlaps& confirm,
+                 const ShiftCycle& cycle)
     {
         if (!now.isValid()) {
             return false;
@@ -559,8 +563,7 @@ namespace AttendanceSettings {
                      : existing.error() != RecordReadError::Missing) {
             return false;
         }
-        auto record = existing.value_or(AttendanceRecords::createRecord(date, schedule));
-        record.schedule = AttendanceRecords::scheduleForPunch(record, schedule);
+        auto record = AttendanceRecords::planned(date, schedule, cycle, existing ? &*existing : nullptr);
         record.state = RecordState::Pending;
         record.arrivalTime = QTime(now.time().hour(), now.time().minute());
         record.departureTime = { };

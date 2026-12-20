@@ -69,6 +69,7 @@ TimeSettingDialog::TimeSettingDialog(const QDate& date,
                                      QWidget* parent) :
     QDialog(parent),
     m_date(date),
+    m_cycle(globalSettings.plan.cycle),
     m_rules(globalSettings.monthlyRules()),
     m_schedule(globalSettings.schedule),
     m_templates(globalSettings.plan.templates)
@@ -88,6 +89,19 @@ AttendanceRecord TimeSettingDialog::record() const
     record.allWorkIsOvertime = m_allWorkIsOvertimeCheckBox->isChecked();
     record.dayType = static_cast<DayType>(m_dayType->currentIndex());
     record.state = static_cast<RecordState>(m_state->currentIndex());
+    if (record.dayType == DayType::Automatic && m_automaticType != DayType::Automatic) {
+        // Only a punch should freeze the cycle's day type and counting rules.
+        if (record.state != RecordState::Marker) {
+            record.dayType = m_automaticType;
+        }
+        else if (m_original && m_original->dayType == DayType::Automatic) {
+            record.needAverageCal = m_original->needAverageCal;
+            record.allWorkIsOvertime = m_original->allWorkIsOvertime;
+        }
+        else {
+            AttendanceRecords::setDayType(record, m_date, DayType::Automatic);
+        }
+    }
     record.nextDay = record.state == RecordState::Complete && m_nextDay->isChecked();
     record.arrivalTime = record.state == RecordState::Marker ? QTime() : m_arrivalTimeEdit->time();
     record.departureTime = record.state == RecordState::Complete ? m_departureTimeEdit->time() : QTime();
@@ -466,7 +480,7 @@ void TimeSettingDialog::setupUi()
             m_beforeLeave.reset();
         }
         if (options.dayType != type) {
-            AttendanceRecords::setDayType(options, m_date, type);
+            AttendanceRecords::setDayType(options, m_date, type == DayType::Automatic ? m_automaticType : type);
             const bool blank =
                 (!m_original || m_original->state == RecordState::Marker) && options.state == RecordState::Complete;
             if (type == DayType::Leave || (blank && type != DayType::Automatic)) {
@@ -506,12 +520,13 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
         return;
     }
     m_deleteButton->setVisible(storedRecord.has_value());
-    AttendanceRecord loadedRecord = storedRecord.value_or(AttendanceRecords::createRecord(m_date, m_schedule));
+    AttendanceRecord loadedRecord =
+        AttendanceRecords::planned(m_date, m_schedule, m_cycle, storedRecord ? &*storedRecord : nullptr);
     m_details = loadedRecord.details;
     if (storedRecord) {
         m_original = *storedRecord;
     }
-    m_schedule = AttendanceRecords::scheduleForPunch(loadedRecord, m_schedule);
+    m_schedule = loadedRecord.schedule;
     auto* details = createScheduleDetails(m_schedule);
     if (!m_templates.isEmpty()) {
         auto* templates = new QComboBox();
@@ -534,7 +549,12 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
     }
     resultLayout.addWidget(details);
 
-    m_dayType->setCurrentIndex(static_cast<int>(loadedRecord.dayType));
+    if ((!storedRecord || storedRecord->state == RecordState::Marker) && m_cycle.covers(m_date)) {
+        m_automaticType = AttendanceRecords::planned(m_date, m_schedule, m_cycle).dayType;
+        m_dayType->setItemText(static_cast<int>(DayType::Automatic),
+                               u"自动（排班：%1）"_s.arg(AttendanceFormatter::dayTypeName(m_automaticType)));
+    }
+    m_dayType->setCurrentIndex(static_cast<int>(storedRecord ? storedRecord->dayType : DayType::Automatic));
     m_state->setCurrentIndex(static_cast<int>(loadedRecord.state));
     m_nextDay->setChecked(loadedRecord.nextDay);
     if (!loadedRecord.arrivalTime.isValid()) {

@@ -16,6 +16,7 @@
 #include "Widgets/PersonalDialog.h"
 #include "Widgets/PlanningDialog.h"
 #include "Widgets/RecordSearch.h"
+#include "Widgets/WorkPolicyDialog.h"
 
 #include <QApplication>
 #include <QFileDialog>
@@ -217,6 +218,14 @@ void AttendanceMainWindow::setupUi()
             reloadAttendance();
         }
     });
+    auto* policies = menu->addAction(u"周期排班、加班费与年假…"_s);
+    policies->setObjectName(u"workPolicies"_s);
+    connect(policies, &QAction::triggered, this, [this] {
+        if (WorkPolicyDialog::open(this, QDate(m_calendar->yearShown(), m_calendar->monthShown(), 1))) {
+            m_settings->reload();
+            reloadAttendance();
+        }
+    });
     auto* batch = new QPushButton(u"批量编辑"_s);
     setButtonIcon(*batch, u"calendar-range");
     batch->setObjectName(u"batchEdit"_s);
@@ -254,7 +263,11 @@ void AttendanceMainWindow::setupUi()
     mainLayout->addLayout(toolbar);
     connect(batch, &QPushButton::clicked, this, [this]() {
         const QDate first(m_calendar->yearShown(), m_calendar->monthShown(), 1);
-        if (BatchEditDialog::open(this, first, m_settings->settings().schedule, m_batchAttendance)) {
+        if (BatchEditDialog::open(this,
+                                  first,
+                                  m_settings->settings().schedule,
+                                  m_batchAttendance,
+                                  m_settings->settings().plan.cycle)) {
             reloadAttendance();
         }
     });
@@ -401,6 +414,24 @@ void AttendanceMainWindow::updateCalendarAppearance()
         format.setBackground(AttendanceTheme::attendanceBackground(calendarPalette, cell.tone));
         format.setForeground(AttendanceTheme::attendanceForeground(calendarPalette, cell.tone));
         attendanceData.insert(date, cell);
+    }
+    const auto& settings = m_settings->settings();
+    const auto first = m_calendar->firstGridDate();
+    for (int i = 0; i < 42; ++i) {
+        const auto date = first.addDays(i);
+        if (!settings.plan.cycle.covers(date) || attendanceData.contains(date)) {
+            continue;
+        }
+        const auto shift = AttendanceRecords::planned(date, settings.schedule, settings.plan.cycle);
+        auto& cell = attendanceData[date];
+        cell.canDelete = false;
+        cell.tone = AttendanceTheme::DayTone::Marker;
+        cell.primary = cell.compact =
+            shift.dayType == DayType::Rest ? u"排休"_s : u"班 "_s + shift.arrivalTime.toString(u"HH:mm"_s);
+        cell.details = shift.dayType == DayType::Rest
+                           ? u"周期排班 · 休息"_s
+                           : u"周期排班 · %1–%2（非打卡）"_s.arg(shift.arrivalTime.toString(u"HH:mm"_s),
+                                                                 shift.departureTime.toString(u"HH:mm"_s));
     }
     m_calendar->replaceAttendanceData(std::move(attendanceData), dateFormats);
 }

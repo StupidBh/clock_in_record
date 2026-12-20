@@ -96,9 +96,15 @@ namespace AttendanceStatistics {
                                                     const QSet<QDate>& changedDates);
     [[nodiscard]] DepartureForecast
         forecast(AttendanceRecord day, const MonthlyStatistics& otherDays, MonthlyRules rules);
-    [[nodiscard]] MonthPlan planMonth(const MonthlyReport& report, QDate first, const WorkSchedule& schedule);
-    [[nodiscard]] std::optional<DepartureScenario>
-        simulate(const MonthlyReport& report, QDate date, const WorkSchedule& schedule, int departure);
+    [[nodiscard]] MonthPlan planMonth(const MonthlyReport& report,
+                                      QDate first,
+                                      const WorkSchedule& schedule,
+                                      const ShiftCycle& cycle = { });
+    [[nodiscard]] std::optional<DepartureScenario> simulate(const MonthlyReport& report,
+                                                            QDate date,
+                                                            const WorkSchedule& schedule,
+                                                            int departure,
+                                                            const ShiftCycle& cycle = { });
     [[nodiscard]] MonthlyStatistics
         calculate(std::span<const AttendanceRecord> records, bool mealSubsidyEnabled, bool overtimeOffsetsMissingWork);
     [[nodiscard]] MonthlyReport buildMonthlyReport(const QDate& month,

@@ -160,14 +160,14 @@ void TodayAttendancePanel::updateClock(QDateTime now)
     }
 
     const bool corrupt = !stored && stored.error() != AttendanceSettings::RecordReadError::Missing;
-    auto day = stored.value_or(AttendanceRecords::createRecord(m_date, settings.schedule));
+    auto day = AttendanceRecords::planned(m_date, settings.schedule, settings.plan.cycle, stored ? &*stored : nullptr);
     const bool missing = !stored || day.state == RecordState::Marker;
     const bool pending = day.state == RecordState::Pending;
     const bool resume = stored && day.state == RecordState::Complete && !day.nextDay && minute > day.departureTime &&
                         day.details.gaps.size() < 32;
     m_start->setText(resume ? u"再次上班"_s : u"上班打卡"_s);
     m_start->setEnabled(resume || (missing && !corrupt && day.dayType != DayType::Leave &&
-                                   WorkTimeCalculator::hasValidSchedule(settings.schedule)));
+                                   WorkTimeCalculator::hasValidSchedule(day.schedule)));
     const bool returned = day.details.gaps.isEmpty() || clock > day.details.gaps.last().end;
     m_end->setEnabled(pending && minute > day.arrivalTime && returned);
     m_start->setVisible(m_start->isEnabled());
@@ -182,10 +182,11 @@ void TodayAttendancePanel::updateClock(QDateTime now)
         tone = DayTone::Pending;
     }
     else if (missing) {
-        status = stored ? dayTypeName(day.dayType) : u"未打卡"_s;
+        status = stored ? dayTypeName(day.dayType) : day.dayType == DayType::Rest ? u"排休"_s : u"未打卡"_s;
         if (m_start->isEnabled() && isWorkday(m_date, day.dayType)) {
-            details = u"默认作息  %1 – %2"_s.arg(settings.schedule.workStartTime.toString(u"HH:mm"_s),
-                                                 settings.schedule.workEndTime.toString(u"HH:mm"_s));
+            details = (settings.plan.cycle.covers(m_date) ? u"排班  %1 – %2"_s : u"默认作息  %1 – %2"_s)
+                          .arg(day.schedule.workStartTime.toString(u"HH:mm"_s),
+                               day.schedule.workEndTime.toString(u"HH:mm"_s));
         }
     }
     else {
@@ -211,9 +212,6 @@ void TodayAttendancePanel::updateClock(QDateTime now)
         m_endAction->setEnabled(m_end->isEnabled());
         m_yesterdayEndAction->setVisible(canEndYesterday);
         if (!corrupt) {
-            if (missing) {
-                day.schedule = settings.schedule;
-            }
             remind(now, pending ? *stored : day, missing);
         }
     }
@@ -277,7 +275,7 @@ void TodayAttendancePanel::punch(Punch action)
     if (action == Punch::Start && now.date() == date) {
         success = m_today && m_today->state == RecordState::Complete
                       ? AttendanceSettings::resume(store, now, confirm)
-                      : AttendanceSettings::punchIn(store, now, m_settings.schedule, confirm);
+                      : AttendanceSettings::punchIn(store, now, m_settings.schedule, confirm, m_settings.plan.cycle);
     }
     else if (action != Punch::Start) {
         success = AttendanceSettings::punchOut(store, date, now, confirm);

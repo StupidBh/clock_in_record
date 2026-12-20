@@ -65,8 +65,11 @@ namespace AttendanceSettings {
     [[nodiscard]] QList<ShiftOverlap> overlapsForChanges(const QSettings& settings,
                                                          const QMap<QDate, AttendanceRecord>& changes);
     using ConfirmOverlaps = std::function<bool(const QList<ShiftOverlap>&)>;
-    [[nodiscard]] bool
-        punchIn(QSettings& settings, QDateTime now, const WorkSchedule& schedule, const ConfirmOverlaps& confirm = { });
+    [[nodiscard]] bool punchIn(QSettings& settings,
+                               QDateTime now,
+                               const WorkSchedule& schedule,
+                               const ConfirmOverlaps& confirm = { },
+                               const ShiftCycle& cycle = { });
     [[nodiscard]] bool resume(QSettings& settings, QDateTime now, const ConfirmOverlaps& confirm = { });
     [[nodiscard]] bool punchOut(QSettings& settings, QDate date, QDateTime now, const ConfirmOverlaps& confirm = { });
     [[nodiscard]] RecordReadResult

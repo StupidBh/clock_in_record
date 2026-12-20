@@ -11,9 +11,28 @@ namespace AttendanceRecords {
         return record;
     }
 
-    WorkSchedule scheduleForPunch(const AttendanceRecord& record, const WorkSchedule& current)
+    AttendanceRecord
+        planned(QDate date, const WorkSchedule& defaults, const ShiftCycle& cycle, const AttendanceRecord* stored)
     {
-        return record.state == RecordState::Marker ? current : record.schedule;
+        if (stored && stored->state != RecordState::Marker) {
+            return *stored;
+        }
+        auto record = stored ? *stored : createRecord(date, defaults);
+        record.schedule = defaults;
+        if (cycle.covers(date)) {
+            const auto& entry = cycle.days.at(cycle.first.daysTo(date) % cycle.days.size());
+            if (entry) {
+                record.schedule = *entry;
+            }
+            if (record.dayType == DayType::Automatic) {
+                setDayType(record, date, entry ? DayType::Workday : DayType::Rest);
+            }
+        }
+        if (!stored) {
+            record.arrivalTime = record.schedule.workStartTime;
+            record.departureTime = record.schedule.workEndTime;
+        }
+        return record;
     }
 
     void setDayType(AttendanceRecord& record, QDate date, DayType type)

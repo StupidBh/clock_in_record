@@ -11,7 +11,8 @@
 using namespace Qt::StringLiterals;
 using namespace AttendanceSettings;
 
-QMap<QDate, QStringList> AnomalyDialog::issues(const RecordRange& data, QDate first, QDate today)
+QMap<QDate, QStringList>
+    AnomalyDialog::issues(const RecordRange& data, QDate first, QDate today, const ShiftCycle& cycle)
 {
     QMap<QDate, QStringList> result;
     QSet<QDate> dates;
@@ -23,7 +24,9 @@ QMap<QDate, QStringList> AnomalyDialog::issues(const RecordRange& data, QDate fi
             result[date] << u"记录损坏"_s;
         }
         else if (record == data.records.cend() || record->state == RecordState::Marker) {
-            const auto type = record == data.records.cend() ? DayType::Automatic : record->dayType;
+            const auto type =
+                AttendanceRecords::planned(date, { }, cycle, record == data.records.cend() ? nullptr : &*record)
+                    .dayType;
             if (date < today && isWorkday(date, type)) {
                 result[date] << u"漏卡：工作日没有打卡"_s;
             }
@@ -88,7 +91,7 @@ bool AnomalyDialog::open(QWidget* parent, QDate month, const GlobalSettings& set
     bool changed = false;
     const auto refresh = [&]() {
         const auto data = loadRange(QSettings { }, month.addDays(-1), month.addMonths(1), settings.schedule);
-        const auto problems = issues(data, first->date(), QDate::currentDate());
+        const auto problems = issues(data, first->date(), QDate::currentDate(), settings.plan.cycle);
         list->clear();
         for (const auto& [date, reasons] : problems.asKeyValueRange()) {
             auto* item = new QListWidgetItem(date.toString(Qt::ISODate) + u"   " + reasons.join(u"；"_s), list);

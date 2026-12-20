@@ -159,26 +159,22 @@ namespace AttendanceStatistics {
         return result;
     }
 
-    MonthPlan planMonth(const MonthlyReport& report, QDate first, const WorkSchedule& schedule)
+    MonthPlan planMonth(const MonthlyReport& report, QDate first, const WorkSchedule& schedule, const ShiftCycle& cycle)
     {
         MonthPlan plan;
         QMap<QDate, AttendanceRecord> shifts;
         const auto last = report.month.addDays(report.month.daysInMonth() - 1);
         for (auto date = qMax(first, report.month); date.isValid() && date <= last; date = date.addDays(1)) {
             const auto day = report.days.constFind(date);
-            auto shift = AttendanceRecords::createRecord(date, schedule);
-            if (day != report.days.cend()) {
-                if (!*day || (*day)->record.state == RecordState::Complete) {
-                    continue;
-                }
-                const auto& existing = (*day)->record;
-                if (existing.state == RecordState::Pending) {
-                    shift = existing;
-                }
-                else {
-                    AttendanceRecords::setDayType(shift, date, existing.dayType);
-                    shift.needAverageCal = existing.needAverageCal;
-                }
+            if (day != report.days.cend() && (!*day || (*day)->record.state == RecordState::Complete)) {
+                continue;
+            }
+            auto shift = AttendanceRecords::planned(date,
+                                                    schedule,
+                                                    cycle,
+                                                    day == report.days.cend() ? nullptr : &(*day)->record);
+            if (shift.state == RecordState::Marker) {
+                shift.arrivalTime = shift.schedule.workStartTime;
             }
             if (isWorkday(date, shift.dayType) && shift.needAverageCal) {
                 shifts.insert(date, shift);
@@ -203,24 +199,26 @@ namespace AttendanceStatistics {
         return plan;
     }
 
-    std::optional<DepartureScenario>
-        simulate(const MonthlyReport& report, QDate date, const WorkSchedule& schedule, int departure)
+    std::optional<DepartureScenario> simulate(const MonthlyReport& report,
+                                              QDate date,
+                                              const WorkSchedule& schedule,
+                                              int departure,
+                                              const ShiftCycle& cycle)
     {
         if (!date.isValid() || QDate(date.year(), date.month(), 1) != report.month || departure < 0 ||
             departure >= 2880) {
             return std::nullopt;
         }
-        auto shift = AttendanceRecords::createRecord(date, schedule);
+        auto shift = AttendanceRecords::planned(date, schedule, cycle);
         MonthlyStatistics totals;
         for (const auto& [key, day] : report.days.asKeyValueRange()) {
             if (key == date) {
                 if (!day || day->record.dayType == DayType::Leave) {
                     return std::nullopt;
                 }
-                shift = day->record;
+                shift = AttendanceRecords::planned(date, schedule, cycle, &day->record);
                 if (shift.state == RecordState::Marker) {
-                    shift.schedule = schedule;
-                    shift.arrivalTime = schedule.workStartTime;
+                    shift.arrivalTime = shift.schedule.workStartTime;
                 }
             }
             else if (day) {
