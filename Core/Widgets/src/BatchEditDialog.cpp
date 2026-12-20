@@ -26,7 +26,12 @@ namespace {
         return record.arrivalTime.toString(u"HH:mm"_s) + u" – " + AttendanceFormatter::departureText(record);
     }
 
-    bool confirm(QWidget* parent, const QSettings& store, const BatchAttendance::Plan& changes, bool undo, QDate today)
+    bool confirm(QWidget* parent,
+                 const QSettings& store,
+                 const BatchAttendance::Plan& changes,
+                 bool undo,
+                 QDate today,
+                 const QStringList& skipped = { })
     {
         QStringList details;
         QMap<QDate, AttendanceRecord> proposed;
@@ -57,6 +62,10 @@ namespace {
         if (!undo && current + future && changes.first().after.state == RecordState::Complete) {
             message += u"\n今天或未来的完整记录会提前计入统计，届时不能直接打卡。";
         }
+        if (!skipped.isEmpty()) {
+            message += u"\n另跳过 %1 天，原因见详细信息。"_s.arg(skipped.size());
+            details << u"\n已跳过："_s << skipped;
+        }
         const auto overlaps = AttendanceSettings::overlapsForChanges(store, proposed);
         if (!overlaps.isEmpty()) {
             message += u'\n' + ShiftWarnings::summary(overlaps);
@@ -73,7 +82,7 @@ namespace {
         box.setDefaultButton(QMessageBox::No);
         box.setDetailedText(details.join(u'\n'));
         box.setInformativeText(undo ? u"后续改动的日期将跳过。确认撤销？"_s
-                                    : u"本次运行中仅可撤销最后一批。确认写入？"_s);
+                                    : u"可在「批量编辑」撤销本次运行中最后一批。确认写入？"_s);
         return box.exec() == QMessageBox::Yes;
     }
 } // namespace
@@ -133,6 +142,73 @@ bool BatchEditDialog::importCalendar(QWidget* parent, const WorkSchedule& schedu
         dialog.accept();
     });
     return dialog.exec() == QDialog::Accepted;
+}
+
+bool BatchEditDialog::importAttendance(QWidget* parent, BatchAttendance& batch)
+{
+    QSettings store;
+    const auto settings = AttendanceSettings::loadGlobalSettings(store);
+    if (settings.requiresRepair || AttendanceSettings::hasNewerStorageVersion(store)) {
+        QMessageBox::warning(parent, u"暂不能导入"_s, u"请先修复全局设置或更新程序。"_s);
+        return false;
+    }
+    const auto path =
+        QFileDialog::getOpenFileName(parent, u"导入外部考勤（日期,上班,下班,次日）"_s, { }, u"UTF-8 CSV (*.csv)"_s);
+    if (path.isEmpty()) {
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(parent, u"无法读取考勤文件"_s, file.errorString());
+        return false;
+    }
+    const auto bytes = file.read(BatchAttendance::MaxCsvBytes + 1);
+    if (file.error() != QFile::NoError) {
+        QMessageBox::warning(parent, u"读取中止"_s, file.errorString());
+        return false;
+    }
+    const auto now = QDateTime::currentDateTime();
+    const auto preview = BatchAttendance::previewCsv(bytes, store, now, settings.schedule, settings.plan.cycle);
+    if (!preview) {
+        QMessageBox::warning(parent,
+                             u"未导入"_s,
+                             preview.error() +
+                                 u"\n示例（次日下班填 1，当天填 0）：\n日期,上班,下班,次日\n2024-02-29,21:00,02:30,1");
+        return false;
+    }
+    if (preview->changes.isEmpty()) {
+        QMessageBox box(QMessageBox::Information,
+                        u"未导入"_s,
+                        u"无可写入的空白日期，已跳过 %1 天。"_s.arg(preview->skipped.size()),
+                        QMessageBox::Ok,
+                        parent);
+        box.setDetailedText(preview->skipped.join(u'\n'));
+        box.exec();
+        return false;
+    }
+    if (!confirm(parent, store, preview->changes, false, now.date(), preview->skipped)) {
+        return false;
+    }
+    store.sync();
+    if (store.status() != QSettings::NoError || AttendanceSettings::loadGlobalSettings(store) != settings) {
+        QMessageBox::warning(parent, u"未导入"_s, u"设置已变化或无法读取，请重新导入。"_s);
+        return false;
+    }
+    const auto result = batch.apply(store, preview->changes);
+    if (result.failed.isValid()) {
+        QMessageBox::warning(
+            parent,
+            u"导入中止"_s,
+            u"%1 写入失败或发生冲突，已写入 %2 天，可在批量编辑中撤销。"_s.arg(result.failed.toString(Qt::ISODate))
+                .arg(result.written));
+    }
+    else {
+        QMessageBox::information(
+            parent,
+            u"导入完成"_s,
+            u"已导入 %1 天，跳过 %2 天。可在批量编辑中撤销。"_s.arg(result.written).arg(preview->skipped.size()));
+    }
+    return result.written > 0;
 }
 
 bool BatchEditDialog::open(QWidget* parent,
@@ -200,9 +276,10 @@ bool BatchEditDialog::open(QWidget* parent,
         next->setEnabled(index != 2);
     });
     if (!batch.latest().isEmpty()) {
-        auto* undo =
-            new QPushButton(u"撤销上次批量编辑（%1，%2 天）"_s.arg(batch.latest().firstKey().toString(u"yyyy-MM"_s))
-                                .arg(batch.latest().size()));
+        auto* undo = new QPushButton(
+            u"撤销上次批量编辑（%1 至 %2，%3 天）"_s
+                .arg(batch.latest().firstKey().toString(Qt::ISODate), batch.latest().lastKey().toString(Qt::ISODate))
+                .arg(batch.latest().size()));
         undo->setObjectName(u"undoBatch"_s);
         form->addRow(undo);
         QObject::connect(undo, &QPushButton::clicked, &dialog, [&]() {

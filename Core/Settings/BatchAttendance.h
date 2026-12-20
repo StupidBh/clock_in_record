@@ -60,6 +60,21 @@ public:
                                            const QSettings& store,
                                            const WorkSchedule& schedule,
                                            bool replaceMarkers);
+
+    static constexpr int MaxCsvBytes = 64 * 1024;
+
+    struct CsvPreview
+    {
+        Plan changes;
+        QStringList skipped;
+    };
+
+    [[nodiscard]] static std::expected<CsvPreview, QString> previewCsv(const QByteArray& csv,
+                                                                       const QSettings& store,
+                                                                       QDateTime now,
+                                                                       const WorkSchedule& schedule,
+                                                                       const ShiftCycle& cycle);
+
     [[nodiscard]] Result apply(QSettings& store, const Plan& plan);
     [[nodiscard]] Result undo(QSettings& store);
 

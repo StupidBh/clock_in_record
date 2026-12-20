@@ -308,6 +308,91 @@ namespace {
         window.findChild<QAction*>(u"searchRecords"_s)->trigger();
         store.clear();
     }
+
+    void testExternalCsv()
+    {
+        QSettings store;
+        store.clear();
+        const QDate start(2024, 2, 29);
+        const QDateTime now(QDate(2024, 3, 4), QTime(12, 0));
+        const QByteArray header = "date,arrival,departure,nextDay\n";
+        const QByteArray leap = "2024-02-29,22:00,02:30,1\n";
+        auto early = WorkSchedule { };
+        early.workStartTime = QTime(8, 0);
+        const ShiftCycle cycle { start, start.addDays(5), { early, std::nullopt } };
+        const auto read = [&](const QByteArray& bytes) {
+            return BatchAttendance::previewCsv(bytes, store, now, { }, cycle);
+        };
+        expectFalse("refuse duplicates", read(header + leap + leap).has_value());
+        expectFalse("reject bad leap date", read(header + "2023-02-29,09:00,18:00,0").has_value());
+        expectFalse("no inferred overnight", read(header + "2024-02-29,22:00,06:00,0").has_value());
+        expectFalse("no overlong shifts", read(header + "2024-02-29,08:00,09:00,1").has_value());
+        expectFalse("invalid UTF8", read(header + leap + "\xff").has_value());
+        expectFalse("reject oversize CSV", read(QByteArray(BatchAttendance::MaxCsvBytes + 1, ' ')).has_value());
+        expectFalse("no truncated rows", read(header + leap + "2024-03-01,09:00,,0").has_value());
+        expectTrue("protect pending day", punchIn(store, QDateTime(start.addDays(1), QTime(9, 0)), { }));
+        store.setValue(u"2024-03-02/slots/1/note"_s, u"orphan"_s);
+        store.sync();
+        const auto preview = read(
+            header + leap +
+            "2024-03-01,09:00,18:00,0\n2024-03-02,09:00,18:00,0\n2024-03-03,20:00,13:00,1\n2024-03-04,09:00,12:01,0");
+        expectTrue("skip pending, orphan and future departures",
+                   preview && preview->skipped.size() == 4 && preview->changes.size() == 1 &&
+                       preview->changes.value(start).after.schedule == early &&
+                       preview->changes.value(start).after.nextDay);
+        expectFalse("preview writes nothing", hasRecord(store, start));
+        QTemporaryDir dir;
+        QFile file(dir.filePath(u"external.csv"_s));
+        const QByteArray csv =
+            QByteArray::fromHex("efbbbf") +
+            u"日期,上班,下班,次日\r\n\"2024-02-29\",22:00,02:30,1\r\n2024-03-01,09:00,18:00,0\r\n"_s.toUtf8();
+        expectTrue("create UTF8 file", file.open(QIODevice::WriteOnly) && file.write(csv) == csv.size());
+        file.close();
+        AttendanceMainWindow window;
+        window.show();
+        const auto importFile = [&](bool accept) {
+            QTimer::singleShot(0, &window, [&, accept] {
+                auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                picker->selectFile(file.fileName());
+                QMetaObject::invokeMethod(picker, "accept");
+                QTimer::singleShot(0, &window, [&, accept] {
+                    auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                    expectTrue("show pending skip reason and default no",
+                               box->defaultButton() == box->button(QMessageBox::No) &&
+                                   box->detailedText().contains(u"已有记录") &&
+                                   box->detailedText().contains(u"2024-02-29"));
+                    if (accept) {
+                        QTimer::singleShot(0, &window, [] {
+                            auto* result = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                            expectTrue("one day imported", result->text().contains(u"已导入 1 天"));
+                            result->accept();
+                        });
+                    }
+                    box->button(accept ? QMessageBox::Yes : QMessageBox::No)->click();
+                });
+            });
+            window.findChild<QAction*>(u"importAttendance"_s)->trigger();
+        };
+        importFile(false);
+        expectFalse("cancel writes nothing", hasRecord(store, start));
+        importFile(true);
+        const auto day = loadRecord(QSettings { }, start, { });
+        expectTrue("CSV saved overnight", day && day->nextDay && day->departureTime == QTime(2, 30));
+        QTimer::singleShot(0, &window, [&] {
+            auto* dialog = QApplication::activeModalWidget();
+            QTimer::singleShot(0, dialog, [] {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                box->button(QMessageBox::Yes)->click();
+            });
+            dialog->findChild<QPushButton*>(u"undoBatch"_s)->click();
+        });
+        window.findChild<QPushButton*>(u"batchEdit"_s)->click();
+        const auto protectedDay = loadRecord(store, start.addDays(1), { });
+        expectTrue("undo keeps unrelated days",
+                   !hasRecord(store, start) && protectedDay && protectedDay->state == RecordState::Pending &&
+                       store.contains(u"2024-03-02/slots/1/note"_s));
+        store.clear();
+    }
 } // namespace
 
 int main(int argc, char* argv[])
@@ -315,5 +400,5 @@ int main(int argc, char* argv[])
     return run(argc,
                argv,
                u"ToolsUiTests"_s,
-               { testPersonalPlan, testWorkPolicies, testReviewAndImport, testPlanning, testSearch });
+               { testPersonalPlan, testWorkPolicies, testReviewAndImport, testPlanning, testSearch, testExternalCsv });
 }

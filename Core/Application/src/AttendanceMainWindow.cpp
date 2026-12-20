@@ -210,6 +210,13 @@ void AttendanceMainWindow::setupUi()
             reloadAttendance();
         }
     });
+    auto* importCsv = menu->addAction(u"导入外部考勤 CSV…"_s);
+    importCsv->setObjectName(u"importAttendance"_s);
+    connect(importCsv, &QAction::triggered, this, [this] {
+        if (BatchEditDialog::importAttendance(this, m_batchAttendance)) {
+            reloadAttendance();
+        }
+    });
     auto* personal = menu->addAction(u"作息模板与调休余额"_s);
     personal->setObjectName(u"personalPlan"_s);
     connect(personal, &QAction::triggered, this, [this]() {

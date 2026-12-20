@@ -97,6 +97,76 @@ BatchAttendance::Plan BatchAttendance::calendarPlan(const Calendar& calendar,
     return changes;
 }
 
+std::expected<BatchAttendance::CsvPreview, QString> BatchAttendance::previewCsv(const QByteArray& csv,
+                                                                                const QSettings& store,
+                                                                                QDateTime now,
+                                                                                const WorkSchedule& schedule,
+                                                                                const ShiftCycle& cycle)
+{
+    if (!now.isValid() || AttendanceSettings::hasNewerStorageVersion(store)) {
+        return std::unexpected(u"请检查系统时间和本机数据版本。"_s);
+    }
+    if (csv.size() > MaxCsvBytes || !csv.isValidUtf8() || csv.contains('\0')) {
+        return std::unexpected(u"请选择不超过 64 KiB 的 UTF-8 CSV 文件。"_s);
+    }
+    auto lines = QString::fromUtf8(csv).replace(u"\r\n"_s, u"\n"_s).split(u'\n');
+    if (lines.last().isEmpty()) {
+        lines.removeLast();
+    }
+    if (lines.size() < 2 || lines.size() > 367) {
+        return std::unexpected(u"需要一行表头和 1 至 366 行打卡数据。"_s);
+    }
+    // Only dates, times and flags are accepted. None of these fields can contain a comma or a quote.
+    const auto fields = [](const QString& line) {
+        auto parts = line.split(u',');
+        for (auto& part : parts) {
+            part = part.trimmed();
+            if (part.size() >= 2 && part.startsWith(u'"') && part.endsWith(u'"')) {
+                part = part.mid(1, part.size() - 2);
+            }
+        }
+        return parts;
+    };
+    const auto header = fields(lines.first());
+    if (header != QStringList { u"date"_s, u"arrival"_s, u"departure"_s, u"nextDay"_s } &&
+        header != QStringList { u"日期"_s, u"上班"_s, u"下班"_s, u"次日"_s }) {
+        return std::unexpected(u"第 1 行表头不匹配。"_s);
+    }
+    CsvPreview preview;
+    QSet<QDate> seen;
+    for (int i = 1; i < lines.size(); ++i) {
+        const auto row = fields(lines.at(i));
+        const auto date = QDate::fromString(row.value(0), Qt::ISODate);
+        if (row.size() != 4 || !date.isValid() || date.toString(Qt::ISODate) != row.at(0) || seen.contains(date)) {
+            return std::unexpected(u"第 %1 行列数或日期错误，或上班日期重复。"_s.arg(i + 1));
+        }
+        seen.insert(date);
+        auto record = AttendanceRecords::planned(date, schedule, cycle);
+        record.arrivalTime = QTime::fromString(row.at(1), u"HH:mm"_s);
+        record.departureTime = QTime::fromString(row.at(2), u"HH:mm"_s);
+        record.nextDay = row.at(3) == u"1";
+        if ((!record.nextDay && row.at(3) != u"0") || record.arrivalTime.toString(u"HH:mm"_s) != row.at(1) ||
+            record.departureTime.toString(u"HH:mm"_s) != row.at(2) || !AttendanceRecords::validRecord(date, record)) {
+            return std::unexpected(u"第 %1 行时间或次日标记错误，每班须在 1 分钟至 24 小时之间。"_s.arg(i + 1));
+        }
+        const auto end = date.addDays(record.nextDay ? 1 : 0);
+        if (end > now.date() || (end == now.date() && record.departureTime > now.time())) {
+            preview.skipped << row.at(0) + u"  下班时间在未来";
+            continue;
+        }
+        const auto current = AttendanceSettings::loadRecord(store, date, schedule);
+        if (current || current.error() != AttendanceSettings::RecordReadError::Missing) {
+            preview.skipped << row.at(0) + (current ? u"  已有记录或标注"_s : u"  本机记录无法读取"_s);
+            continue;
+        }
+        preview.changes.insert(date, Change { std::nullopt, record });
+    }
+    if (store.status() != QSettings::NoError) {
+        return std::unexpected(u"无法读取本机数据，请检查存储权限。"_s);
+    }
+    return preview;
+}
+
 BatchAttendance::Result BatchAttendance::apply(QSettings& store, const Plan& plan)
 {
     Result result;
