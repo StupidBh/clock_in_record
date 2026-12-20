@@ -7,11 +7,11 @@
 using namespace Qt::StringLiterals;
 
 std::expected<BatchAttendance::Plan, QString> BatchAttendance::plan(const Options& options,
-                                                                    QDate today,
+                                                                    const QDate today,
                                                                     const WorkSchedule& schedule,
-                                                                    const QMap<QDate, AttendanceRecord>& records,
-                                                                    const QSet<QDate>& corruptDates)
+                                                                    const RecordRange& data)
 {
+    const auto& [records, corruptDates] = data;
     const auto& first = options.first;
     const auto& last = options.last;
     if (!first.isValid() || !last.isValid() || !today.isValid() || last < first || first.year() != last.year() ||
@@ -45,7 +45,7 @@ std::expected<BatchAttendance::Plan, QString> BatchAttendance::plan(const Option
             return std::unexpected(u"请检查日期类型和作息，每班须在 1 分钟至 24 小时之间。"_s);
         }
         if (!found || record != *existing) {
-            changes.insert(date, Change { found ? std::optional(*existing) : std::nullopt, record });
+            changes.insert(date, Change { .before = found ? std::optional(*existing) : std::nullopt, .after = record });
         }
     }
     return changes;
@@ -78,7 +78,7 @@ std::expected<BatchAttendance::Calendar, QString> BatchAttendance::parseCalendar
 BatchAttendance::Plan BatchAttendance::calendarPlan(const Calendar& calendar,
                                                     const QSettings& store,
                                                     const WorkSchedule& schedule,
-                                                    bool replaceMarkers)
+                                                    const bool replaceMarkers)
 {
     Plan changes;
     for (const auto& [date, type] : calendar.asKeyValueRange()) {
@@ -92,14 +92,14 @@ BatchAttendance::Plan BatchAttendance::calendarPlan(const Calendar& calendar,
         AttendanceRecords::setDayType(record, date, type);
         record.state = RecordState::Marker;
         record.arrivalTime = record.departureTime = { };
-        changes.insert(date, Change { current ? std::optional(*current) : std::nullopt, record });
+        changes.insert(date, Change { .before = current ? std::optional(*current) : std::nullopt, .after = record });
     }
     return changes;
 }
 
 std::expected<BatchAttendance::CsvPreview, QString> BatchAttendance::previewCsv(const QByteArray& csv,
                                                                                 const QSettings& store,
-                                                                                QDateTime now,
+                                                                                const QDateTime& now,
                                                                                 const WorkSchedule& schedule,
                                                                                 const ShiftCycle& cycle)
 {
@@ -159,7 +159,7 @@ std::expected<BatchAttendance::CsvPreview, QString> BatchAttendance::previewCsv(
             preview.skipped << row.at(0) + (current ? u"  已有记录或标注"_s : u"  本机记录无法读取"_s);
             continue;
         }
-        preview.changes.insert(date, Change { std::nullopt, record });
+        preview.changes.insert(date, Change { .after = record });
     }
     if (store.status() != QSettings::NoError) {
         return std::unexpected(u"无法读取本机数据，请检查存储权限。"_s);

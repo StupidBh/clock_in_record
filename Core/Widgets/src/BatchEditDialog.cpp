@@ -29,8 +29,8 @@ namespace {
     bool confirm(QWidget* parent,
                  const QSettings& store,
                  const BatchAttendance::Plan& changes,
-                 bool undo,
-                 QDate today,
+                 const bool undo,
+                 const QDate today,
                  const QStringList& skipped = { })
     {
         QStringList details;
@@ -212,7 +212,7 @@ bool BatchEditDialog::importAttendance(QWidget* parent, BatchAttendance& batch)
 }
 
 bool BatchEditDialog::open(QWidget* parent,
-                           QDate month,
+                           const QDate month,
                            const WorkSchedule& schedule,
                            BatchAttendance& batch,
                            const ShiftCycle& cycle)
@@ -220,7 +220,7 @@ bool BatchEditDialog::open(QWidget* parent,
     QDialog dialog(parent);
     dialog.setWindowTitle(u"批量编辑"_s);
     auto* form = new QFormLayout(&dialog);
-    const auto dateEditor = [&](QDate value, const QString& label) {
+    const auto dateEditor = [&](const QDate value, const QString& label) {
         auto* date = new QDateEdit(value);
         date->setDateRange(month, month.addDays(month.daysInMonth() - 1));
         date->setCalendarPopup(true);
@@ -267,7 +267,7 @@ bool BatchEditDialog::open(QWidget* parent,
         }
     };
     QObject::connect(future, &QCheckBox::toggled, &dialog, updateLimit);
-    QObject::connect(mode, &QComboBox::currentIndexChanged, &dialog, [=](int index) {
+    QObject::connect(mode, &QComboBox::currentIndexChanged, &dialog, [=](const int index) {
         future->setEnabled(index != 2);
         updateLimit();
         type->setEnabled(index == 2);
@@ -309,18 +309,18 @@ bool BatchEditDialog::open(QWidget* parent,
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
         QSettings store;
         const auto today = QDate::currentDate();
-        const BatchAttendance::Options options { first->date(),
-                                                 last->date(),
-                                                 static_cast<BatchAttendance::Mode>(mode->currentIndex()),
-                                                 weekdays->isChecked(),
-                                                 future->isChecked(),
-                                                 static_cast<DayType>(type->currentData().toInt()),
-                                                 start->time(),
-                                                 end->time(),
-                                                 next->isChecked(),
-                                                 cycle };
+        const BatchAttendance::Options options { .first = first->date(),
+                                                 .last = last->date(),
+                                                 .mode = static_cast<BatchAttendance::Mode>(mode->currentIndex()),
+                                                 .weekdaysOnly = weekdays->isChecked(),
+                                                 .includeTodayAndFuture = future->isChecked(),
+                                                 .marker = static_cast<DayType>(type->currentData().toInt()),
+                                                 .arrival = start->time(),
+                                                 .departure = end->time(),
+                                                 .nextDay = next->isChecked(),
+                                                 .cycle = cycle };
         const auto data = AttendanceSettings::loadMonth(store, month, schedule);
-        const auto changes = BatchAttendance::plan(options, today, schedule, data.records, data.corruptDates);
+        const auto changes = BatchAttendance::plan(options, today, schedule, data);
         if (!changes || changes->isEmpty()) {
             QMessageBox::information(&dialog,
                                      u"批量编辑"_s,

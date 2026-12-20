@@ -5,11 +5,11 @@ class BatchAttendance;
 class QWidget;
 
 namespace BatchEditDialog {
-    bool importCalendar(QWidget* parent, const WorkSchedule& schedule, BatchAttendance& batch);
-    bool importAttendance(QWidget* parent, BatchAttendance& batch);
-    bool open(QWidget* parent,
-              QDate month,
-              const WorkSchedule& schedule,
-              BatchAttendance& batch,
-              const ShiftCycle& cycle = { });
+    [[nodiscard]] bool importCalendar(QWidget* parent, const WorkSchedule& schedule, BatchAttendance& batch);
+    [[nodiscard]] bool importAttendance(QWidget* parent, BatchAttendance& batch);
+    [[nodiscard]] bool open(QWidget* parent,
+                            QDate month,
+                            const WorkSchedule& schedule,
+                            BatchAttendance& batch,
+                            const ShiftCycle& cycle = { });
 }

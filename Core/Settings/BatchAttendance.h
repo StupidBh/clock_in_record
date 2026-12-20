@@ -49,11 +49,8 @@ public:
         QList<QDate> conflicts;
     };
 
-    [[nodiscard]] static std::expected<Plan, QString> plan(const Options& options,
-                                                           QDate today,
-                                                           const WorkSchedule& schedule,
-                                                           const QMap<QDate, AttendanceRecord>& records,
-                                                           const QSet<QDate>& corruptDates);
+    [[nodiscard]] static std::expected<Plan, QString>
+        plan(const Options& options, QDate today, const WorkSchedule& schedule, const RecordRange& data);
     using Calendar = QMap<QDate, DayType>;
     [[nodiscard]] static std::expected<Calendar, QString> parseCalendar(const QByteArray& json);
     [[nodiscard]] static Plan calendarPlan(const Calendar& calendar,
@@ -71,7 +68,7 @@ public:
 
     [[nodiscard]] static std::expected<CsvPreview, QString> previewCsv(const QByteArray& csv,
                                                                        const QSettings& store,
-                                                                       QDateTime now,
+                                                                       const QDateTime& now,
                                                                        const WorkSchedule& schedule,
                                                                        const ShiftCycle& cycle);
 
