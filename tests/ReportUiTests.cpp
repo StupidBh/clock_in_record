@@ -63,6 +63,7 @@ namespace {
                        warning->text().contains(qApp->palette().color(QPalette::Link).name()));
         }
         auto* calendar = window.findChild<CustomCalendarWidget*>();
+        expectFalse("corrupt date is not blank", calendar->dateTextFormat(first).isEmpty());
         calendar->showNextMonth();
         QApplication::processEvents();
         expectTrue("other month has no warning", warning && warning->isHidden());

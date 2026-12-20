@@ -18,6 +18,7 @@ CalendarAttendanceData CalendarPresentation::describe(const AttendanceRecord& re
     const auto type = AttendanceFormatter::dayTypeName(record.dayType);
     const auto extra = AttendanceFormatter::dayDetails(record.details);
     const auto summary = extra.isEmpty() ? QString() : u'\n' + extra.join(u'\n');
+    cell.hasNote = !extra.isEmpty();
     if (record.state == RecordState::Marker) {
         cell.primary = cell.compact = record.dayType == DayType::Automatic ? u"备忘"_s : type;
         cell.details = cell.primary + summary;
@@ -28,9 +29,6 @@ CalendarAttendanceData CalendarPresentation::describe(const AttendanceRecord& re
     cell.primary = record.arrivalTime.toString(u"HH:mm"_s);
     cell.secondary = AttendanceFormatter::departureText(record);
     cell.details = cell.primary + u" — " + cell.secondary + summary;
-    if (!extra.isEmpty()) {
-        cell.badge += u"注";
-    }
     if (record.dayType != DayType::Automatic) {
         cell.details += u" · " + type;
         cell.badge += type.left(2);
@@ -40,7 +38,7 @@ CalendarAttendanceData CalendarPresentation::describe(const AttendanceRecord& re
     }
     if (AttendanceStatistics::countsMealSubsidy(record, rules.mealEnabled)) {
         cell.details += u"\n餐补";
-        cell.badge += u"餐";
+        cell.meal = true;
     }
     if (!record.needAverageCal) {
         cell.badge += u"不计";

@@ -391,6 +391,17 @@ void AttendanceMainWindow::updateCalendarAppearance()
         attendanceData.insert(date, std::move(cell));
     }
 
+    for (const auto date : m_visible.corruptDates) {
+        CalendarAttendanceData cell;
+        cell.tone = AttendanceTheme::DayTone::Pending;
+        cell.primary = cell.compact = u"损坏"_s;
+        cell.badge = u"!"_s;
+        cell.details = u"无法读取，原始数据已保留。请先核对备份。"_s;
+        auto& format = dateFormats[date];
+        format.setBackground(AttendanceTheme::attendanceBackground(calendarPalette, cell.tone));
+        format.setForeground(AttendanceTheme::attendanceForeground(calendarPalette, cell.tone));
+        attendanceData.insert(date, cell);
+    }
     m_calendar->replaceAttendanceData(std::move(attendanceData), dateFormats);
 }
 

@@ -123,7 +123,7 @@ void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const
     dayFont.setWeight(thisMonth || today ? QFont::DemiBold : QFont::Normal);
     painter->setFont(dayFont);
     const QFontMetrics dayMetrics(dayFont);
-    const int dayLineHeight = dayMetrics.height();
+    const int dayLineHeight = qBound(12, (rect.height() - 5) / 2, qMax(12, dayMetrics.height()));
     const int inset = rect.height() >= 3 * dayLineHeight + 6 ? 4 : 1;
     const QRect dayRect = cellRect.adjusted(3, inset, -4, 0);
     const QRect numberRect(dayRect.topLeft(), QSize(dayMetrics.horizontalAdvance(u"00"_s) + 6, dayLineHeight));
@@ -143,12 +143,45 @@ void CustomCalendarWidget::paintCell(QPainter* painter, const QRect& rect, const
     QFont bodyFont = badgeFont;
     if (dayFont.pointSizeF() > 0.0) {
         badgeFont.setPointSizeF(std::max(7.0, dayFont.pointSizeF() * 0.78));
-        bodyFont.setPointSizeF(std::max(8.0, dayFont.pointSizeF() * 0.9));
+        bodyFont.setPointSizeF(rect.height() < 36 ? 7.5 : std::max(8.0, dayFont.pointSizeF() * 0.9));
     }
-    const QRect badgeRect(numberRect.right() + 3,
-                          dayRect.top(),
-                          dayRect.width() - numberRect.width() - 2,
-                          dayLineHeight);
+    QRect badgeRect(numberRect.right() + 3, dayRect.top(), dayRect.width() - numberRect.width() - 2, dayLineHeight);
+    const int reserve = it->nextDay ? QFontMetrics(badgeFont).horizontalAdvance(u"+1"_s) : 0;
+    const auto icon = [&](QColor color, auto draw) {
+        if (badgeRect.width() < 13 + reserve) {
+            return;
+        }
+        QPainterStateGuard iconGuard(painter);
+        painter->translate(badgeRect.right() - 6, badgeRect.center().y());
+        painter->setPen(QPen(color, 1.3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter->setBrush(Qt::NoBrush);
+        draw();
+        badgeRect.adjust(0, 0, -14, 0);
+    };
+    if (it->attention) {
+        const auto color = AttendanceTheme::attendanceForeground(
+            colors,
+            it->tone == AttendanceTheme::DayTone::Pending ? it->tone : AttendanceTheme::DayTone::Short);
+        icon(color, [&] {
+            painter->drawPolygon(QPolygon { { 0, -5 }, { -5, 4 }, { 5, 4 } });
+            painter->drawLine(0, -1, 0, 0);
+            painter->drawPoint(0, 2);
+        });
+    }
+    if (it->hasNote) {
+        icon(foreground, [&] {
+            painter->drawRoundedRect(QRect(-4, -5, 8, 10), 1, 1);
+            painter->drawLine(-2, -2, 2, -2);
+            painter->drawLine(-2, 1, 1, 1);
+        });
+    }
+    if (it->meal) {
+        icon(foreground, [&] {
+            painter->drawRoundedRect(QRect(-5, -2, 8, 6), 2, 2);
+            painter->drawArc(QRect(1, -2, 5, 5), -90 * 16, 180 * 16);
+            painter->drawLine(-2, -5, -2, -4);
+        });
+    }
     const QRect bodyRect = cellRect.adjusted(2, dayLineHeight + inset, -2, -1);
     const auto text = CalendarPresentation::layout(*it,
                                                    badgeRect.width(),
@@ -237,7 +270,8 @@ void CustomCalendarWidget::changeEvent(QEvent* event)
 void CustomCalendarWidget::showContextMenu(const QPoint& pos)
 {
     const QDate clickedDate = dateFromPosition(pos);
-    if (!clickedDate.isValid() || !m_attendanceData.contains(clickedDate)) {
+    if (!clickedDate.isValid() || !m_attendanceData.contains(clickedDate) ||
+        !m_attendanceData.value(clickedDate).canDelete) {
         return;
     }
 

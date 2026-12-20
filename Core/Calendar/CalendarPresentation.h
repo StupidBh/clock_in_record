@@ -14,6 +14,10 @@ struct CalendarAttendanceData
     bool nextDay = false;
     bool hours = false;
     AttendanceTheme::DayTone tone = AttendanceTheme::DayTone::Normal;
+    bool attention = false;
+    bool canDelete = true;
+    bool hasNote = false;
+    bool meal = false;
 
     bool operator==(const CalendarAttendanceData&) const = default;
 };
