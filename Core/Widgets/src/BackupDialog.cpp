@@ -89,7 +89,7 @@ namespace {
                 item->setToolTip(diff);
                 item->setData(Qt::AccessibleDescriptionRole, diff);
                 if (description(*current) == description(record)) {
-                    item->setText(date.toString(Qt::ISODate) + u"  作息或统计选项不同，悬停查看");
+                    item->setText(date.toString(Qt::ISODate) + u"  作息、统计选项或记录详情不同，悬停查看");
                 }
                 item->setData(Qt::UserRole, date);
                 item->setCheckState(Qt::Unchecked);

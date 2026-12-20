@@ -278,6 +278,8 @@ void TimeSettingDialog::editDetails()
     setTone(*error, u"warning");
     form->addRow(error);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText(u"应用"_s);
+    buttons->button(QDialogButtonBox::Cancel)->setText(u"取消"_s);
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {

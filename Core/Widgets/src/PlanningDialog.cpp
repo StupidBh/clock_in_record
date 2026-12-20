@@ -23,6 +23,8 @@ namespace {
         table->setSelectionBehavior(QAbstractItemView::SelectRows);
         table->verticalHeader()->hide();
         table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        table->horizontalHeader()->setMinimumSectionSize(72);
+        table->setAlternatingRowColors(true);
         table->horizontalHeader()->setStretchLastSection(true);
         return table;
     }

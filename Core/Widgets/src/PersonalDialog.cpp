@@ -212,6 +212,8 @@ bool PersonalDialog::open(QWidget* parent)
     tabs->addTab(ledgerPage(draft.plan), u"调休余额"_s);
     layout->addWidget(tabs);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Save)->setText(u"保存"_s);
+    buttons->button(QDialogButtonBox::Cancel)->setText(u"取消"_s);
     layout->addWidget(buttons);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {

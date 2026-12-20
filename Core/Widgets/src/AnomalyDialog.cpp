@@ -80,6 +80,7 @@ bool AnomalyDialog::open(QWidget* parent, QDate month, const GlobalSettings& set
     hint->setWordWrap(true);
     layout->addWidget(hint);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    buttons->button(QDialogButtonBox::Close)->setText(u"关闭"_s);
     auto* edit = buttons->addButton(u"查看并修正"_s, QDialogButtonBox::ActionRole);
     edit->setObjectName(u"correctIssue"_s);
     layout->addWidget(buttons);

@@ -51,6 +51,7 @@ namespace {
         table->setObjectName(u"comparison"_s);
         table->setEditTriggers(QAbstractItemView::NoEditTriggers);
         table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        table->horizontalHeader()->setMinimumSectionSize(90);
         table->horizontalHeader()->setStretchLastSection(true);
         table->verticalHeader()->hide();
         table->setAlternatingRowColors(true);

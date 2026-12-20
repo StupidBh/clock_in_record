@@ -104,6 +104,7 @@ bool BatchEditDialog::importCalendar(QWidget* parent, const WorkSchedule& schedu
     auto* summary = new QLabel();
     form->addRow(summary);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Cancel)->setText(u"取消"_s);
     auto* preview = buttons->button(QDialogButtonBox::Ok);
     preview->setText(u"预览"_s);
     form->addRow(buttons);
