@@ -13,7 +13,7 @@
 
 using namespace Qt::StringLiterals;
 
-QDate RecordSearch::choose(QWidget* parent, int year, const WorkSchedule& schedule)
+QDate RecordSearch::choose(QWidget* parent, const int year, const WorkSchedule& schedule)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(u"搜索备注与标签"_s);
@@ -31,7 +31,7 @@ QDate RecordSearch::choose(QWidget* parent, int year, const WorkSchedule& schedu
     line->addWidget(tag);
     layout->addLayout(line);
     auto* range = new QHBoxLayout();
-    const auto dateEdit = [&](QDate date) {
+    const auto dateEdit = [&](const QDate date) {
         auto* editor = new QDateEdit();
         editor->setDateRange(QDate(1, 1, 1), QDate(9999, 12, 31));
         editor->setDate(date);
@@ -62,23 +62,12 @@ QDate RecordSearch::choose(QWidget* parent, int year, const WorkSchedule& schedu
     buttons->button(QDialogButtonBox::Open)->setText(u"定位并编辑"_s);
     buttons->button(QDialogButtonBox::Cancel)->setText(u"取消"_s);
     layout->addWidget(buttons);
-    QSettings store;
+    const auto data = AttendanceSettings::loadAll(QSettings { }, schedule);
+    const auto unreadable = data.corruptDates.size();
     QMap<QDate, DayDetails> records;
     QSet<QString> tags;
-    int unreadable = 0;
-    for (const auto& key : store.childGroups()) {
-        const auto date = QDate::fromString(key, Qt::ISODate);
-        if (!date.isValid() || date.toString(Qt::ISODate) != key) {
-            continue;
-        }
-        const auto record = AttendanceSettings::loadRecord(store, date, schedule);
-        if (!record) {
-            if (record.error() == AttendanceSettings::RecordReadError::Corrupt) {
-                ++unreadable;
-            }
-            continue;
-        }
-        const auto& details = record->details;
+    for (const auto& [date, record] : data.records.asKeyValueRange()) {
+        const auto& details = record.details;
         if (details.note.isEmpty() && details.tags.isEmpty()) {
             continue;
         }
