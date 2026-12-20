@@ -18,7 +18,7 @@ QString ShiftWarnings::summary(const QList<ShiftOverlap>& overlaps)
         const auto start = overlap.start.toString(u"HH:mm"_s);
         const auto end = overlap.end.toString(u"HH:mm"_s);
         if (overlap.pending) {
-            lines << u"%1 班次重叠：后一天 %2 已上班，前一班 %3 才结束。"_s.arg(dates, start, end);
+            lines << u"%1 可能有班次重叠：后一天尚未下班，请核对 %2–%3。"_s.arg(dates, start, end);
         }
         else {
             const auto duration = AttendanceFormatter::formatMinutes(overlap.start.secsTo(overlap.end) / 60);

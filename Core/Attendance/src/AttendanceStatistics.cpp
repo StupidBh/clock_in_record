@@ -92,7 +92,8 @@ namespace AttendanceStatistics {
     {
         QList<ShiftOverlap> result;
         for (const auto& [date, first] : records.asKeyValueRange()) {
-            if (!first.nextDay || !WorkTimeCalculator::hasValidAttendanceRange(first)) {
+            if ((!first.nextDay && first.state != RecordState::Pending) ||
+                !AttendanceRecords::validRecord(date, first)) {
                 continue;
             }
             const auto next = date.addDays(1);
@@ -101,11 +102,16 @@ namespace AttendanceStatistics {
             }
             const auto second = records.constFind(next);
             if (second == records.cend() || second->state == RecordState::Marker ||
-                !AttendanceRecords::validRecord(next, *second) || second->arrivalTime >= first.departureTime) {
+                !AttendanceRecords::validRecord(next, *second)) {
                 continue;
             }
             const auto spans = AttendanceRecords::punchIntervals(*second);
-            for (const auto& a : AttendanceRecords::punchIntervals(first)) {
+            auto prior = AttendanceRecords::punchIntervals(first);
+            // No end can be inferred for the open tail, but all earlier segments have real departures.
+            if (first.state == RecordState::Pending) {
+                prior.removeLast();
+            }
+            for (const auto& a : std::as_const(prior)) {
                 for (const auto& b : spans) {
                     const int start = qMax(a.start - 1440, b.start);
                     const int end = qMin(a.end - 1440, b.end);

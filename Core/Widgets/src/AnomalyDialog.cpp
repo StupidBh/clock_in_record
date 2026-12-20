@@ -48,7 +48,8 @@ QMap<QDate, QStringList> AnomalyDialog::issues(const RecordRange& data, QDate fi
         for (const auto date : { previous, overlap.date }) {
             if (dates.contains(date)) {
                 const auto other = date == previous ? overlap.date : previous;
-                result[date] << u"与 %1 班次重叠"_s.arg(other.toString(Qt::ISODate));
+                result[date] << (overlap.pending ? u"与 %1 班次可能重叠"_s : u"与 %1 班次重叠"_s)
+                                    .arg(other.toString(Qt::ISODate));
                 result[date].removeDuplicates();
             }
         }

@@ -72,6 +72,17 @@ namespace {
         auto next = AttendanceRecord { .arrivalTime = QTime(0, 0), .departureTime = QTime(2, 0) };
         const QMap<QDate, AttendanceRecord> shifts { { date, night }, { date.addDays(1), next } };
         expectTrue("no conflict inside gap", AttendanceStatistics::shiftOverlaps(shifts, { date }).isEmpty());
+        night.state = RecordState::Pending;
+        night.nextDay = false;
+        night.departureTime = { };
+        night.details.gaps = { { 1500, 1560 } };
+        next.arrivalTime = QTime(0, 10);
+        next.departureTime = QTime(0, 40);
+        const auto conflicts =
+            AttendanceStatistics::shiftOverlaps({ { date, night }, { date.addDays(1), next } }, { date });
+        expectTrue("closed overnight segment of open day conflicts",
+                   conflicts.size() == 1 && conflicts.first().start == next.arrivalTime &&
+                       conflicts.first().end == next.departureTime && !conflicts.first().pending);
         AttendanceRecord morning;
         morning.arrivalTime = QTime(13, 30);
         morning.details.leave = { { 540, 750 } };
