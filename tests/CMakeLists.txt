@@ -23,18 +23,29 @@ foreach (ATTENDANCE_TEST_SOURCE IN LISTS ATTENDANCE_TEST_SOURCES)
             ${ATTENDANCE_TEST_HEADERS}
     )
 
-    if (ATTENDANCE_TEST_TARGET MATCHES "^(WorkTimeCalculatorTests|AttendanceSummaryTests)$")
+    if (ATTENDANCE_TEST_TARGET MATCHES "^(WorkTimeCalculator|AttendanceSummary|AttendancePlanning)Tests$")
+        set(test_group domain)
         target_link_libraries(${ATTENDANCE_TEST_TARGET} PRIVATE Attendance::Domain)
+    elseif (ATTENDANCE_TEST_TARGET MATCHES "^(AttendanceSettings|AttendanceBackup|BatchAttendance)Tests$")
+        set(test_group storage)
+        target_link_libraries(${ATTENDANCE_TEST_TARGET} PRIVATE Attendance::Storage)
+    elseif (ATTENDANCE_TEST_TARGET MATCHES "^(ApplicationThemeTests|.*UiTests)$")
+        set(test_group ui)
+        target_link_libraries(${ATTENDANCE_TEST_TARGET} PRIVATE Attendance::Core attendance_resources)
     else ()
+        set(test_group application)
         target_link_libraries(${ATTENDANCE_TEST_TARGET} PRIVATE Attendance::Core)
-    endif ()
-    if (ATTENDANCE_TEST_TARGET MATCHES "^(ApplicationThemeTests|.*UiTests)$")
-        target_link_libraries(${ATTENDANCE_TEST_TARGET} PRIVATE attendance_resources)
     endif ()
 
     add_test(NAME ${ATTENDANCE_TEST_TARGET} COMMAND ${ATTENDANCE_TEST_TARGET})
+    if (test_group STREQUAL "ui")
+        set_tests_properties(${ATTENDANCE_TEST_TARGET} PROPERTIES
+                ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
+                RESOURCE_LOCK desktop
+        )
+    endif ()
     set_tests_properties(${ATTENDANCE_TEST_TARGET} PROPERTIES
-            ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
+            LABELS "${test_group}"
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
             TIMEOUT 30
     )
