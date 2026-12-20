@@ -207,7 +207,8 @@ void GlobalSettingsDialog::setupUi()
 void GlobalSettingsDialog::load()
 {
     m_loading = true;
-    m_settings = AttendanceSettings::loadGlobalSettings(QSettings { });
+    QSettings storage;
+    m_settings = AttendanceSettings::loadGlobalSettings(storage);
     const auto& schedule = m_settings.schedule;
     m_work.start->setTime(schedule.workStartTime);
     m_work.end->setTime(schedule.workEndTime);
@@ -222,10 +223,14 @@ void GlobalSettingsDialog::load()
     m_targetHours->setValue(m_settings.targetOvertimeMinutes / 60.0);
     m_loading = false;
     m_invalid = !validate(schedule);
-    showStatus(u"设置自动保存"_s, m_storageError);
     if (m_settings.requiresRepair) {
-        save();
+        if (AttendanceSettings::canAutoRepairGlobalSettings(storage)) {
+            save();
+            return;
+        }
+        m_storageError = u"无法确定原设置，暂用默认值。请核对并修改设置后保存。"_s;
     }
+    showStatus(u"设置自动保存"_s, m_storageError);
 }
 
 void GlobalSettingsDialog::onEdited()

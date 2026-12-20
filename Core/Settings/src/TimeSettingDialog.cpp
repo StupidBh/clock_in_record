@@ -430,7 +430,8 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
         const bool corrupt = storedRecord.error() == AttendanceSettings::RecordReadError::Corrupt;
         m_resultLabel->setText(corrupt ? u"考勤记录已损坏"_s : u"日期超出支持范围"_s);
         setTone(*m_resultLabel, u"warning");
-        m_resultDetailLabel->setText(corrupt ? u"请先备份数据，再恢复或删除这条记录。"_s : QString());
+        m_resultDetailLabel->setText(corrupt ? u"原数据已保留。删除无法撤销，请先确认已有备份包含这一天。"_s
+                                             : QString());
         m_arrivalTimeEdit->setEnabled(false);
         m_departureTimeEdit->setEnabled(false);
         m_needAverageCalCheckBox->setEnabled(false);

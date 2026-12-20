@@ -1,4 +1,5 @@
 #include "Application/AttendanceMainWindow.h"
+#include "Settings/AttendanceBackup.h"
 #include "Settings/AttendanceSettings.h"
 
 #include <QApplication>
@@ -267,6 +268,66 @@ namespace {
         settings.clear();
     }
 
+    void testMissingSlotSelector()
+    {
+        using namespace AttendanceSettings;
+        QSettings store;
+        store.clear();
+        const QDate date(2026, 6, 1);
+        const auto group = date.toString(Qt::ISODate);
+        const auto selector = group + u"/activeSlot";
+        AttendanceRecord first;
+        first.departureTime = QTime(19, 0);
+        expectTrue("seed one readable slot", saveRecord(store, date, first));
+        store.remove(selector);
+        store.sync();
+        QSettings reopened;
+        const auto backup = AttendanceBackup::capture(reopened);
+        expectTrue("unique slot included in backup", backup && backup->records.value(date) == first);
+        expectTrue("same slots can be saved", saveRecord(store, date, first));
+        store.remove(selector);
+        expectTrue("identical slots agree", loadRecord(reopened, date, { }) == first);
+        expectTrue("seed divergent slots", saveRecord(store, date, { }));
+        store.remove(selector);
+        store.setValue(group + u"/arrival", u"07:30"_s);
+        store.setValue(group + u"/departure", u"16:30"_s);
+        store.sync();
+        expectTrue("ambiguous slots cannot revive legacy data",
+                   loadMonth(reopened, date, { }).corruptDates.contains(date));
+        expectFalse("no incomplete backup", AttendanceBackup::capture(reopened).has_value());
+        expectFalse("no accidental punch", punchIn(reopened, { date, QTime(9, 0) }, { }));
+        expectFalse("no overwrite", saveRecord(reopened, date, first));
+        expectTrue("migration leaves both slots intact",
+                   migrateLegacyRecords(store, { }) && !store.contains(selector) &&
+                       store.value(group + u"/slots/0/departure").toString() == u"19:00" &&
+                       store.value(group + u"/slots/1/departure").toString() == u"18:00");
+        store.setValue(selector, 9);
+        expectTrue("invalid selector cannot guess latest",
+                   loadRecord(store, date, { }) == std::unexpected(RecordReadError::Corrupt));
+        store.clear();
+        store.setValue(group + u"/slots/0/complete", false);
+        expectTrue("unfinished slot is not a valid record or blank day",
+                   loadRecord(store, date, { }) == std::unexpected(RecordReadError::Corrupt));
+        store.clear();
+        GlobalSettings rules;
+        rules.targetOvertimeMinutes = 75;
+        expectTrue("seed global slots", saveGlobalSettings(store, rules) && saveGlobalSettings(store, { }));
+        store.remove(u"settings/activeSlot"_s);
+        store.sync();
+        {
+            AttendanceMainWindow window;
+            expectTrue("startup does not overwrite conflicting settings",
+                       loadGlobalSettings(reopened).requiresRepair && !reopened.contains(u"settings/activeSlot"_s) &&
+                           reopened.value(u"settings/slots/0/targetOvertimeMinutes"_s).toInt() == 75);
+        }
+        store.remove(u"settings/slots/1"_s);
+        {
+            AttendanceMainWindow window;
+            expectTrue("unambiguous settings repaired", loadGlobalSettings(reopened) == rules);
+        }
+        store.clear();
+    }
+
     void testMissingOvertimeFlag()
     {
         QSettings settings;
@@ -486,6 +547,7 @@ int main(int argc, char* argv[])
     testSettingsStorage();
     testVersionedRecoveryAndStrictSnapshots();
     testPunchWithDamagedLegacyData();
+    testMissingSlotSelector();
     testMissingOvertimeFlag();
     testIncompleteAndInvalidRecords();
     testUnsupportedDatesPreserveStorage();

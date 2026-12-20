@@ -123,6 +123,22 @@ namespace {
         return fallback;
     }
 
+    bool hasSlotData(const QSettings& settings, const QString& group)
+    {
+        if (settings.contains(activeSlotKey(group))) {
+            return true;
+        }
+        // A lost selector must not turn a snapshot into a blank date or revive stale legacy fields.
+        for (int index = 0; index < SlotCount; ++index) {
+            const auto slot = slotGroup(group, index);
+            if (settings.contains(completionKey(slot)) || settings.contains(groupKey(slot, "workStart"_L1)) ||
+                settings.contains(groupKey(slot, "needAverageCal"_L1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     std::optional<int> readActiveSlot(const QSettings& settings, const QString& group)
     {
         const QString key = activeSlotKey(group);
@@ -242,10 +258,20 @@ namespace {
     {
         static_assert(SlotCount == 2);
         const int first = requested.value_or(0);
-        for (const int index : std::array { first, 1 - first }) {
-            if (auto value = load(settings, group, index)) {
-                return ReadableSlot<T> { .index = index, .value = *value };
-            }
+        const auto value = load(settings, group, first);
+        if (requested && value) {
+            return ReadableSlot<T> { first, *value };
+        }
+        const auto other = load(settings, group, 1 - first);
+        // Slot numbers alternate; without a selector neither is necessarily the newest.
+        if (value && other && *value != *other) {
+            return std::nullopt;
+        }
+        if (value) {
+            return ReadableSlot<T> { first, *value };
+        }
+        if (other) {
+            return ReadableSlot<T> { 1 - first, *other };
         }
         return std::nullopt;
     }
@@ -279,7 +305,7 @@ namespace AttendanceSettings {
     GlobalSettings loadGlobalSettings(const QSettings& settings)
     {
         const QString settingsGroup = u"settings"_s;
-        if (settings.contains(activeSlotKey(settingsGroup))) {
+        if (hasSlotData(settings, settingsGroup)) {
             const std::optional<int> requestedSlot = readActiveSlot(settings, settingsGroup);
             if (auto readable = findReadableSlot(settings, settingsGroup, requestedSlot, loadGlobalSlot)) {
                 readable->value.requiresRepair = requestedSlot != readable->index;
@@ -346,6 +372,13 @@ namespace AttendanceSettings {
             globalSettings.requiresRepair = true;
         }
         return globalSettings;
+    }
+
+    bool canAutoRepairGlobalSettings(const QSettings& settings)
+    {
+        const QString group = u"settings"_s;
+        return !hasSlotData(settings, group) ||
+               findReadableSlot(settings, group, readActiveSlot(settings, group), loadGlobalSlot).has_value();
     }
 
     bool saveGlobalSettings(QSettings& settings, const GlobalSettings& globalSettings)
@@ -441,7 +474,7 @@ namespace AttendanceSettings {
         if (group.isEmpty()) {
             return std::unexpected(RecordReadError::UnsupportedDate);
         }
-        if (settings.contains(activeSlotKey(group))) {
+        if (hasSlotData(settings, group)) {
             if (const auto readable =
                     findReadableSlot(settings, group, readActiveSlot(settings, group), loadRecordSlot)) {
                 return readable->value;
@@ -544,7 +577,7 @@ namespace AttendanceSettings {
         std::vector<StagedRecord> stagedRecords;
         for (const QString& group : settings.childGroups()) {
             const QDate date = QDate::fromString(group, Qt::ISODate);
-            if (!date.isValid() || recordGroup(date) != group || settings.contains(activeSlotKey(group))) {
+            if (!date.isValid() || recordGroup(date) != group || hasSlotData(settings, group)) {
                 continue;
             }
 
