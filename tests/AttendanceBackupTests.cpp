@@ -151,6 +151,14 @@ namespace {
         const auto path = dir.filePath(u"完整.json"_s);
         expect(capture(store) == local && AttendanceBackup::write(path, local) && AttendanceBackup::read(path) == local,
                "full round trip");
+        Snapshot early;
+        early.records[first.addDays(1)].arrivalTime = QTime(0, 5);
+        const auto merged = preview(local, early, { });
+        expect(merged.overlaps.size() == 1 && merged.overlaps.first().date == first.addDays(1) &&
+                   merged.overlaps.first().end == QTime(0, 15),
+               "merge warns about local night and incoming early shift");
+        expect(preview(local, early, { .mode = Mode::Full }).overlaps.isEmpty(),
+               "full restore removes the conflicting night");
         Snapshot incoming;
         incoming.records = { { first, { } }, { third, { } }, { extra, { } } };
         const auto missing = preview(local, incoming, { });

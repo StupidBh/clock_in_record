@@ -248,6 +248,7 @@ Preview AttendanceBackup::preview(const Snapshot& local, const Snapshot& incomin
 {
     const bool full = selection.mode == Mode::Full;
     Preview plan { full ? incoming : local };
+    QSet<QDate> changedDates;
     for (const auto& [date, record] : incoming.records.asKeyValueRange()) {
         if (selection.mode == Mode::Range && (date < selection.first || date > selection.last)) {
             continue;
@@ -263,6 +264,7 @@ Preview AttendanceBackup::preview(const Snapshot& local, const Snapshot& incomin
         else {
             continue;
         }
+        changedDates.insert(date);
         if (!full) {
             plan.result.records.insert(date, record);
         }
@@ -270,6 +272,7 @@ Preview AttendanceBackup::preview(const Snapshot& local, const Snapshot& incomin
     if (full) {
         plan.removed = static_cast<int>(local.records.size() + plan.added - incoming.records.size());
     }
+    plan.overlaps = AttendanceStatistics::shiftOverlaps(plan.result.records, changedDates);
     return plan;
 }
 

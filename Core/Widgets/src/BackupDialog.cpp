@@ -1,6 +1,7 @@
 #include "Widgets/BackupDialog.h"
 #include "Attendance/AttendanceFormatter.h"
 #include "Settings/AttendanceBackup.h"
+#include "Widgets/ShiftWarnings.h"
 #include <QComboBox>
 #include <QDateEdit>
 #include <QDialogButtonBox>
@@ -113,9 +114,12 @@ namespace {
                 }
             }
             plan = preview(local, incoming, options);
-            const auto note = options.mode == Mode::Full
-                                  ? u"完整恢复会删除备份中不存在的日期，并替换全局设置和托盘提醒。"_s
-                                  : u"保留本机设置。仅勾选的冲突日期或指定范围内的同日记录会被覆盖。"_s;
+            auto note = options.mode == Mode::Full
+                            ? u"完整恢复会删除备份中不存在的日期，并替换全局设置和托盘提醒。"_s
+                            : u"保留本机设置。仅勾选的冲突日期或指定范围内的同日记录会被覆盖。"_s;
+            if (!plan.overlaps.isEmpty()) {
+                note += u'\n' + ShiftWarnings::summary(plan.overlaps);
+            }
             summary->setText(u"备份共 %1 天，新增 %2 天，覆盖 %3 天，删除 %4 天。\n%5"_s.arg(incoming.records.size())
                                  .arg(plan.added)
                                  .arg(plan.replaced)

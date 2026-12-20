@@ -38,6 +38,7 @@ namespace AttendanceBackup {
         int added = 0;
         int replaced = 0;
         int removed = 0;
+        QList<ShiftOverlap> overlaps;
     };
 
     [[nodiscard]] Preview preview(const Snapshot& local, const Snapshot& incoming, const Selection& selection);
