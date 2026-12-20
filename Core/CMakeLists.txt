@@ -16,6 +16,24 @@ target_sources(attendance_domain
 )
 target_link_libraries(attendance_domain PUBLIC attendance_project_options Qt6::Core)
 
+add_library(attendance_storage STATIC)
+add_library(Attendance::Storage ALIAS attendance_storage)
+target_sources(attendance_storage
+        PRIVATE
+        Settings/src/AttendanceBackup.cpp
+        Settings/src/AttendanceSettings.cpp
+        Settings/src/BatchAttendance.cpp
+        Settings/src/DetailCodec.cpp
+        Settings/src/PersonalPlan.cpp
+        Settings/DetailCodec.h
+        PUBLIC FILE_SET HEADERS BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}" FILES
+        Settings/AttendanceBackup.h
+        Settings/AttendanceSettings.h
+        Settings/BatchAttendance.h
+        Settings/PersonalPlan.h
+)
+target_link_libraries(attendance_storage PUBLIC Attendance::Domain)
+
 add_library(attendance_core STATIC)
 add_library(Attendance::Core ALIAS attendance_core)
 
@@ -27,12 +45,7 @@ target_sources(attendance_core
         Calendar/src/CalendarNavigationBar.cpp
         Calendar/src/CalendarPresentation.cpp
         Calendar/src/CustomCalendarWidget.cpp
-        Settings/src/AttendanceBackup.cpp
-        Settings/src/AttendanceSettings.cpp
-        Settings/src/BatchAttendance.cpp
-        Settings/src/DetailCodec.cpp
         Settings/src/GlobalSettingsDialog.cpp
-        Settings/src/PersonalPlan.cpp
         Settings/src/TimeSettingDialog.cpp
         Widgets/src/AnnualStatisticsDialog.cpp
         Widgets/src/AnomalyDialog.cpp
@@ -48,23 +61,14 @@ target_sources(attendance_core
         Widgets/src/ShiftWarnings.cpp
         Widgets/src/TodayAttendancePanel.cpp
         Widgets/src/WorkPolicyDialog.cpp
-        PUBLIC
-        FILE_SET public_headers
-        TYPE HEADERS
-        BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
-        FILES
+        PUBLIC FILE_SET HEADERS BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}" FILES
         Application/AttendanceMainWindow.h
         Application/SingleInstance.h
         Application/Theme.h
         Calendar/CalendarNavigationBar.h
         Calendar/CalendarPresentation.h
         Calendar/CustomCalendarWidget.h
-        Settings/AttendanceBackup.h
-        Settings/AttendanceSettings.h
-        Settings/BatchAttendance.h
-        Settings/DetailCodec.h
         Settings/GlobalSettingsDialog.h
-        Settings/PersonalPlan.h
         Settings/TimeSettingDialog.h
         Widgets/AnnualStatisticsDialog.h
         Widgets/AnomalyDialog.h
@@ -82,15 +86,7 @@ target_sources(attendance_core
         Widgets/WorkPolicyDialog.h
 )
 
-target_link_libraries(attendance_core PUBLIC
-        Attendance::Domain
-        Qt6::Network
-        Qt6::Widgets
-)
-
-set_target_properties(attendance_core PROPERTIES
-        CXX_EXTENSIONS OFF
-)
+target_link_libraries(attendance_core PUBLIC Attendance::Storage Qt6::Network Qt6::Widgets)
 
 set(RESOURCE_DIR "${CMAKE_SOURCE_DIR}/resources")
 qt_add_resources(APP_RESOURCE_SOURCES "${RESOURCE_DIR}/resources.qrc")
@@ -122,11 +118,9 @@ qt_add_executable(${PROJECT_NAME} WIN32
 target_link_libraries(${PROJECT_NAME} PRIVATE
         Attendance::Core
         attendance_resources
-        Qt6::Network
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES
-        CXX_EXTENSIONS OFF
         RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/$<CONFIG>"
         PDB_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/pdb/$<CONFIG>"
 )
