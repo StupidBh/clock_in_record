@@ -19,13 +19,19 @@ namespace {
 
     WorkSchedule decodeSchedule(const QJsonArray& values)
     {
-        const auto time = [&](int i) {
+        const auto time = [&](const int i) {
             return QTime::fromString(values.at(i).toString(), u"HH:mm"_s);
         };
-        return { time(0), time(1), time(2), time(3), time(4), time(5), time(6) };
+        return { .workStartTime = time(0),
+                 .workEndTime = time(1),
+                 .lunchBreakStart = time(2),
+                 .lunchBreakEnd = time(3),
+                 .dinnerBreakStart = time(4),
+                 .dinnerBreakEnd = time(5),
+                 .mealSubsidyTime = time(6) };
     }
 
-    bool validEntries(const QList<TimeOffEntry>& rows, bool annual)
+    bool validEntries(const QList<TimeOffEntry>& rows, const bool annual)
     {
         if (rows.size() > 4096) {
             return false;
@@ -88,7 +94,7 @@ PayEstimate PayRates::estimate(const MonthlyReport& report) const
     return result;
 }
 
-int PersonalPlan::usedLeave(int year) const
+int PersonalPlan::usedLeave(const int year) const
 {
     int total = 0;
     for (const auto& entry : annualLeave) {
@@ -196,10 +202,10 @@ std::optional<PersonalPlan> PersonalPlan::fromJson(const QJsonObject& object)
         if (pay.size() != 6) {
             return std::nullopt;
         }
-        plan.pay = { pay.at(0).toBool(),
-                     pay.at(1).toInt(),
-                     pay.at(2).toInt(),
-                     { pay.at(3).toInt(), pay.at(4).toInt(), pay.at(5).toInt() } };
+        plan.pay = { .enabled = pay.at(0).toBool(),
+                     .hourlyCents = pay.at(1).toInt(),
+                     .mealCents = pay.at(2).toInt(),
+                     .percentages = { pay.at(3).toInt(), pay.at(4).toInt(), pay.at(5).toInt() } };
         const auto quotas = object[u"allowances"_s].toObject();
         for (const auto& [year, quota] : quotas.asKeyValueRange()) {
             plan.allowances.insert(year.toString().toInt(), quota.toInt());
