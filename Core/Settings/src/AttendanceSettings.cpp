@@ -294,6 +294,21 @@ namespace {
         settings.setValue(completionKey(targetGroup), true);
         return targetSlot;
     }
+
+    bool savePunch(QSettings& settings,
+                   QDate date,
+                   const AttendanceRecord& record,
+                   const AttendanceSettings::ConfirmOverlaps& confirm)
+    {
+        if (!AttendanceRecords::validRecord(date, record)) {
+            return false;
+        }
+        const auto overlaps = AttendanceSettings::overlapsForChanges(settings, { { date, record } });
+        if (!overlaps.isEmpty() && (!confirm || !confirm(overlaps))) {
+            return false;
+        }
+        return AttendanceSettings::saveRecord(settings, date, record);
+    }
 } // namespace
 
 namespace AttendanceSettings {
@@ -436,7 +451,24 @@ namespace AttendanceSettings {
         return loadRecord(settings, date, { }).has_value();
     }
 
-    bool punchIn(QSettings& settings, QDateTime now, const WorkSchedule& schedule)
+    QList<ShiftOverlap> overlapsForChanges(const QSettings& settings, const QMap<QDate, AttendanceRecord>& changes)
+    {
+        auto records = changes;
+        QSet<QDate> changedDates;
+        for (const auto& [date, record] : changes.asKeyValueRange()) {
+            changedDates.insert(date);
+            for (const auto& adjacent : { date.addDays(-1), date.addDays(1) }) {
+                if (!records.contains(adjacent)) {
+                    if (const auto neighbor = loadRecord(settings, adjacent, record.schedule)) {
+                        records.insert(adjacent, *neighbor);
+                    }
+                }
+            }
+        }
+        return AttendanceStatistics::shiftOverlaps(records, changedDates);
+    }
+
+    bool punchIn(QSettings& settings, QDateTime now, const WorkSchedule& schedule, const ConfirmOverlaps& confirm)
     {
         if (!now.isValid()) {
             return false;
@@ -452,10 +484,10 @@ namespace AttendanceSettings {
         record.state = RecordState::Pending;
         record.arrivalTime = QTime(now.time().hour(), now.time().minute());
         record.departureTime = { };
-        return saveRecord(settings, date, record);
+        return savePunch(settings, date, record, confirm);
     }
 
-    bool punchOut(QSettings& settings, QDate date, QDateTime now)
+    bool punchOut(QSettings& settings, QDate date, QDateTime now, const ConfirmOverlaps& confirm)
     {
         auto record = loadRecord(settings, date, { });
         const auto days = date.daysTo(now.date());
@@ -465,7 +497,7 @@ namespace AttendanceSettings {
         record->state = RecordState::Complete;
         record->nextDay = days == 1;
         record->departureTime = QTime(now.time().hour(), now.time().minute());
-        return saveRecord(settings, date, *record);
+        return savePunch(settings, date, *record, confirm);
     }
 
     RecordReadResult loadRecord(const QSettings& settings, const QDate& date, const WorkSchedule& scheduleFallback)

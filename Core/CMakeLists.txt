@@ -37,6 +37,7 @@ target_sources(attendance_core
         Widgets/src/BatchEditDialog.cpp
         Widgets/src/CollapsibleGroupBox.cpp
         Widgets/src/MonthlyStatisticsPanel.cpp
+        Widgets/src/ShiftWarnings.cpp
         Widgets/src/TodayAttendancePanel.cpp
         PUBLIC
         FILE_SET public_headers
@@ -59,6 +60,7 @@ target_sources(attendance_core
         Widgets/BatchEditDialog.h
         Widgets/CollapsibleGroupBox.h
         Widgets/MonthlyStatisticsPanel.h
+        Widgets/ShiftWarnings.h
         Widgets/TodayAttendancePanel.h
 )
 

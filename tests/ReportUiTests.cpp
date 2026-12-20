@@ -204,9 +204,34 @@ namespace {
         window.findChild<QPushButton*>(u"hoursView"_s)->click();
         expectTrue("compact modes paint distinct details below the date",
                    punchImage != table->viewport()->grab(cell).toImage());
-        expectTrue("finish yesterday separately", clickWithoutUnexpectedMessageBox(*finishYesterday));
+        // Make the overlap independent of whether the clock crosses a minute during the test.
+        auto draft = AttendanceSettings::loadRecord(settings, today, { }).value();
+        draft.arrivalTime = QTime(0, 0);
+        expectTrue("seed early shift", AttendanceSettings::saveRecord(settings, today, draft));
+        window.findChild<TodayAttendancePanel*>()->recordChanged();
+        bool prompted = false;
+        QTimer guard;
+        guard.setSingleShot(true);
+        QObject::connect(&guard, &QTimer::timeout, &window, [&]() {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (box) {
+                prompted = box->text().contains(u"班次重叠") && box->text().contains(u"00:00") &&
+                           box->defaultButton() == box->button(QMessageBox::Cancel);
+                if (prompted) {
+                    box->button(QMessageBox::Yes)->click();
+                }
+                else {
+                    box->reject();
+                }
+            }
+        });
+        guard.start(100);
+        finishYesterday->click();
+        guard.stop();
         const auto closed = AttendanceSettings::loadRecord(QSettings { }, yesterday, { });
         const auto current = AttendanceSettings::loadRecord(QSettings { }, today, { });
+        expectTrue("yesterday checks today's pending shift except at midnight",
+                   closed && prompted == (closed->departureTime > draft.arrivalTime));
         expectTrue("only yesterday closes",
                    closed && closed->state == RecordState::Complete && closed->nextDay && current &&
                        current->state == RecordState::Pending);

@@ -9,6 +9,7 @@
 #include <QSettings>
 
 #include <expected>
+#include <functional>
 
 namespace AttendanceSettings {
     inline constexpr int CurrentStorageVersion = 3;
@@ -57,8 +58,12 @@ namespace AttendanceSettings {
         loadMonth(const QSettings& settings, QDate month, const WorkSchedule& fallback, QDate exclude = { });
 
     [[nodiscard]] bool hasRecord(const QSettings& settings, const QDate& date);
-    [[nodiscard]] bool punchIn(QSettings& settings, QDateTime now, const WorkSchedule& schedule);
-    [[nodiscard]] bool punchOut(QSettings& settings, QDate date, QDateTime now);
+    [[nodiscard]] QList<ShiftOverlap> overlapsForChanges(const QSettings& settings,
+                                                         const QMap<QDate, AttendanceRecord>& changes);
+    using ConfirmOverlaps = std::function<bool(const QList<ShiftOverlap>&)>;
+    [[nodiscard]] bool
+        punchIn(QSettings& settings, QDateTime now, const WorkSchedule& schedule, const ConfirmOverlaps& confirm = { });
+    [[nodiscard]] bool punchOut(QSettings& settings, QDate date, QDateTime now, const ConfirmOverlaps& confirm = { });
     [[nodiscard]] RecordReadResult
         loadRecord(const QSettings& settings, const QDate& date, const WorkSchedule& scheduleFallback);
     [[nodiscard]] bool saveRecord(QSettings& settings, const QDate& date, const AttendanceRecord& record);

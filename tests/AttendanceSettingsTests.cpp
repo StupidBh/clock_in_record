@@ -528,6 +528,35 @@ namespace {
         }
         settings.clear();
     }
+
+    void testOverlappingPunches()
+    {
+        using namespace AttendanceSettings;
+        QSettings store;
+        store.clear();
+        const QDate first(2026, 6, 30), second(2026, 7, 1);
+        const QDateTime start(second, QTime(9, 0)), finish(second, QTime(10, 0));
+        expectTrue("pending yesterday allows today",
+                   punchIn(store, { first, QTime(22, 0) }, { }) && punchIn(store, start, { }));
+        expectFalse("no silent overlap on yesterday's punch", punchOut(store, first, finish));
+        const auto previous = loadRecord(QSettings { }, first, { });
+        expectTrue("cancel preserves pending", previous && previous->state == RecordState::Pending);
+        expectTrue("confirm overlap with pending today", punchOut(store, first, finish, [&](const auto& overlaps) {
+                       return overlaps.size() == 1 && overlaps.first().date == second && overlaps.first().pending;
+                   }));
+        const QDateTime end(second, QTime(18, 0));
+        expectFalse("protect today's punch too", punchOut(store, second, end));
+        expectTrue("confirm completed overlap", punchOut(store, second, end, [](const auto& overlaps) {
+                       return overlaps.size() == 1 && !overlaps.first().pending &&
+                              overlaps.first().start == QTime(9, 0) && overlaps.first().end == QTime(10, 0);
+                   }));
+        expectTrue("batch preview compares proposed shifts rather than old neighbors",
+                   overlapsForChanges(store, { { first, { } }, { second, { } } }).isEmpty());
+        expectTrue("remove second shift", removeRecord(store, second));
+        expectFalse("start before yesterday's recorded departure requires confirmation", punchIn(store, start, { }));
+        expectTrue("adjacent shifts allowed", punchIn(store, finish, { }));
+        store.clear();
+    }
 } // namespace
 
 int main(int argc, char* argv[])
@@ -552,6 +581,7 @@ int main(int argc, char* argv[])
     testIncompleteAndInvalidRecords();
     testUnsupportedDatesPreserveStorage();
     testStrictBooleanRecovery();
+    testOverlappingPunches();
 
     {
         AttendanceMainWindow window;

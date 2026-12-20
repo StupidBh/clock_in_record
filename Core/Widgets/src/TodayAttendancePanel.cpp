@@ -2,6 +2,7 @@
 #include "Application/Theme.h"
 #include "Attendance/AttendanceFormatter.h"
 #include "Attendance/WorkTimeCalculator.h"
+#include "Widgets/ShiftWarnings.h"
 #include <QApplication>
 #include <QLabel>
 #include <QLocale>
@@ -261,10 +262,17 @@ void TodayAttendancePanel::punch(Punch action)
     QSettings store;
     const auto now = QDateTime::currentDateTime();
     const QDate date = action == Punch::EndYesterday ? m_date.addDays(-1) : m_date;
-    const bool success = action == Punch::Start
-                             ? now.date() == date && AttendanceSettings::punchIn(store, now, m_settings.schedule)
-                             : AttendanceSettings::punchOut(store, date, now);
-    if (!success) {
+    bool cancelled = false;
+    const auto confirm = [&](const QList<ShiftOverlap>& overlaps) {
+        emit activateRequested();
+        cancelled = !ShiftWarnings::confirm(this, overlaps);
+        return !cancelled;
+    };
+    const bool success =
+        action == Punch::Start
+            ? now.date() == date && AttendanceSettings::punchIn(store, now, m_settings.schedule, confirm)
+            : AttendanceSettings::punchOut(store, date, now, confirm);
+    if (!success && !cancelled) {
         emit activateRequested();
         QMessageBox::warning(this, u"打卡未保存"_s, u"请检查当日记录及存储权限。班次需在 1 分钟到 24 小时之间。"_s);
     }
