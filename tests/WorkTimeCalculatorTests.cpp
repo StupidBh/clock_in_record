@@ -1,40 +1,9 @@
 #include "Attendance/WorkTimeCalculator.h"
+#include "TestSupport.h"
 
-#include <iostream>
+using namespace TestSupport;
 
 namespace {
-    int failures = 0;
-
-    void expectEqual(const char* name, int actual, int expected)
-    {
-        if (actual == expected) {
-            return;
-        }
-
-        std::cerr << name << ": expected " << expected << ", got " << actual << '\n';
-        failures++;
-    }
-
-    void expectTrue(const char* name, bool value)
-    {
-        if (value) {
-            return;
-        }
-
-        std::cerr << name << ": expected true\n";
-        failures++;
-    }
-
-    void expectFalse(const char* name, bool value)
-    {
-        if (!value) {
-            return;
-        }
-
-        std::cerr << name << ": expected false\n";
-        failures++;
-    }
-
     void testDefaultSchedule()
     {
         AttendanceRecord record;
@@ -167,6 +136,35 @@ namespace {
         expectEqual("weekend early leave", result.earlyLeaveMinutes, 0);
     }
 
+    void testSplitShiftAndLeave()
+    {
+        AttendanceRecord day;
+        day.details.gaps = { { 720, 840 } };
+        day.state = RecordState::Pending;
+        day.departureTime = { };
+        expectEqual("earlier work at return", WorkTimeCalculator::workedUntil(day, 840), 180);
+        expectEqual("first minute after return", WorkTimeCalculator::workedUntil(day, 841), 181);
+
+        day.state = RecordState::Complete;
+        day.departureTime = QTime(18, 0);
+        day.details.leave = { { 690, 870 } };
+        const auto work = WorkTimeCalculator::calculateWorkTimeResult(day);
+        expectEqual("lunch excluded from leave", work.leaveMinutes, 120);
+        expectEqual("leave reduces required work", work.standardWorkMinutes, 360);
+        expectEqual("gaps, breaks and leave deducted once", work.actualWorkMinutes, 360);
+        expectEqual("no uncovered work", work.missingWorkMinutes, 0);
+
+        day.arrivalTime = QTime(13, 30);
+        day.details = { .leave = { { 540, 750 } } };
+        expectEqual("lunch after leave is not late", WorkTimeCalculator::calculateWorkTimeResult(day).lateMinutes, 0);
+        day.arrivalTime = QTime(9, 0);
+        day.departureTime = QTime(12, 30);
+        day.details.leave = { { 810, 1080 } };
+        expectEqual("lunch before leave is not early",
+                    WorkTimeCalculator::calculateWorkTimeResult(day).earlyLeaveMinutes,
+                    0);
+    }
+
     void testOvernightAndInvariants()
     {
         AttendanceRecord record;
@@ -207,6 +205,7 @@ namespace {
 int main()
 {
     testDefaultSchedule();
+    testSplitShiftAndLeave();
     testOvernightAndInvariants();
     testEarlyAndLateOvertime();
     testMissingWorkAndOvertimeRemainSeparate();

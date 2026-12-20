@@ -5,17 +5,17 @@
 namespace {
     constexpr int MinutesPerDay = 24 * 60;
 
-    int minute(QTime time)
+    int minute(const QTime time)
     {
         return time.hour() * 60 + time.minute();
     }
 
-    int overlap(int start, int end, int otherStart, int otherEnd)
+    int overlap(const int start, const int end, const int otherStart, const int otherEnd)
     {
         return std::max(0, std::min(end, otherEnd) - std::max(start, otherStart));
     }
 
-    int breakMinutes(const WorkSchedule& schedule, int start, int end)
+    int breakMinutes(const WorkSchedule& schedule, const int start, const int end)
     {
         int minutes = 0;
         for (int offset : { 0, MinutesPerDay }) {
@@ -33,7 +33,7 @@ namespace {
 namespace WorkTimeCalculator {
     ScheduleErrors validateSchedule(const WorkSchedule& schedule)
     {
-        const auto invalidRange = [](QTime start, QTime end) {
+        const auto invalidRange = [](const QTime start, const QTime end) {
             return !start.isValid() || !end.isValid() || minute(start) >= minute(end);
         };
         const bool breaksOverlap = overlap(minute(schedule.lunchBreakStart),
@@ -73,7 +73,7 @@ namespace WorkTimeCalculator {
         const int departure = minute(record.departureTime) + (record.nextDay ? MinutesPerDay : 0);
         const int start = minute(schedule.workStartTime);
         const int end = minute(schedule.workEndTime);
-        const auto leaveMinutes = [&](int from, int to) {
+        const auto leaveMinutes = [&](const int from, const int to) {
             int minutes = 0;
             for (const auto& leave : record.details.leave) {
                 minutes += overlap(from, to, leave.start, leave.end) -
@@ -95,7 +95,7 @@ namespace WorkTimeCalculator {
             return result;
         }
 
-        const auto required = [&](int from, int to) {
+        const auto required = [&](const int from, const int to) {
             return std::max(0, to - from) - breakMinutes(schedule, from, to) - leaveMinutes(from, to);
         };
         result.lateMinutes = required(start, std::min(arrival, end));
@@ -123,7 +123,7 @@ namespace WorkTimeCalculator {
         return calculateWorkTimeResult(shift).actualWorkMinutes;
     }
 
-    WorkTimeResult applyOvertimeOffset(WorkTimeResult result, bool enabled)
+    WorkTimeResult applyOvertimeOffset(WorkTimeResult result, const bool enabled)
     {
         if (enabled) {
             const int offsetMinutes = std::min(result.overtimeMinutes, result.missingWorkMinutes);

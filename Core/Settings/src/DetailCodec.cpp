@@ -18,7 +18,7 @@ namespace {
         QList<MinuteRange> result;
         for (const auto& range : array) {
             const auto pair = range.toArray();
-            result.append({ pair.at(0).toInt(), pair.at(1).toInt() });
+            result.append({ .start = pair.at(0).toInt(), .end = pair.at(1).toInt() });
         }
         return result;
     }

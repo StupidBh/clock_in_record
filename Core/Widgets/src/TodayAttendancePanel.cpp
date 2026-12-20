@@ -191,7 +191,7 @@ void TodayAttendancePanel::updateClock(QDateTime now)
     const bool missing = !stored || day.state == RecordState::Marker;
     const bool pending = day.state == RecordState::Pending;
     const bool resume = stored && day.state == RecordState::Complete && !day.nextDay && minute > day.departureTime &&
-                        day.details.gaps.size() < 32;
+                        day.details.gaps.size() < DayDetails::MaxIntervals;
     m_start->setText(resume ? u"再次上班"_s : u"上班打卡"_s);
     m_start->setEnabled(resume || (missing && !corrupt && day.dayType != DayType::Leave &&
                                    WorkTimeCalculator::hasValidSchedule(day.schedule)));

@@ -37,7 +37,7 @@ enum class RecordState
     Marker
 };
 
-[[nodiscard]] inline bool isWorkday(QDate date, DayType type)
+[[nodiscard]] inline bool isWorkday(const QDate date, const DayType type)
 {
     return type == DayType::Automatic ? !isWeekend(date) : type == DayType::Workday;
 }
@@ -54,6 +54,11 @@ struct DayDetails
 {
     QList<MinuteRange> gaps; // Each departure and subsequent return, in chronological order.
     QList<MinuteRange> leave;
+    static constexpr int MaxIntervals = 32;
+    static constexpr int MaxNoteLength = 500;
+    static constexpr int MaxTags = 16;
+    static constexpr int MaxTagLength = 32;
+
     QString note;
     QStringList tags;
     bool operator==(const DayDetails&) const = default;
@@ -80,7 +85,7 @@ struct ShiftCycle
     QList<std::optional<WorkSchedule>> days;
     bool operator==(const ShiftCycle&) const = default;
 
-    [[nodiscard]] bool covers(QDate date) const { return !days.isEmpty() && date >= first && date <= last; }
+    [[nodiscard]] bool covers(const QDate date) const { return !days.isEmpty() && date >= first && date <= last; }
 };
 
 namespace AttendanceRecords {

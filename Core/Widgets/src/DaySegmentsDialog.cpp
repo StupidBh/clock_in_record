@@ -19,12 +19,12 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-    QTime clockTime(int minute)
+    QTime clockTime(const int minute)
     {
         return QTime(0, 0).addSecs(minute * 60);
     }
 
-    int minute(QTime t)
+    int minute(const QTime t)
     {
         return t.msecsSinceStartOfDay() / 60000;
     }
@@ -39,13 +39,13 @@ namespace {
             QCheckBox* endTomorrow;
             QPushButton* remove;
 
-            int from() const { return minute(start->time()) + (startTomorrow->isChecked() ? 1440 : 0); }
+            [[nodiscard]] int from() const { return minute(start->time()) + (startTomorrow->isChecked() ? 1440 : 0); }
 
-            int to() const { return minute(end->time()) + (endTomorrow->isChecked() ? 1440 : 0); }
+            [[nodiscard]] int to() const { return minute(end->time()) + (endTomorrow->isChecked() ? 1440 : 0); }
         };
 
     public:
-        Intervals(const AttendanceRecord& draft, bool work) :
+        Intervals(const AttendanceRecord& draft, const bool work) :
             m_work(work),
             m_pending(work && draft.state == RecordState::Pending),
             m_default(minute(draft.schedule.workStartTime))
@@ -66,7 +66,7 @@ namespace {
                 append(span);
             }
             connect(add, &QPushButton::clicked, this, [this, scroll] {
-                if (m_rows.size() >= (m_work ? 33 : 32)) {
+                if (m_rows.size() >= DayDetails::MaxIntervals + (m_work ? 1 : 0)) {
                     return;
                 }
                 int from = m_rows.isEmpty() ? m_default : m_rows.last().to();
@@ -109,12 +109,12 @@ namespace {
             }
         }
 
-        void append(MinuteRange span)
+        void append(const MinuteRange span)
         {
             auto* widget = new QWidget();
             auto* line = new QHBoxLayout(widget);
             line->setContentsMargins(0, 0, 0, 0);
-            const auto time = [&](int value, const QString& name) {
+            const auto time = [&](const int value, const QString& name) {
                 auto* edit = new QTimeEdit(clockTime(value));
                 edit->setObjectName((m_work ? u"shift"_s : u"leave"_s) + name);
                 edit->setDisplayFormat(u"HH:mm"_s);
@@ -123,7 +123,7 @@ namespace {
                 connect(edit, &QTimeEdit::timeChanged, this, [this] { changed(); });
                 return edit;
             };
-            const auto tomorrow = [&](int value) {
+            const auto tomorrow = [&](const int value) {
                 auto* box = new QCheckBox(u"次日"_s);
                 box->setChecked(value >= 1440);
                 line->addWidget(box);
@@ -167,7 +167,7 @@ namespace {
             for (const auto span : shifts) {
                 limit = qMax(limit, span.end);
             }
-            const auto bar = [&](MinuteRange span, int y, const QColor& color) {
+            const auto bar = [&](const MinuteRange span, const int y, const QColor& color) {
                 painter.fillRect(QRectF(span.start * width() / double(limit),
                                         y,
                                         (span.end - span.start) * width() / double(limit),
@@ -207,8 +207,9 @@ std::optional<AttendanceRecord> DaySegmentsDialog::edit(QWidget* parent, Attenda
     auto* form = new QFormLayout();
     auto* note = new QLineEdit(draft.details.note);
     auto* tags = new QLineEdit(draft.details.tags.join(u", "_s));
-    note->setMaxLength(500);
-    tags->setPlaceholderText(u"逗号分隔，最多 16 个，每个 32 字"_s);
+    note->setMaxLength(DayDetails::MaxNoteLength);
+    tags->setPlaceholderText(
+        u"逗号分隔，最多 %1 个，每个 %2 字"_s.arg(DayDetails::MaxTags).arg(DayDetails::MaxTagLength));
     note->setObjectName(u"note"_s);
     tags->setObjectName(u"tags"_s);
     form->addRow(u"备注"_s, note);
@@ -231,8 +232,8 @@ std::optional<AttendanceRecord> DaySegmentsDialog::edit(QWidget* parent, Attenda
             if (!name.isEmpty() && !draft.details.tags.contains(name)) {
                 draft.details.tags << name;
             }
-            if (name.size() > 32 || draft.details.tags.size() > 16) {
-                error = u"标签最多 16 个，每个最多 32 字。"_s;
+            if (name.size() > DayDetails::MaxTagLength || draft.details.tags.size() > DayDetails::MaxTags) {
+                error = u"标签最多 %1 个，每个最多 %2 字。"_s.arg(DayDetails::MaxTags).arg(DayDetails::MaxTagLength);
             }
         }
         auto spans = work->values();
@@ -244,7 +245,7 @@ std::optional<AttendanceRecord> DaySegmentsDialog::edit(QWidget* parent, Attenda
             }
             draft.arrivalTime = clockTime(spans.first().start);
             for (int i = 1; i < spans.size(); ++i) {
-                draft.details.gaps.append({ spans[i - 1].end, spans[i].start });
+                draft.details.gaps.append({ .start = spans[i - 1].end, .end = spans[i].start });
             }
             if (pending) {
                 spans.removeLast();

@@ -1,6 +1,17 @@
 #include "Attendance/AttendanceTypes.h"
 #include "Attendance/WorkTimeCalculator.h"
 
+namespace {
+    // A pending shift has no departure yet, but cannot extend beyond 24 hours.
+    int shiftLimit(const AttendanceRecord& record)
+    {
+        if (record.state == RecordState::Pending) {
+            return record.arrivalTime.msecsSinceStartOfDay() / 60000 + 1440;
+        }
+        return record.departureTime.msecsSinceStartOfDay() / 60000 + (record.nextDay ? 1440 : 0);
+    }
+} // namespace
+
 namespace AttendanceRecords {
     AttendanceRecord createRecord(const QDate& date, const WorkSchedule& schedule)
     {
@@ -12,7 +23,7 @@ namespace AttendanceRecords {
     }
 
     AttendanceRecord
-        planned(QDate date, const WorkSchedule& defaults, const ShiftCycle& cycle, const AttendanceRecord* stored)
+        planned(const QDate date, const WorkSchedule& defaults, const ShiftCycle& cycle, const AttendanceRecord* stored)
     {
         if (stored && stored->state != RecordState::Marker) {
             return *stored;
@@ -35,7 +46,7 @@ namespace AttendanceRecords {
         return record;
     }
 
-    void setDayType(AttendanceRecord& record, QDate date, DayType type)
+    void setDayType(AttendanceRecord& record, const QDate date, const DayType type)
     {
         record.dayType = type;
         record.needAverageCal = isWorkday(date, type);
@@ -45,16 +56,13 @@ namespace AttendanceRecords {
     bool validIntervals(const AttendanceRecord& record)
     {
         const auto& [gaps, leave, note, tags] = record.details;
-        if (gaps.size() > 32 || leave.size() > 32 ||
+        if (gaps.size() > DayDetails::MaxIntervals || leave.size() > DayDetails::MaxIntervals ||
             (record.state == RecordState::Marker && (!gaps.isEmpty() || !leave.isEmpty())) ||
             (record.allWorkIsOvertime && !leave.isEmpty())) {
             return false;
         }
-        const int arrival = record.arrivalTime.msecsSinceStartOfDay() / 60000;
-        const int limit = record.state == RecordState::Pending
-                              ? arrival + 1440
-                              : record.departureTime.msecsSinceStartOfDay() / 60000 + (record.nextDay ? 1440 : 0);
-        int cursor = arrival;
+        const int limit = shiftLimit(record);
+        int cursor = record.arrivalTime.msecsSinceStartOfDay() / 60000;
         for (const auto [start, end] : gaps) {
             if (start <= cursor || end <= start || end >= limit) {
                 return false;
@@ -79,30 +87,28 @@ namespace AttendanceRecords {
         }
         int cursor = record.arrivalTime.msecsSinceStartOfDay() / 60000;
         for (const auto [start, end] : record.details.gaps) {
-            spans.append({ cursor, start });
+            spans.append({ .start = cursor, .end = start });
             cursor = end;
         }
-        const int last = record.state == RecordState::Pending
-                             ? record.arrivalTime.msecsSinceStartOfDay() / 60000 + 1440
-                             : record.departureTime.msecsSinceStartOfDay() / 60000 + (record.nextDay ? 1440 : 0);
-        spans.append({ cursor, last });
+        spans.append({ .start = cursor, .end = shiftLimit(record) });
         return spans;
     }
 
-    bool validRecord(QDate date, const AttendanceRecord& record)
+    bool validRecord(const QDate date, const AttendanceRecord& record)
     {
         if (!WorkTimeCalculator::hasValidSchedule(record.schedule) || record.dayType < DayType::Automatic ||
             record.dayType > DayType::Leave || (record.allWorkIsOvertime && isWorkday(date, record.dayType))) {
             return false;
         }
         const auto& details = record.details;
-        if (!validIntervals(record) || details.note.size() > 500 || details.note.contains(u'\n') ||
-            details.note.contains(u'\r') || details.tags.size() > 16) {
+        if (!validIntervals(record) || details.note.size() > DayDetails::MaxNoteLength ||
+            details.note.contains(u'\n') || details.note.contains(u'\r') || details.tags.size() > DayDetails::MaxTags) {
             return false;
         }
         for (const auto& tag : details.tags) {
-            if (tag.trimmed().isEmpty() || tag != tag.trimmed() || tag.size() > 32 || tag.contains(u',') ||
-                tag.contains(u'，') || tag.contains(u'\n') || tag.contains(u'\r') || details.tags.count(tag) > 1) {
+            if (tag.trimmed().isEmpty() || tag != tag.trimmed() || tag.size() > DayDetails::MaxTagLength ||
+                tag.contains(u',') || tag.contains(u'，') || tag.contains(u'\n') || tag.contains(u'\r') ||
+                details.tags.count(tag) > 1) {
                 return false;
             }
         }
