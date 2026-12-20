@@ -166,6 +166,46 @@ namespace {
                    stored && stored->schedule.workStartTime == QTime(8, 30) && stored->arrivalTime == QTime(8, 30));
     }
 
+    void testMarkerSchedule()
+    {
+        using namespace AttendanceSettings;
+        QSettings store;
+        store.clear();
+        const QDate date(2026, 6, 1);
+        AttendanceRecord marker;
+        AttendanceRecords::setDayType(marker, date, DayType::Workday);
+        marker.state = RecordState::Marker;
+        marker.arrivalTime = marker.departureTime = { };
+        GlobalSettings current;
+        current.schedule.workStartTime = QTime(8, 0);
+        current.schedule.mealSubsidyTime = QTime(20, 30);
+        expectTrue("seed marker then change schedule",
+                   saveRecord(store, date, marker) && saveGlobalSettings(store, current));
+        TimeSettingDialog editor(date);
+        expectTrue("marker keeps its snapshot until punched", editor.record() == marker);
+        auto* mode = editor.findChild<QComboBox*>(u"recordState"_s);
+        mode->setCurrentIndex(static_cast<int>(RecordState::Pending));
+        expectTrue("marker prefills current start", editor.record().arrivalTime == QTime(8, 0));
+        editor.findChild<QTimeEdit*>(u"arrivalEdit"_s)->setTime(QTime(9, 0));
+        const auto draft = editor.record();
+        mode->setCurrentIndex(static_cast<int>(RecordState::Complete));
+        expectTrue("new shift previews current standard",
+                   editor.findChild<QLabel*>(u"calculationResultLabel"_s)->text().contains(u"缺少标准工时 1小时"));
+        expectTrue("save manual shift",
+                   clickWithoutUnexpectedMessageBox(*editor.findChild<QPushButton*>(u"primaryButton"_s)));
+        const auto manual = loadRecord(QSettings { }, date, { });
+        expectTrue("manual shift uses current schedule", manual && manual->schedule == current.schedule);
+        expectTrue("start same marked shift",
+                   saveRecord(store, date, marker) && punchIn(store, { date, QTime(9, 0) }, current.schedule));
+        expectTrue("draft matches both entry points", loadRecord(QSettings { }, date, { }) == draft);
+        expectTrue("change defaults again", saveGlobalSettings(store, { }));
+        TimeSettingDialog pending(date);
+        expectTrue("started shift retains its snapshot", pending.record() == draft);
+        expectTrue("completed shift matches manual entry",
+                   punchOut(store, date, { date, QTime(18, 0) }) && loadRecord(QSettings { }, date, { }) == manual);
+        store.clear();
+    }
+
     void testCorruptRecordDialog()
     {
         QSettings settings;
@@ -332,6 +372,7 @@ int main(int argc, char* argv[])
                u"AttendanceEditorUiTests"_s,
                { testRecordActions,
                  testPendingScheduleSnapshot,
+                 testMarkerSchedule,
                  testCorruptRecordDialog,
                  testTimeRangeFeedback,
                  testWeekendOption,

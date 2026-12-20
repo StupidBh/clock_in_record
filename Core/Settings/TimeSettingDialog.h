@@ -41,8 +41,7 @@ private:
     MonthlyRules m_rules;
     MonthlyStatistics m_otherDays;
     bool m_incompleteMonth = false;
-    bool m_hasAttendance = false;
-    QString m_savedDeparture;
+    std::optional<AttendanceRecord> m_original;
     std::optional<AttendanceRecord> m_beforeLeave;
     QCheckBox* m_needAverageCalCheckBox = nullptr;
     QCheckBox* m_allWorkIsOvertimeCheckBox = nullptr;

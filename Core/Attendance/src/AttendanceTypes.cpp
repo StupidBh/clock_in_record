@@ -11,6 +11,11 @@ namespace AttendanceRecords {
         return record;
     }
 
+    WorkSchedule scheduleForPunch(const AttendanceRecord& record, const WorkSchedule& current)
+    {
+        return record.state == RecordState::Marker ? current : record.schedule;
+    }
+
     void setDayType(AttendanceRecord& record, QDate date, DayType type)
     {
         record.dayType = type;

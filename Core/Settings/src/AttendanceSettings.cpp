@@ -448,7 +448,7 @@ namespace AttendanceSettings {
             return false;
         }
         auto record = existing.value_or(AttendanceRecords::createRecord(date, schedule));
-        record.schedule = schedule;
+        record.schedule = AttendanceRecords::scheduleForPunch(record, schedule);
         record.state = RecordState::Pending;
         record.arrivalTime = QTime(now.time().hour(), now.time().minute());
         record.departureTime = { };

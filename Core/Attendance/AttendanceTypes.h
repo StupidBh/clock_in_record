@@ -55,6 +55,7 @@ struct AttendanceRecord
 
 namespace AttendanceRecords {
     [[nodiscard]] AttendanceRecord createRecord(const QDate& date, const WorkSchedule& schedule);
+    [[nodiscard]] WorkSchedule scheduleForPunch(const AttendanceRecord& record, const WorkSchedule& current);
     void setDayType(AttendanceRecord& record, QDate date, DayType type);
     [[nodiscard]] bool validRecord(QDate date, const AttendanceRecord& record);
 }
