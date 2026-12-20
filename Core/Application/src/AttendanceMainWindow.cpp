@@ -143,55 +143,48 @@ void AttendanceMainWindow::onMonthChanged(const int year, const int month)
 
 void AttendanceMainWindow::onDeleteRequested(const QDate& date)
 {
-    // 确认删除
     const auto response = QMessageBox::question(this,
                                                 u"确认删除"_s,
                                                 u"确定要删除 %1 的考勤记录吗？"_s.arg(date.toString(u"yyyy-MM-dd"_s)),
                                                 QMessageBox::Yes | QMessageBox::No,
                                                 QMessageBox::No);
 
-    if (response == QMessageBox::Yes) {
-        deleteAttendanceRecord(date);
+    if (response != QMessageBox::Yes) {
+        return;
     }
+    QSettings settings;
+    if (!AttendanceSettings::removeRecord(settings, date)) {
+        QMessageBox::warning(this, u"删除失败"_s, u"考勤记录无法删除，请检查设置存储权限。"_s);
+        return;
+    }
+    reloadAttendance();
 }
 
-void AttendanceMainWindow::setupUi()
+QDate AttendanceMainWindow::shownMonth() const
 {
-    auto* const centralWidget = new QWidget();
-    setCentralWidget(centralWidget);
+    return QDate(m_calendar->yearShown(), m_calendar->monthShown(), 1);
+}
 
-    auto* const mainLayout = new QVBoxLayout(centralWidget);
-    using namespace AttendanceTheme;
-    mainLayout->setContentsMargins(Margin, SectionGap, Margin, SectionGap);
-    mainLayout->setSpacing(SectionGap);
-
-    auto* const titleLabel = new QLabel(u"考勤日历"_s);
-    titleLabel->setObjectName(u"pageTitleLabel"_s);
-    titleLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    auto* toolbar = new QHBoxLayout();
-    toolbar->setSpacing(Gap);
-    toolbar->addWidget(titleLabel);
-    toolbar->addStretch();
+QPushButton* AttendanceMainWindow::createToolsButton()
+{
     auto* tools = new QPushButton(u"工具"_s);
     tools->setObjectName(u"attendanceTools"_s);
     auto* menu = new QMenu(tools);
     tools->setMenu(menu);
-    toolbar->addWidget(tools);
     auto* planning = menu->addAction(u"月末目标与下班模拟"_s);
     planning->setObjectName(u"planning"_s);
     connect(planning, &QAction::triggered, this, [this]() {
-        const QDate month(m_calendar->yearShown(), m_calendar->monthShown(), 1);
-        PlanningDialog::open(this, month, m_settings->settings());
+        PlanningDialog::open(this, shownMonth(), m_settings->settings());
     });
     auto* review = menu->addAction(u"漏卡与考勤异常中心"_s);
     review->setObjectName(u"anomalies"_s);
     connect(review, &QAction::triggered, this, [this]() {
-        const QDate month(m_calendar->yearShown(), m_calendar->monthShown(), 1);
-        if (AnomalyDialog::open(this, month, m_settings->settings())) {
+        if (AnomalyDialog::open(this, shownMonth(), m_settings->settings())) {
             reloadAttendance();
         }
     });
+    connect(m_statistics, &MonthlyStatisticsPanel::planningRequested, planning, &QAction::trigger);
+    connect(m_statistics, &MonthlyStatisticsPanel::reviewRequested, review, &QAction::trigger);
     auto* search = menu->addAction(u"搜索备注与标签…"_s);
     search->setObjectName(u"searchRecords"_s);
     search->setShortcut(QKeySequence::Find);
@@ -229,11 +222,26 @@ void AttendanceMainWindow::setupUi()
     auto* policies = menu->addAction(u"周期排班、加班费与年假…"_s);
     policies->setObjectName(u"workPolicies"_s);
     connect(policies, &QAction::triggered, this, [this] {
-        if (WorkPolicyDialog::open(this, QDate(m_calendar->yearShown(), m_calendar->monthShown(), 1))) {
+        if (WorkPolicyDialog::open(this, shownMonth())) {
             m_settings->reload();
             reloadAttendance();
         }
     });
+    return tools;
+}
+
+QHBoxLayout* AttendanceMainWindow::createToolbar()
+{
+    using namespace AttendanceTheme;
+    auto* const titleLabel = new QLabel(u"考勤日历"_s);
+    titleLabel->setObjectName(u"pageTitleLabel"_s);
+    titleLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    titleLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    auto* toolbar = new QHBoxLayout();
+    toolbar->setSpacing(Gap);
+    toolbar->addWidget(titleLabel);
+    toolbar->addStretch();
+    toolbar->addWidget(createToolsButton());
     auto* batch = new QPushButton(u"批量编辑"_s);
     setButtonIcon(*batch, u"calendar-range");
     batch->setObjectName(u"batchEdit"_s);
@@ -256,7 +264,6 @@ void AttendanceMainWindow::setupUi()
     setButtonIcon(*settingsButton, u"settings");
     settingsButton->setObjectName(u"openSettings"_s);
     toolbar->addWidget(settingsButton);
-    m_settings = new GlobalSettingsDialog(this);
     const auto showStatus = [settingsButton](const QString& error) {
         settingsButton->setText(error.isEmpty() ? u"全局设置"_s : u"设置异常"_s);
         settingsButton->setToolTip(error);
@@ -268,34 +275,25 @@ void AttendanceMainWindow::setupUi()
             this,
             &AttendanceMainWindow::scheduleMonthlyStatisticsUpdate);
     connect(settingsButton, &QPushButton::clicked, m_settings, &QDialog::open);
-    mainLayout->addLayout(toolbar);
     connect(batch, &QPushButton::clicked, this, [this]() {
-        const QDate first(m_calendar->yearShown(), m_calendar->monthShown(), 1);
-        if (BatchEditDialog::open(this,
-                                  first,
-                                  m_settings->settings().schedule,
-                                  m_batchAttendance,
-                                  m_settings->settings().plan.cycle)) {
+        const auto& settings = m_settings->settings();
+        if (BatchEditDialog::open(this, shownMonth(), settings.schedule, m_batchAttendance, settings.plan.cycle)) {
             reloadAttendance();
         }
     });
     connect(annual, &QPushButton::clicked, this, [this]() {
         AnnualStatisticsDialog::showYear(this, m_calendar->yearShown(), m_settings->settings());
     });
+    return toolbar;
+}
 
-    auto* const splitter = new QSplitter(Qt::Horizontal);
-    splitter->setChildrenCollapsible(false);
-    splitter->setHandleWidth(SectionGap);
-
+QWidget* AttendanceMainWindow::createCalendarPanel()
+{
+    using namespace AttendanceTheme;
     auto* const leftLayout = new QVBoxLayout();
     leftLayout->setContentsMargins(1, 1, 1, 1);
     leftLayout->setSpacing(0);
 
-    m_today = new TodayAttendancePanel(this);
-    mainLayout->addWidget(m_today);
-    connect(m_today, &TodayAttendancePanel::recordChanged, this, &AttendanceMainWindow::reloadAttendance);
-    connect(m_today, &TodayAttendancePanel::editRequested, this, &AttendanceMainWindow::onDateClicked);
-    connect(m_today, &TodayAttendancePanel::activateRequested, this, &AttendanceMainWindow::raiseAndActivate);
     m_calendar = new CustomCalendarWidget();
     m_calendar->setLocale(QLocale::Chinese);
     m_calendar->setFirstDayOfWeek(Qt::Monday);
@@ -307,7 +305,7 @@ void AttendanceMainWindow::setupUi()
     auto* legend = new QHBoxLayout();
     legend->setContentsMargins(SectionGap, Gap, SectionGap, Gap);
     legend->setSpacing(Gap);
-    const auto addKey = [&](const QString& text, DayTone tone) {
+    const auto addKey = [&](const QString& text, const DayTone tone) {
         auto* key = new QLabel(text);
         key->setProperty("dayTone", static_cast<int>(tone));
         key->setAlignment(Qt::AlignCenter);
@@ -327,14 +325,38 @@ void AttendanceMainWindow::setupUi()
     auto* const leftWidget = new QWidget();
     leftWidget->setObjectName(u"calendarPanel"_s);
     leftWidget->setLayout(leftLayout);
-    splitter->addWidget(leftWidget);
+    connect(m_calendar, &QCalendarWidget::clicked, this, &AttendanceMainWindow::onDateClicked);
+    connect(m_calendar, &CustomCalendarWidget::editRequested, this, &AttendanceMainWindow::onDateClicked);
+    connect(m_calendar, &QCalendarWidget::currentPageChanged, this, &AttendanceMainWindow::onMonthChanged);
+    connect(m_calendar, &CustomCalendarWidget::deleteRequested, this, &AttendanceMainWindow::onDeleteRequested);
+    return leftWidget;
+}
 
+void AttendanceMainWindow::setupUi()
+{
+    using namespace AttendanceTheme;
+    auto* const centralWidget = new QWidget();
+    setCentralWidget(centralWidget);
+    auto* const mainLayout = new QVBoxLayout(centralWidget);
+    mainLayout->setContentsMargins(Margin, SectionGap, Margin, SectionGap);
+    mainLayout->setSpacing(SectionGap);
+
+    m_settings = new GlobalSettingsDialog(this);
     m_statistics = new MonthlyStatisticsPanel();
+    mainLayout->addLayout(createToolbar());
+    m_today = new TodayAttendancePanel(this);
+    mainLayout->addWidget(m_today);
+    connect(m_today, &TodayAttendancePanel::recordChanged, this, &AttendanceMainWindow::reloadAttendance);
+    connect(m_today, &TodayAttendancePanel::editRequested, this, &AttendanceMainWindow::onDateClicked);
+    connect(m_today, &TodayAttendancePanel::activateRequested, this, &AttendanceMainWindow::raiseAndActivate);
+
+    auto* const splitter = new QSplitter(Qt::Horizontal);
+    splitter->setChildrenCollapsible(false);
+    splitter->setHandleWidth(SectionGap);
+    splitter->addWidget(createCalendarPanel());
     splitter->addWidget(m_statistics);
     connect(m_statistics, &MonthlyStatisticsPanel::editRequested, this, &AttendanceMainWindow::onDateClicked);
     connect(m_statistics, &MonthlyStatisticsPanel::exportRequested, this, &AttendanceMainWindow::exportMonthlyCsv);
-    connect(m_statistics, &MonthlyStatisticsPanel::planningRequested, planning, &QAction::trigger);
-    connect(m_statistics, &MonthlyStatisticsPanel::reviewRequested, review, &QAction::trigger);
     connect(m_statistics, &MonthlyStatisticsPanel::chartsRequested, this, [this] {
         ReportCharts::open(this, m_monthlyReport.month, m_settings->settings(), false);
     });
@@ -344,22 +366,6 @@ void AttendanceMainWindow::setupUi()
     splitter->setSizes({ 640, 300 });
 
     mainLayout->addWidget(splitter, 1);
-
-    connect(m_calendar, &QCalendarWidget::clicked, this, &AttendanceMainWindow::onDateClicked);
-    connect(m_calendar, &CustomCalendarWidget::editRequested, this, &AttendanceMainWindow::onDateClicked);
-    connect(m_calendar, &QCalendarWidget::currentPageChanged, this, &AttendanceMainWindow::onMonthChanged);
-    connect(m_calendar, &CustomCalendarWidget::deleteRequested, this, &AttendanceMainWindow::onDeleteRequested);
-    reloadAttendance();
-}
-
-void AttendanceMainWindow::deleteAttendanceRecord(const QDate& date)
-{
-    QSettings settings;
-    if (!AttendanceSettings::removeRecord(settings, date)) {
-        QMessageBox::warning(this, u"删除失败"_s, u"考勤记录无法删除，请检查设置存储权限。"_s);
-        return;
-    }
-
     reloadAttendance();
 }
 
@@ -463,7 +469,7 @@ void AttendanceMainWindow::updateCalendarAppearance()
 
 void AttendanceMainWindow::updateMonthlyStatistics()
 {
-    const QDate month(m_calendar->yearShown(), m_calendar->monthShown(), 1);
+    const auto month = shownMonth();
     const auto& settings = m_settings->settings();
     m_monthlyReport = AttendanceStatistics::buildMonthlyReport(month,
                                                                m_visible.records,

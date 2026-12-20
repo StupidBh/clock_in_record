@@ -10,6 +10,8 @@ class CalendarNavigationBar;
 class CustomCalendarWidget;
 class GlobalSettingsDialog;
 class MonthlyStatisticsPanel;
+class QHBoxLayout;
+class QPushButton;
 class TodayAttendancePanel;
 
 class AttendanceMainWindow final : public QMainWindow {
@@ -30,8 +32,11 @@ private slots:
     void onDeleteRequested(const QDate& date);
 
 private:
+    [[nodiscard]] QDate shownMonth() const;
+    [[nodiscard]] QPushButton* createToolsButton();
+    [[nodiscard]] QHBoxLayout* createToolbar();
+    [[nodiscard]] QWidget* createCalendarPanel();
     void setupUi();
-    void deleteAttendanceRecord(const QDate& date);
     void reloadAttendance();
     void reloadMonthData();
     void exportMonthlyCsv();
