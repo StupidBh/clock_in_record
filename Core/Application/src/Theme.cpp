@@ -525,7 +525,7 @@ QSplitter::handle {
     }
 } // namespace
 
-void AttendanceTheme::setButtonIcon(QAbstractButton& button, QStringView name)
+void AttendanceTheme::setButtonIcon(QAbstractButton& button, const QStringView name)
 {
     button.setProperty("lucideIcon", name.toString());
     QFile svg(u":/Icons/lucide/%1.svg"_s.arg(name));
@@ -570,12 +570,12 @@ void AttendanceTheme::setStyleProperty(QWidget& widget, const char* name, const 
     widget.update();
 }
 
-void AttendanceTheme::setTone(QWidget& widget, QStringView tone)
+void AttendanceTheme::setTone(QWidget& widget, const QStringView tone)
 {
     setStyleProperty(widget, "tone", tone.toString());
 }
 
-QColor AttendanceTheme::attendanceBackground(const QPalette& palette, DayTone tone)
+QColor AttendanceTheme::attendanceBackground(const QPalette& palette, const DayTone tone)
 {
     const bool dark = palette.color(QPalette::Window).lightness() < 128;
     switch (tone) {
@@ -587,7 +587,7 @@ QColor AttendanceTheme::attendanceBackground(const QPalette& palette, DayTone to
     }
 }
 
-QColor AttendanceTheme::attendanceForeground(const QPalette& palette, DayTone tone)
+QColor AttendanceTheme::attendanceForeground(const QPalette& palette, const DayTone tone)
 {
     const bool dark = palette.color(QPalette::Window).lightness() < 128;
     switch (tone) {

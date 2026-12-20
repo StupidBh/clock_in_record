@@ -20,7 +20,7 @@ CalendarNavigationBar::CalendarNavigationBar(QCalendarWidget& calendar, QWidget*
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(8, 6, 8, 6);
     layout->setSpacing(AttendanceTheme::SmallGap);
-    const auto selectMonth = [&calendar](QDate first) {
+    const auto selectMonth = [&calendar](const QDate first) {
         if (!first.isValid()) {
             return;
         }
@@ -28,7 +28,7 @@ CalendarNavigationBar::CalendarNavigationBar(QCalendarWidget& calendar, QWidget*
         calendar.setSelectionMode(QCalendarWidget::SingleSelection);
         calendar.setSelectedDate(first.addDays(day - 1));
     };
-    const auto arrow = [&](int step, const QString& name, const QString& text) {
+    const auto arrow = [&](const int step, const QString& name, const QString& text) {
         auto* button = new QToolButton();
         button->setObjectName(name);
         button->setAccessibleName(text);
@@ -50,7 +50,7 @@ CalendarNavigationBar::CalendarNavigationBar(QCalendarWidget& calendar, QWidget*
     year->setFocusPolicy(Qt::StrongFocus);
     year->setAlignment(Qt::AlignCenter);
     layout->addWidget(year);
-    connect(year, &QSpinBox::valueChanged, this, [&calendar, selectMonth](int value) {
+    connect(year, &QSpinBox::valueChanged, this, [&calendar, selectMonth](const int value) {
         selectMonth(QDate(value, calendar.monthShown(), 1));
     });
     auto* month = new QToolButton();
@@ -67,7 +67,7 @@ CalendarNavigationBar::CalendarNavigationBar(QCalendarWidget& calendar, QWidget*
     month->setMenu(menu);
     layout->addWidget(month);
     auto* next = arrow(1, u"nextMonth"_s, u"下个月"_s);
-    const auto sync = [=, &calendar](int y, int m) {
+    const auto sync = [=, &calendar](const int y, const int m) {
         const QSignalBlocker blocker(year);
         year->setValue(y);
         month->setText(u"%1月"_s.arg(m));

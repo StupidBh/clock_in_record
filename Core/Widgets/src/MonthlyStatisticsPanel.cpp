@@ -77,13 +77,13 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     layout->setColumnStretch(1, 1);
     layout->setRowStretch(15, 1);
     scroll->setWidget(body);
-    const auto divider = [layout](int row) {
+    const auto divider = [layout](const int row) {
         auto* line = new QWidget();
         line->setObjectName(u"reportDivider"_s);
         line->setFixedHeight(1);
         layout->addWidget(line, row, 0, 1, 2);
     };
-    const auto add = [&](int row, const QString& text, const QString& name) {
+    const auto add = [&](const int row, const QString& text, const QString& name) {
         auto* label = new QLabel(text);
         label->setObjectName(name + u"Label");
         label->setProperty("statisticsRole", u"metric"_s);
@@ -217,7 +217,10 @@ void MonthlyStatisticsPanel::setReport(const MonthlyReport& report)
     m_warning->setVisible(!messages.isEmpty());
 }
 
-void MonthlyStatisticsPanel::setOutlook(int issueDays, int missingDays, const MonthPlan& plan, bool reliable)
+void MonthlyStatisticsPanel::setOutlook(const int issueDays,
+                                        const int missingDays,
+                                        const MonthPlan& plan,
+                                        const bool reliable)
 {
     m_review->setText(issueDays ? u"需核对 %1 天 · 漏卡 %2 天  ›"_s.arg(issueDays).arg(missingDays)
                                 : u"查看考勤异常  ›"_s);

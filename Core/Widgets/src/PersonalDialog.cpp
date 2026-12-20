@@ -51,7 +51,7 @@ namespace {
             edit->setObjectName(u"templateTime%1"_s.arg(i));
             grid->addWidget(edit, i / 2, i % 2 + 1);
             times.append(edit);
-            QObject::connect(edit, &QTimeEdit::timeChanged, page, [=, &draft](QTime time) {
+            QObject::connect(edit, &QTimeEdit::timeChanged, page, [=, &draft](const QTime time) {
                 if (names->currentIndex() > 0) {
                     draft.plan.templates[names->currentText()].*fields[i] = time;
                 }
@@ -76,7 +76,7 @@ namespace {
         const auto selected = [names, &draft]() {
             return names->currentIndex() ? draft.plan.templates.value(names->currentText()) : draft.schedule;
         };
-        const auto refresh = [=](int index) {
+        const auto refresh = [=](const int index) {
             const auto schedule = selected();
             for (int i = 0; i < times.size(); ++i) {
                 const QSignalBlocker block(times[i]);

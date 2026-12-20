@@ -31,7 +31,7 @@ namespace {
     QString details(const AttendanceRecord& record)
     {
         const auto& schedule = record.schedule;
-        const auto range = [](QTime start, QTime end) {
+        const auto range = [](const QTime start, const QTime end) {
             return start.toString(u"HH:mm"_s) + u"–" + end.toString(u"HH:mm"_s);
         };
         return u"%1，%2，%3\n作息 %4，午休 %5，晚休 %6，餐补 %7"_s.arg(
@@ -65,7 +65,7 @@ namespace {
         auto* range = new QWidget();
         auto* line = new QHBoxLayout(range);
         line->setContentsMargins(0, 0, 0, 0);
-        const auto editor = [&](QDate date) {
+        const auto editor = [&](const QDate date) {
             auto* field = new QDateEdit();
             field->setDateRange(QDate(1, 1, 1), QDate(9999, 12, 31));
             field->setCalendarPopup(true);

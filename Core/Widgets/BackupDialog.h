@@ -2,5 +2,5 @@
 class QWidget;
 
 namespace BackupDialog {
-    bool open(QWidget* parent);
+    [[nodiscard]] bool open(QWidget* parent);
 }

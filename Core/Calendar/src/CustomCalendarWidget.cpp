@@ -41,7 +41,7 @@ CustomCalendarWidget::CustomCalendarWidget(QWidget* parent) :
 
 void CustomCalendarWidget::replaceAttendanceData(QMap<QDate, CalendarAttendanceData> attendanceData,
                                                  const QMap<QDate, QTextCharFormat>& dateFormats,
-                                                 QDate today)
+                                                 const QDate today)
 {
     if (today != m_today) {
         const auto previous = std::exchange(m_today, today);

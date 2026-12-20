@@ -146,7 +146,7 @@ void GlobalSettingsDialog::setupUi()
         connect(editor, &QTimeEdit::timeChanged, this, &GlobalSettingsDialog::onEdited);
         return editor;
     };
-    const auto addRange = [&](int row, const QString& caption) {
+    const auto addRange = [&](const int row, const QString& caption) {
         TimeRange range { timeEdit(caption + u"开始"), timeEdit(caption + u"结束"), new QLabel() };
         auto* label = new QLabel(caption);
         label->setBuddy(range.start);
@@ -304,9 +304,13 @@ void GlobalSettingsDialog::onEdited()
     if (m_loading || !m_repair->isHidden()) {
         return;
     }
-    const WorkSchedule schedule { m_work.start->time(), m_work.end->time(),     m_lunch.start->time(),
-                                  m_lunch.end->time(),  m_dinner.start->time(), m_dinner.end->time(),
-                                  m_mealTime->time() };
+    const WorkSchedule schedule { .workStartTime = m_work.start->time(),
+                                  .workEndTime = m_work.end->time(),
+                                  .lunchBreakStart = m_lunch.start->time(),
+                                  .lunchBreakEnd = m_lunch.end->time(),
+                                  .dinnerBreakStart = m_dinner.start->time(),
+                                  .dinnerBreakEnd = m_dinner.end->time(),
+                                  .mealSubsidyTime = m_mealTime->time() };
     m_invalid = !validate(schedule);
     if (m_invalid) {
         m_saveTimer->stop();
@@ -325,7 +329,7 @@ void GlobalSettingsDialog::onEdited()
 bool GlobalSettingsDialog::validate(const WorkSchedule& schedule)
 {
     const auto errors = WorkTimeCalculator::validateSchedule(schedule);
-    const auto mark = [](const TimeRange& range, bool invalid, const QString& message) {
+    const auto mark = [](const TimeRange& range, const bool invalid, const QString& message) {
         setStyleProperty(*range.start, "validationError", invalid);
         setStyleProperty(*range.end, "validationError", invalid);
         range.error->setText(message);

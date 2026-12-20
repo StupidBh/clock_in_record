@@ -36,7 +36,7 @@ private:
     void load();
     void recover();
     void onEdited();
-    bool validate(const WorkSchedule& schedule);
+    [[nodiscard]] bool validate(const WorkSchedule& schedule);
     void showStatus(const QString& status, const QString& error = { });
     void save();
     void finishEditing();
