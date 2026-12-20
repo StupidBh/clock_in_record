@@ -126,8 +126,21 @@ namespace {
         return data;
     }
 
-    bool apply(QSettings& store, const Snapshot& from, const Snapshot& to)
+    bool apply(const QSettings& source, const Snapshot& from, const Snapshot& to)
     {
+        // QSettings keeps its first error. Isolate each write attempt from verification and rollback.
+        QSettings store =
+            source.organizationName().isEmpty()
+                ? QSettings(source.fileName(), source.format())
+                : QSettings(source.format(), source.scope(), source.organizationName(), source.applicationName());
+        store.setFallbacksEnabled(source.fallbacksEnabled());
+        store.setAtomicSyncRequired(source.isAtomicSyncRequired());
+        if (!source.group().isEmpty()) {
+            store.beginGroup(source.group());
+        }
+        if (store.fileName() != source.fileName() || store.status() != QSettings::NoError) {
+            return false;
+        }
         for (const auto& [date, record] : to.records.asKeyValueRange()) {
             const auto previous = from.records.constFind(date);
             if ((previous == from.records.cend() || *previous != record) &&
@@ -150,7 +163,20 @@ namespace {
                 return false;
             }
         }
-        return capture(store) == to;
+        return true;
+    }
+
+    bool rollback(QSettings& store, const Snapshot& local, const Snapshot& target)
+    {
+        // A failed first settings write may have staged a slot without publishing its selector.
+        if (target.settings != local.settings && AttendanceSettings::loadGlobalSettings(store).requiresRepair) {
+            if (!AttendanceSettings::canAutoRepairGlobalSettings(store) ||
+                !AttendanceSettings::saveGlobalSettings(store, local.settings)) {
+                return false;
+            }
+        }
+        const auto current = capture(store);
+        return current && apply(store, *current, local) && capture(store) == local;
     }
 } // namespace
 
@@ -258,9 +284,8 @@ Status AttendanceBackup::restore(QSettings& store,
     if (QFile::exists(safetyPath) || !write(safetyPath, local) || read(safetyPath) != local) {
         return std::unexpected(u"无法创建并校验恢复前备份，未修改本机数据。"_s);
     }
-    if (!apply(store, local, target)) {
-        const auto current = capture(store);
-        const bool reverted = current && apply(store, *current, local);
+    if (!apply(store, local, target) || capture(store) != target) {
+        const bool reverted = rollback(store, local, target);
         return std::unexpected(
             (reverted ? u"恢复失败，已回退。"_s : u"恢复中断，部分变更可能已写入。请从恢复前备份还原。"_s) + u"\n" +
             safetyPath);

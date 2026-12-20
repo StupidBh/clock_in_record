@@ -2,6 +2,7 @@
 #include "Settings/BatchAttendance.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDataStream>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -58,6 +59,63 @@ namespace {
         expect(undone.written == 2 && undone.conflicts == QList<QDate> { second } &&
                    AttendanceSettings::loadRecord(reopened, second, { }) == original,
                "skip manual changes");
+    }
+
+    int writesBeforeError = -1;
+
+    bool readStore(QIODevice& file, QSettings::SettingsMap& values)
+    {
+        QDataStream stream(&file);
+        stream >> values;
+        return stream.status() == QDataStream::Ok;
+    }
+
+    bool writeStore(QIODevice& file, const QSettings::SettingsMap& values)
+    {
+        if (writesBeforeError >= 0 && writesBeforeError-- == 0) {
+            return false;
+        }
+        QDataStream stream(&file);
+        stream << values;
+        return stream.status() == QDataStream::Ok;
+    }
+
+    void testRestoreWriteFailure(const QTemporaryDir& dir)
+    {
+        const auto format = QSettings::registerFormat(u"fault"_s, readStore, writeStore);
+        const QDate first(2026, 6, 1), second(2026, 6, 2), removed(2026, 6, 3);
+        // Fail once during staging or publication, the reminder update, or the final deletion.
+        for (int write = 0; write < 8; ++write) {
+            const auto file = dir.filePath(u"store-%1.fault"_s.arg(write));
+            const auto safety = dir.filePath(u"safety-%1.json"_s.arg(write));
+            Snapshot original;
+            original.records = { { first, { } }, { removed, { } } };
+            auto target = original;
+            target.records[first].departureTime = QTime(21, 0);
+            target.records[second].departureTime = QTime(20, 0);
+            target.records.remove(removed);
+            target.settings.targetOvertimeMinutes = 80;
+            target.reminders = true;
+            {
+                QSettings store(file, format);
+                store.setFallbacksEnabled(false);
+                store.beginGroup(u"isolated"_s);
+                for (const auto& date : { first, removed }) {
+                    expect(AttendanceSettings::saveRecord(store, date, { }), "seed restore fault fixture");
+                }
+                writesBeforeError = write;
+                const auto status = restore(store, original, target, safety);
+                expect(writesBeforeError == -1 && !status && status.error().contains(u"已回退"),
+                       "transient failure triggers verified rollback");
+                writesBeforeError = -1;
+                expect(capture(store) == original && AttendanceBackup::read(safety) == original,
+                       "rollback keeps the original snapshot and safety file");
+            }
+            QSettings reopened(file, format);
+            expect(reopened.childGroups() == QStringList { u"isolated"_s }, "rollback uses the same group");
+            reopened.beginGroup(u"isolated"_s);
+            expect(capture(reopened) == original, "rollback survives reopening");
+        }
     }
 
     void testBackup(const QTemporaryDir& dir)
@@ -193,5 +251,6 @@ int main(int argc, char* argv[])
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
     testHistory();
     testBackup(dir);
+    testRestoreWriteFailure(dir);
     return failures ? 1 : 0;
 }
