@@ -27,6 +27,8 @@
   `buildAnnualReport` 按月调用 `buildMonthlyReport`，合计各月结算后的值，分别记录实际工时和加班的峰值。
   `AttendanceFormatter` 根据计算结果生成界面文本，`MonthlyCsv` 将同一份月报写成 CSV
   明细和合计。[Attendance/src/](Attendance/src/)
+- `AttendanceStatistics::shiftOverlaps` 对照变更后的相邻记录，检查涉及本次变更的跨日打卡区间。前一班已下班且次日离开时间晚于第二班到达时间才提示，首尾相接不算重叠。第二班待下班时只提示时间冲突，不预估时长。
+  `ShiftWarnings` 在打卡、编辑、批量预览、撤销和恢复时提示。确认保留后不合并区间，也不改动原有报表口径。
 
 ## 批量操作与备份
 
