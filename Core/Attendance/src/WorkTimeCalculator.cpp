@@ -108,6 +108,22 @@ namespace WorkTimeCalculator {
         return result;
     }
 
+    int workedUntil(AttendanceRecord shift, int minuteFromArrivalDate)
+    {
+        if (shift.state != RecordState::Pending || minuteFromArrivalDate < 0 || minuteFromArrivalDate >= 2880) {
+            return 0;
+        }
+        // At the minute of a return the new segment has no duration yet. Keep earlier segments visible.
+        auto& gaps = shift.details.gaps;
+        while (!gaps.isEmpty() && minuteFromArrivalDate <= gaps.last().end) {
+            minuteFromArrivalDate = std::min(minuteFromArrivalDate, gaps.takeLast().start);
+        }
+        shift.state = RecordState::Complete;
+        shift.nextDay = minuteFromArrivalDate >= 1440;
+        shift.departureTime = QTime(0, 0).addSecs(minuteFromArrivalDate * 60);
+        return calculateWorkTimeResult(shift).actualWorkMinutes;
+    }
+
     WorkTimeResult applyOvertimeOffset(WorkTimeResult result, bool enabled)
     {
         if (enabled) {

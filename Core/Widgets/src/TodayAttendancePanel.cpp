@@ -140,19 +140,18 @@ void TodayAttendancePanel::updateClock(QDateTime now)
     const auto& settings = m_settings;
     const QTime minute(now.time().hour(), now.time().minute());
     const bool yesterdayPending = yesterday && yesterday->state == RecordState::Pending;
-    const bool canEndYesterday = yesterdayPending && minute <= yesterday->arrivalTime;
+    const int clock = minute.msecsSinceStartOfDay() / 60000;
+    const bool withinDay = yesterdayPending && minute <= yesterday->arrivalTime;
+    const bool canEndYesterday =
+        withinDay && (yesterday->details.gaps.isEmpty() || clock + 1440 > yesterday->details.gaps.last().end);
     m_yesterdayStatus->setVisible(yesterdayPending);
     m_yesterdayEnd->setVisible(yesterdayPending);
     m_yesterdayEdit->setVisible(yesterdayPending);
     m_yesterdayEnd->setEnabled(canEndYesterday);
     if (yesterdayPending) {
         QString text = u"昨日  %1 · 待下班"_s.arg(yesterday->arrivalTime.toString(u"HH:mm"_s));
-        if (canEndYesterday) {
-            auto shift = *yesterday;
-            shift.state = RecordState::Complete;
-            shift.nextDay = true;
-            shift.departureTime = minute;
-            text += u"  ·  " + formatMinutes(WorkTimeCalculator::calculateWorkTimeResult(shift).actualWorkMinutes);
+        if (withinDay) {
+            text += u"  ·  " + formatMinutes(WorkTimeCalculator::workedUntil(*yesterday, clock + 1440));
         }
         else {
             text += u"  ·  已超 24 小时";
@@ -169,9 +168,8 @@ void TodayAttendancePanel::updateClock(QDateTime now)
     m_start->setText(resume ? u"再次上班"_s : u"上班打卡"_s);
     m_start->setEnabled(resume || (missing && !corrupt && day.dayType != DayType::Leave &&
                                    WorkTimeCalculator::hasValidSchedule(settings.schedule)));
-    m_end->setEnabled(
-        pending && minute > day.arrivalTime &&
-        (day.details.gaps.isEmpty() || minute.msecsSinceStartOfDay() / 60000 > day.details.gaps.last().end));
+    const bool returned = day.details.gaps.isEmpty() || clock > day.details.gaps.last().end;
+    m_end->setEnabled(pending && minute > day.arrivalTime && returned);
     m_start->setVisible(m_start->isEnabled());
     m_end->setVisible(pending);
     m_end->setToolTip(m_end->isEnabled() ? QString() : u"下班时间须晚于上班时间"_s);
@@ -195,14 +193,12 @@ void TodayAttendancePanel::updateClock(QDateTime now)
         tone = pending ? DayTone::Pending : DayTone::Normal;
         const auto arrival = day.arrivalTime.toString(u"HH:mm"_s);
         details = pending ? arrival + u" 上班" : arrival + u" – " + departureText(day);
-        if (pending) {
-            day.state = RecordState::Complete;
-            day.departureTime = minute;
-        }
         if (!day.details.gaps.isEmpty()) {
             details += u" · %1 段"_s.arg(day.details.gaps.size() + 1);
         }
-        details += u"   ·   工时 " + formatMinutes(WorkTimeCalculator::calculateWorkTimeResult(day).actualWorkMinutes);
+        const int worked = pending ? WorkTimeCalculator::workedUntil(day, clock)
+                                   : WorkTimeCalculator::calculateWorkTimeResult(day).actualWorkMinutes;
+        details += u"   ·   工时 " + formatMinutes(worked);
     }
     m_status->setText(status);
     AttendanceTheme::setStyleProperty(*m_status, "dayTone", static_cast<int>(tone));

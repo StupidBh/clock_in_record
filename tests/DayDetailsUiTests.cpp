@@ -24,6 +24,9 @@ namespace {
         expectTrue("resume", resume(store, { date, QTime(14, 0) }));
         const auto pending = loadRecord(QSettings { }, date, { });
         expectTrue("two spans pending", pending && pending->details.gaps == QList<MinuteRange> { { 720, 840 } });
+        expectTrue("resume keeps completed segments visible",
+                   pending && WorkTimeCalculator::workedUntil(*pending, 840) == 180 &&
+                       WorkTimeCalculator::workedUntil(*pending, 841) == 181);
         expectFalse("no empty segment", punchOut(store, date, { date, QTime(14, 0) }));
         expectTrue("last end", punchOut(store, date, { date, QTime(18, 0) }));
         TimeSettingDialog dialog(date);
