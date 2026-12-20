@@ -72,6 +72,16 @@ namespace {
         auto next = AttendanceRecord { .arrivalTime = QTime(0, 0), .departureTime = QTime(2, 0) };
         const QMap<QDate, AttendanceRecord> shifts { { date, night }, { date.addDays(1), next } };
         expectTrue("no conflict inside gap", AttendanceStatistics::shiftOverlaps(shifts, { date }).isEmpty());
+        AttendanceRecord morning;
+        morning.arrivalTime = QTime(13, 30);
+        morning.details.leave = { { 540, 750 } };
+        expectTrue("lunch following leave is not late",
+                   WorkTimeCalculator::calculateWorkTimeResult(morning).lateMinutes == 0);
+        morning.arrivalTime = QTime(9, 0);
+        morning.departureTime = QTime(12, 30);
+        morning.details.leave = { { 810, 1080 } };
+        expectTrue("lunch before leave is not early",
+                   WorkTimeCalculator::calculateWorkTimeResult(morning).earlyLeaveMinutes == 0);
     }
 } // namespace
 

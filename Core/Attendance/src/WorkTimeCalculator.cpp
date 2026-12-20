@@ -95,12 +95,11 @@ namespace WorkTimeCalculator {
             return result;
         }
 
-        result.lateMinutes = std::max(0, arrival - start);
-        result.earlyLeaveMinutes = std::max(0, end - departure);
-        for (const auto& leave : record.details.leave) {
-            result.lateMinutes -= overlap(start, arrival, leave.start, leave.end);
-            result.earlyLeaveMinutes -= overlap(departure, end, leave.start, leave.end);
-        }
+        const auto required = [&](int from, int to) {
+            return std::max(0, to - from) - breakMinutes(schedule, from, to) - leaveMinutes(from, to);
+        };
+        result.lateMinutes = required(start, std::min(arrival, end));
+        result.earlyLeaveMinutes = required(std::max(departure, start), end);
         result.leaveMinutes = leaveMinutes(start, end);
         result.standardWorkMinutes = end - start - breakMinutes(schedule, start, end) - result.leaveMinutes;
         result.missingWorkMinutes = result.standardWorkMinutes - covered;
