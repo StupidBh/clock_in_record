@@ -8,10 +8,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDialogButtonBox>
-#include <QFormLayout>
-#include <QLineEdit>
-#include <QRegularExpression>
+#include "Widgets/DaySegmentsDialog.h"
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -31,24 +28,6 @@ using namespace Qt::StringLiterals;
 using namespace AttendanceTheme;
 
 namespace {
-    std::optional<QList<MinuteRange>> parseRanges(QString text)
-    {
-        static const QRegularExpression pattern(uR"(^([0-9]{1,2}):([0-5][0-9])\s*-\s*([0-9]{1,2}):([0-5][0-9])$)"_s);
-        QList<MinuteRange> result;
-        if (text.trimmed().isEmpty()) {
-            return result;
-        }
-        for (const auto& item : text.replace(u'，', u',').split(u',')) {
-            const auto match = pattern.match(item.trimmed());
-            if (!match.hasMatch()) {
-                return std::nullopt;
-            }
-            result.append({ match.captured(1).toInt() * 60 + match.captured(2).toInt(),
-                            match.captured(3).toInt() * 60 + match.captured(4).toInt() });
-        }
-        return result;
-    }
-
     QWidget* createScheduleDetails(const WorkSchedule& schedule)
     {
         const auto timeRange = [](QTime start, QTime end) {
@@ -246,70 +225,20 @@ void TimeSettingDialog::calculateWorkTime() const
 
 void TimeSettingDialog::editDetails()
 {
-    QDialog dialog(this);
-    dialog.setWindowTitle(u"打卡分段、请假与备注"_s);
-    auto* form = new QFormLayout(&dialog);
-    auto* help = new QLabel(
-        u"首到、末离在上一页设置。离岗填写每次下班到再次上班的区间。\n"
-        u"按时间顺序用逗号分隔，如 10:00-10:30, 12:00-14:00。\n"
-        u"次日 01:00 写作 25:00。请假须在本日标准时段内。"_s);
-    help->setWordWrap(true);
-    form->addRow(help);
-    auto* gaps = new QLineEdit(AttendanceFormatter::ranges(m_details.gaps));
-    auto* leave = new QLineEdit(AttendanceFormatter::ranges(m_details.leave));
-    auto* note = new QLineEdit(m_details.note);
-    auto* tags = new QLineEdit(m_details.tags.join(u", "_s));
-    gaps->setObjectName(u"gaps"_s);
-    leave->setObjectName(u"leave"_s);
-    note->setObjectName(u"note"_s);
-    tags->setObjectName(u"tags"_s);
-    note->setMaxLength(500);
-    tags->setPlaceholderText(u"逗号分隔，最多 16 个，每个 32 字"_s);
-    form->addRow(u"离岗时段"_s, gaps);
-    form->addRow(u"部分请假"_s, leave);
-    form->addRow(u"当日备注"_s, note);
-    form->addRow(u"标签"_s, tags);
-    auto draft = record();
-    const bool marker = draft.state == RecordState::Marker;
-    gaps->setEnabled(!marker);
-    leave->setEnabled(!marker);
-    auto* error = new QLabel();
-    error->setWordWrap(true);
-    setTone(*error, u"warning");
-    form->addRow(error);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Ok)->setText(u"应用"_s);
-    buttons->button(QDialogButtonBox::Cancel)->setText(u"取消"_s);
-    form->addRow(buttons);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
-        const auto breaks = parseRanges(gaps->text());
-        const auto absences = parseRanges(leave->text());
-        if (!breaks || !absences) {
-            error->setText(u"请按 HH:mm-HH:mm 填写时段。"_s);
-            return;
-        }
-        DayDetails details { *breaks, *absences, note->text().trimmed() };
-        for (const auto& tag : tags->text().replace(u'，', u',').split(u',')) {
-            const auto name = tag.trimmed();
-            if (name.size() > 32) {
-                error->setText(u"每个标签不能超过 32 字。"_s);
-                return;
+    if (const auto draft = DaySegmentsDialog::edit(this, record())) {
+        const QSignalBlocker arrival(m_arrivalTimeEdit), departure(m_departureTimeEdit), next(m_nextDay);
+        if (draft->state != RecordState::Marker) {
+            m_arrivalTimeEdit->setTime(draft->arrivalTime);
+            if (draft->state == RecordState::Complete) {
+                m_departureTimeEdit->setTime(draft->departureTime);
+                m_nextDay->setChecked(draft->nextDay);
             }
-            if (!name.isEmpty() && !details.tags.contains(name)) {
-                details.tags << name;
-            }
+            m_details = draft->details;
         }
-        draft.details = details;
-        if (details.tags.size() > 16 || (!marker && !AttendanceRecords::validIntervals(draft))) {
-            error->setText(u"请检查标签数量及时间：每类最多 32 段且不能重叠；离岗须在打卡内，按全加班时不能请假。"_s);
-            return;
+        else {
+            m_details.note = draft->details.note;
+            m_details.tags = draft->details.tags;
         }
-        m_details = details;
-        dialog.accept();
-    });
-    dialog.resize(460, 320);
-    if (dialog.exec() == Accepted) {
         calculateWorkTime();
     }
 }

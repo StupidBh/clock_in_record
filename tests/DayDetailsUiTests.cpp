@@ -5,6 +5,8 @@
 #include "Settings/TimeSettingDialog.h"
 #include <QDialogButtonBox>
 #include <QLineEdit>
+#include <QTimeEdit>
+#include <QTabWidget>
 #include <QPushButton>
 
 using namespace UiTest;
@@ -33,9 +35,18 @@ namespace {
         dialog.show();
         QTimer::singleShot(0, &dialog, []() {
             auto* form = QApplication::activeModalWidget();
-            auto* gaps = form->findChild<QLineEdit*>(u"gaps"_s);
-            expectTrue("edit gaps", gaps->text() == u"12:00-14:00");
-            form->findChild<QLineEdit*>(u"leave"_s)->setText(u"11:30-14:30"_s);
+            const auto starts = form->findChildren<QTimeEdit*>(u"shiftStart"_s);
+            expectTrue("edit work rows",
+                       starts.size() == 2 && starts.last()->time() == QTime(14, 0) &&
+                           form->findChild<QTimeEdit*>(u"shiftEnd"_s)->time() == QTime(12, 0));
+            starts.last()->setTime(QTime(11, 0));
+            expectFalse("overlap disables apply",
+                        form->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled());
+            starts.last()->setTime(QTime(14, 0));
+            form->findChild<QTabWidget*>()->setCurrentIndex(1);
+            form->findChild<QPushButton*>(u"addLeave"_s)->click();
+            form->findChild<QTimeEdit*>(u"leaveStart"_s)->setTime(QTime(11, 30));
+            form->findChild<QTimeEdit*>(u"leaveEnd"_s)->setTime(QTime(14, 30));
             form->findChild<QLineEdit*>(u"note"_s)->setText(u"=test,\"A\""_s);
             form->findChild<QLineEdit*>(u"tags"_s)->setText(u"外出，会议,外出"_s);
             form->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();

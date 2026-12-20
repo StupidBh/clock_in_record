@@ -39,6 +39,7 @@ target_sources(attendance_core
         Widgets/src/BackupDialog.cpp
         Widgets/src/BatchEditDialog.cpp
         Widgets/src/CollapsibleGroupBox.cpp
+        Widgets/src/DaySegmentsDialog.cpp
         Widgets/src/MonthlyStatisticsPanel.cpp
         Widgets/src/PersonalDialog.cpp
         Widgets/src/PlanningDialog.cpp
@@ -67,6 +68,7 @@ target_sources(attendance_core
         Widgets/BackupDialog.h
         Widgets/BatchEditDialog.h
         Widgets/CollapsibleGroupBox.h
+        Widgets/DaySegmentsDialog.h
         Widgets/MonthlyStatisticsPanel.h
         Widgets/PersonalDialog.h
         Widgets/PlanningDialog.h
