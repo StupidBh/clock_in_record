@@ -32,12 +32,14 @@ target_sources(attendance_core
         Settings/src/BatchAttendance.cpp
         Settings/src/DetailCodec.cpp
         Settings/src/GlobalSettingsDialog.cpp
+        Settings/src/PersonalPlan.cpp
         Settings/src/TimeSettingDialog.cpp
         Widgets/src/AnnualStatisticsDialog.cpp
         Widgets/src/BackupDialog.cpp
         Widgets/src/BatchEditDialog.cpp
         Widgets/src/CollapsibleGroupBox.cpp
         Widgets/src/MonthlyStatisticsPanel.cpp
+        Widgets/src/PersonalDialog.cpp
         Widgets/src/ShiftWarnings.cpp
         Widgets/src/TodayAttendancePanel.cpp
         PUBLIC
@@ -56,12 +58,14 @@ target_sources(attendance_core
         Settings/BatchAttendance.h
         Settings/DetailCodec.h
         Settings/GlobalSettingsDialog.h
+        Settings/PersonalPlan.h
         Settings/TimeSettingDialog.h
         Widgets/AnnualStatisticsDialog.h
         Widgets/BackupDialog.h
         Widgets/BatchEditDialog.h
         Widgets/CollapsibleGroupBox.h
         Widgets/MonthlyStatisticsPanel.h
+        Widgets/PersonalDialog.h
         Widgets/ShiftWarnings.h
         Widgets/TodayAttendancePanel.h
 )

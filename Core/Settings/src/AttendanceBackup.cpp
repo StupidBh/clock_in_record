@@ -57,10 +57,13 @@ namespace {
                                          { u"allWorkIsOvertime"_s, record.allWorkIsOvertime } });
         }
         const auto& settings = data.settings;
+        const auto plan = legacy || settings.plan == PersonalPlan { } ? QJsonValue(QJsonValue::Undefined)
+                                                                      : QJsonValue(settings.plan.toJson());
         const QJsonObject global { { u"schedule"_s, encodeSchedule(settings.schedule) },
                                    { u"mealSubsidyEnabled"_s, settings.mealSubsidyEnabled },
                                    { u"overtimeOffsetsMissingWork"_s, settings.overtimeOffsetsMissingWork },
                                    { u"targetOvertimeMinutes"_s, settings.targetOvertimeMinutes },
+                                   { u"plan"_s, plan },
                                    { u"reminders"_s, data.reminders } };
         return { { u"backupVersion"_s, legacy ? 1 : 2 },
                  { u"storageVersion"_s, legacy ? 3 : AttendanceSettings::CurrentStorageVersion },
@@ -79,7 +82,7 @@ namespace {
     {
         const auto& settings = snapshot.settings;
         if (settings.requiresRepair || !WorkTimeCalculator::hasValidSchedule(settings.schedule) ||
-            settings.targetOvertimeMinutes < 0 || settings.targetOvertimeMinutes > 1440) {
+            !settings.plan.valid() || settings.targetOvertimeMinutes < 0 || settings.targetOvertimeMinutes > 1440) {
             return false;
         }
         for (const auto& [date, record] : snapshot.records.asKeyValueRange()) {
@@ -108,6 +111,13 @@ namespace {
         data.settings.overtimeOffsetsMissingWork = global[u"overtimeOffsetsMissingWork"_s].toBool();
         data.settings.targetOvertimeMinutes = global[u"targetOvertimeMinutes"_s].toInt();
         data.reminders = global[u"reminders"_s].toBool();
+        if (!legacy && global.contains(u"plan"_s)) {
+            const auto plan = PersonalPlan::fromJson(global[u"plan"_s].toObject());
+            if (!plan) {
+                return std::unexpected(u"无效的作息模板或调休流水。"_s);
+            }
+            data.settings.plan = *plan;
+        }
         const auto rows = root[u"records"_s].toArray();
         for (const auto& row : rows) {
             const auto item = row.toObject();

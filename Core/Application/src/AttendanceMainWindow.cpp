@@ -12,6 +12,7 @@
 #include "Widgets/AnnualStatisticsDialog.h"
 #include "Widgets/BackupDialog.h"
 #include "Widgets/BatchEditDialog.h"
+#include "Widgets/PersonalDialog.h"
 
 #include <QApplication>
 #include <QFileDialog>
@@ -19,6 +20,7 @@
 #include <QLabel>
 #include <QLocale>
 #include <QMap>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSaveFile>
@@ -166,6 +168,19 @@ void AttendanceMainWindow::setupUi()
     toolbar->setSpacing(Gap);
     toolbar->addWidget(titleLabel);
     toolbar->addStretch();
+    auto* tools = new QPushButton(u"工具"_s);
+    tools->setObjectName(u"attendanceTools"_s);
+    auto* menu = new QMenu(tools);
+    tools->setMenu(menu);
+    toolbar->addWidget(tools);
+    auto* personal = menu->addAction(u"作息模板与调休余额"_s);
+    personal->setObjectName(u"personalPlan"_s);
+    connect(personal, &QAction::triggered, this, [this]() {
+        if (PersonalDialog::open(this)) {
+            m_settings->reload();
+            reloadAttendance();
+        }
+    });
     auto* batch = new QPushButton(u"批量编辑"_s);
     setButtonIcon(*batch, u"calendar-range");
     batch->setObjectName(u"batchEdit"_s);

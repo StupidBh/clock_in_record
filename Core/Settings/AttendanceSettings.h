@@ -1,6 +1,7 @@
 #pragma once
 #include "Attendance/AttendanceTypes.h"
 #include "Attendance/AttendanceStatistics.h"
+#include "Settings/PersonalPlan.h"
 
 #include <QDate>
 #include <QDateTime>
@@ -21,6 +22,7 @@ namespace AttendanceSettings {
         bool overtimeOffsetsMissingWork = false;
         int targetOvertimeMinutes = 150;
         bool requiresRepair = false;
+        PersonalPlan plan;
 
         bool operator==(const GlobalSettings&) const = default;
 

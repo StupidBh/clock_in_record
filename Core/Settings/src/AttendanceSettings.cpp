@@ -256,6 +256,15 @@ namespace {
         if (!targetOk || globalSettings.targetOvertimeMinutes < 0 || globalSettings.targetOvertimeMinutes > 24 * 60) {
             return std::nullopt;
         }
+        const auto payload = settings.value(groupKey(storedGroup, "plan"_L1));
+        const auto extended = settings.value(groupKey(storedGroup, "extended"_L1));
+        if (extended.isValid() || payload.isValid()) {
+            const auto plan = PersonalPlan::fromJson(QJsonDocument::fromJson(payload.toByteArray()).object());
+            if (parseBool(extended) != true || !plan) {
+                return std::nullopt;
+            }
+            globalSettings.plan = *plan;
+        }
         return globalSettings;
     }
 
@@ -415,10 +424,15 @@ namespace AttendanceSettings {
     bool saveGlobalSettings(QSettings& settings, const GlobalSettings& globalSettings)
     {
         if (hasNewerStorageVersion(settings) || !WorkTimeCalculator::hasValidSchedule(globalSettings.schedule) ||
-            globalSettings.targetOvertimeMinutes < 0 || globalSettings.targetOvertimeMinutes > 24 * 60) {
+            !globalSettings.plan.valid() || globalSettings.targetOvertimeMinutes < 0 ||
+            globalSettings.targetOvertimeMinutes > 24 * 60) {
             return false;
         }
 
+        const bool extended = globalSettings.plan != PersonalPlan { };
+        if (extended && !migrateLegacyRecords(settings, loadGlobalSettings(settings).schedule)) {
+            return false;
+        }
         const QString settingsGroup = u"settings"_s;
         const int targetSlot = writableSlot(settings, settingsGroup, loadGlobalSlot);
         const QString targetGroup = slotGroup(settingsGroup, targetSlot);
@@ -428,6 +442,11 @@ namespace AttendanceSettings {
         settings.setValue(groupKey(targetGroup, "overtimeOffsetsMissingWork"_L1),
                           globalSettings.overtimeOffsetsMissingWork);
         settings.setValue(groupKey(targetGroup, "targetOvertimeMinutes"_L1), globalSettings.targetOvertimeMinutes);
+        if (extended) {
+            settings.setValue(groupKey(targetGroup, "extended"_L1), true);
+            settings.setValue(groupKey(targetGroup, "plan"_L1),
+                              QJsonDocument(globalSettings.plan.toJson()).toJson(QJsonDocument::Compact));
+        }
         settings.setValue(completionKey(targetGroup), true);
         if (!syncSuccessfully(settings) || !loadGlobalSlot(settings, settingsGroup, targetSlot)) {
             return false;

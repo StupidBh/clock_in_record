@@ -90,8 +90,9 @@ TimeSettingDialog::TimeSettingDialog(const QDate& date,
                                      QWidget* parent) :
     QDialog(parent),
     m_date(date),
+    m_rules(globalSettings.monthlyRules()),
     m_schedule(globalSettings.schedule),
-    m_rules(globalSettings.monthlyRules())
+    m_templates(globalSettings.plan.templates)
 {
     setWindowTitle(u"考勤记录 - %1"_s.arg(date.toString(u"yyyy-MM-dd"_s)));
     setModal(true);
@@ -580,7 +581,27 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
         m_original = *storedRecord;
     }
     m_schedule = AttendanceRecords::scheduleForPunch(loadedRecord, m_schedule);
-    resultLayout.addWidget(createScheduleDetails(m_schedule));
+    auto* details = createScheduleDetails(m_schedule);
+    if (!m_templates.isEmpty()) {
+        auto* templates = new QComboBox();
+        templates->setObjectName(u"dayTemplate"_s);
+        templates->addItem(u"原作息（仅切换本日作息，不改打卡）"_s);
+        templates->addItems(m_templates.keys());
+        resultLayout.addWidget(templates);
+        const auto apply = [this, templates, &resultLayout, details, original = m_schedule](int i) mutable {
+            m_schedule = i ? m_templates.value(templates->currentText()) : original;
+            auto* replacement = createScheduleDetails(m_schedule);
+            delete resultLayout.replaceWidget(details, replacement);
+            delete details;
+            details = replacement;
+            calculateWorkTime();
+        };
+        connect(templates, &QComboBox::currentIndexChanged, this, apply);
+        connect(m_state, &QComboBox::currentIndexChanged, templates, [templates](int index) {
+            templates->setEnabled(index != static_cast<int>(RecordState::Marker));
+        });
+    }
+    resultLayout.addWidget(details);
 
     m_dayType->setCurrentIndex(static_cast<int>(loadedRecord.dayType));
     m_state->setCurrentIndex(static_cast<int>(loadedRecord.state));

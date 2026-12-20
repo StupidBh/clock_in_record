@@ -58,4 +58,5 @@ private:
     QPushButton* m_deleteButton = nullptr;
     QPushButton* m_saveButton = nullptr;
     WorkSchedule m_schedule;
+    QMap<QString, WorkSchedule> m_templates;
 };

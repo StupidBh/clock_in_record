@@ -41,7 +41,8 @@ namespace {
             range(schedule.workStartTime, schedule.workEndTime),
             range(schedule.lunchBreakStart, schedule.lunchBreakEnd),
             range(schedule.dinnerBreakStart, schedule.dinnerBreakEnd),
-            schedule.mealSubsidyTime.toString(u"HH:mm"_s));
+            schedule.mealSubsidyTime.toString(u"HH:mm"_s) + u'\n' +
+                AttendanceFormatter::dayDetails(record.details).join(u'\n'));
     }
 
     bool chooseRestore(QWidget* parent,
@@ -115,7 +116,7 @@ namespace {
             }
             plan = preview(local, incoming, options);
             auto note = options.mode == Mode::Full
-                            ? u"完整恢复会删除备份中不存在的日期，并替换全局设置和托盘提醒。"_s
+                            ? u"完整恢复会删除备份中不存在的日期，并替换全局设置、模板、调休流水和托盘提醒。"_s
                             : u"保留本机设置。仅勾选的冲突日期或指定范围内的同日记录会被覆盖。"_s;
             if (!plan.overlaps.isEmpty()) {
                 note += u'\n' + ShiftWarnings::summary(plan.overlaps);
