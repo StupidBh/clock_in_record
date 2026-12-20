@@ -2,6 +2,7 @@
 #include "Settings/AttendanceSettings.h"
 #include "Settings/BatchAttendance.h"
 #include "Attendance/AttendanceFormatter.h"
+#include "Widgets/ShiftWarnings.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateEdit>
@@ -23,9 +24,10 @@ namespace {
         return record.arrivalTime.toString(u"HH:mm"_s) + u" – " + AttendanceFormatter::departureText(record);
     }
 
-    bool confirm(QWidget* parent, const BatchAttendance::Plan& changes, bool undo, QDate today)
+    bool confirm(QWidget* parent, const QSettings& store, const BatchAttendance::Plan& changes, bool undo, QDate today)
     {
         QStringList details;
+        QMap<QDate, AttendanceRecord> proposed;
         int past = 0, current = 0, future = 0;
         for (const auto& [date, change] : changes.asKeyValueRange()) {
             if (date < today) {
@@ -37,6 +39,13 @@ namespace {
             else {
                 ++future;
             }
+            if (!undo) {
+                proposed.insert(date, change.after);
+            }
+            else if (change.before &&
+                     AttendanceSettings::loadRecord(store, date, change.after.schedule) == change.after) {
+                proposed.insert(date, *change.before);
+            }
             const auto before = change.before ? describe(*change.before) : u"空白"_s;
             const auto after = describe(change.after);
             details << u"%1   %2 → %3"_s.arg(date.toString(Qt::ISODate), undo ? after : before, undo ? before : after);
@@ -45,6 +54,10 @@ namespace {
             u"共 %1 天（历史 %2 天，今天 %3 天，未来 %4 天）"_s.arg(changes.size()).arg(past).arg(current).arg(future);
         if (!undo && current + future && changes.first().after.state == RecordState::Complete) {
             message += u"\n今天或未来的完整记录会提前计入统计，届时不能直接打卡。";
+        }
+        const auto overlaps = AttendanceSettings::overlapsForChanges(store, proposed);
+        if (!overlaps.isEmpty()) {
+            message += u'\n' + ShiftWarnings::summary(overlaps);
         }
         message += u"\n\n" + details.first();
         if (details.size() > 1) {
@@ -130,10 +143,10 @@ bool BatchEditDialog::open(QWidget* parent, QDate month, const WorkSchedule& sch
         undo->setObjectName(u"undoBatch"_s);
         form->addRow(undo);
         QObject::connect(undo, &QPushButton::clicked, &dialog, [&]() {
-            if (!confirm(&dialog, batch.latest(), true, QDate::currentDate())) {
+            QSettings store;
+            if (!confirm(&dialog, store, batch.latest(), true, QDate::currentDate())) {
                 return;
             }
-            QSettings store;
             const auto result = batch.undo(store);
             QStringList messages;
             if (result.failed.isValid()) {
@@ -169,7 +182,7 @@ bool BatchEditDialog::open(QWidget* parent, QDate month, const WorkSchedule& sch
                                      changes ? u"没有符合条件的变更。默认跳过今天及未来的打卡。"_s : changes.error());
             return;
         }
-        if (!confirm(&dialog, *changes, false, today)) {
+        if (!confirm(&dialog, store, *changes, false, today)) {
             return;
         }
         const auto result = batch.apply(store, *changes);

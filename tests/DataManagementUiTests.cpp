@@ -40,6 +40,11 @@ namespace {
             dialog->close();
         });
         batch->click();
+        AttendanceRecord night;
+        night.arrivalTime = QTime(22, 0);
+        night.departureTime = QTime(10, 0);
+        night.nextDay = true;
+        expectTrue("seed January night", AttendanceSettings::saveRecord(store, QDate(2024, 1, 31), night));
         window.findChild<CustomCalendarWidget*>()->setCurrentPage(2024, 2);
         QApplication::processEvents();
         for (int step = 0; step < 2; ++step) {
@@ -51,6 +56,8 @@ namespace {
                                box && box->defaultButton() == box->button(QMessageBox::No) &&
                                    box->detailedText().contains(u"2024-02-29") &&
                                    box->detailedText().contains(u"空白"));
+                    expectTrue("batch checks adjacent month, undo removes the overlap",
+                               box && box->text().contains(u"班次重叠 1小时") == (step == 0));
                     if (box) {
                         box->button(QMessageBox::Yes)->click();
                     }
