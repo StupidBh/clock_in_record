@@ -4,6 +4,7 @@
 #include "Attendance/WorkTimeCalculator.h"
 #include "Settings/AttendanceSettings.h"
 #include "Widgets/CollapsibleGroupBox.h"
+#include "Widgets/ShiftWarnings.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -252,7 +253,12 @@ void TimeSettingDialog::saveAndClose()
         return;
     }
 
-    if (!saveRecord()) {
+    QSettings settings;
+    const auto overlaps = AttendanceSettings::overlapsForChanges(settings, { { m_date, currentRecord } });
+    if (!ShiftWarnings::confirm(this, overlaps)) {
+        return;
+    }
+    if (!AttendanceSettings::saveRecord(settings, m_date, currentRecord)) {
         QMessageBox::warning(this, u"保存失败"_s, u"考勤记录无法保存，请检查设置存储权限。"_s);
         return;
     }
@@ -477,10 +483,4 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
     m_arrivalTimeEdit->setTime(loadedRecord.arrivalTime);
     m_departureTimeEdit->setTime(loadedRecord.departureTime);
     calculateWorkTime();
-}
-
-bool TimeSettingDialog::saveRecord() const
-{
-    QSettings settings;
-    return AttendanceSettings::saveRecord(settings, m_date, record());
 }

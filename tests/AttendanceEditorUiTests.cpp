@@ -326,6 +326,42 @@ namespace {
         store.clear();
     }
 
+    void testOverlapConfirmation()
+    {
+        QSettings store;
+        store.clear();
+        const QDate date(2024, 3, 1);
+        AttendanceRecord night;
+        night.arrivalTime = QTime(22, 0);
+        night.departureTime = QTime(10, 0);
+        night.nextDay = true;
+        expectTrue("seed previous night", AttendanceSettings::saveRecord(store, date.addDays(-1), night));
+        TimeSettingDialog editor(date);
+        editor.show();
+        for (const auto choice : { QMessageBox::Cancel, QMessageBox::Yes }) {
+            bool prompted = false;
+            QTimer::singleShot(0, &editor, [&]() {
+                auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+                if (box) {
+                    prompted = box->text().contains(u"2024-02-29") && box->text().contains(u"班次重叠 1小时") &&
+                               box->defaultButton() == box->button(QMessageBox::Cancel);
+                    if (auto* button = box->button(choice)) {
+                        button->click();
+                    }
+                    else {
+                        box->reject();
+                    }
+                }
+            });
+            editor.findChild<QPushButton*>(u"primaryButton"_s)->click();
+            expectTrue("overlap warning defaults to cancel", prompted);
+            expectTrue("only explicit approval writes the overlapping day",
+                       AttendanceSettings::hasRecord(store, date) == (choice == QMessageBox::Yes));
+        }
+        expectTrue("previous shift untouched", AttendanceSettings::loadRecord(store, date.addDays(-1), { }) == night);
+        store.clear();
+    }
+
     void testLeaveRoundTrip()
     {
         QSettings settings;
@@ -377,5 +413,6 @@ int main(int argc, char* argv[])
                  testTimeRangeFeedback,
                  testWeekendOption,
                  testClearDeparture,
+                 testOverlapConfirmation,
                  testLeaveRoundTrip });
 }

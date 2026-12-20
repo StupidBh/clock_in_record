@@ -31,7 +31,6 @@ private slots:
 private:
     void setupUi();
     void loadRecord(QVBoxLayout& resultLayout);
-    [[nodiscard]] bool saveRecord() const;
 
     QDate m_date;
     QComboBox* m_dayType = nullptr;
