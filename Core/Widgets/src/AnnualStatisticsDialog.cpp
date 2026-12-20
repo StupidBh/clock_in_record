@@ -1,4 +1,5 @@
 #include "Widgets/AnnualStatisticsDialog.h"
+#include "Widgets/ReportCharts.h"
 #include "Application/Theme.h"
 #include "Attendance/AttendanceStatistics.h"
 #include "Attendance/AttendanceFormatter.h"
@@ -149,6 +150,12 @@ void AnnualStatisticsDialog::showYear(QWidget* parent, int year, const Attendanc
     auto* hint = new QLabel(u"趋势条按列缩放"_s);
     hint->setProperty("role", u"hint"_s);
     header->addWidget(hint);
+    auto* charts = new QPushButton(u"图表与热力图"_s);
+    charts->setObjectName(u"yearCharts"_s);
+    header->addWidget(charts);
+    QObject::connect(charts, &QPushButton::clicked, &dialog, [&] {
+        ReportCharts::open(&dialog, QDate(selector->value(), 1, 1), settings, true);
+    });
     auto* trends = new QPushButton(u"趋势对比"_s);
     trends->setObjectName(u"comparePeriods"_s);
     header->addWidget(trends);

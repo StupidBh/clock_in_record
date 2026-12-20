@@ -44,6 +44,7 @@ target_sources(attendance_core
         Widgets/src/PersonalDialog.cpp
         Widgets/src/PlanningDialog.cpp
         Widgets/src/RecordSearch.cpp
+        Widgets/src/ReportCharts.cpp
         Widgets/src/ShiftWarnings.cpp
         Widgets/src/TodayAttendancePanel.cpp
         Widgets/src/WorkPolicyDialog.cpp
@@ -75,6 +76,7 @@ target_sources(attendance_core
         Widgets/PersonalDialog.h
         Widgets/PlanningDialog.h
         Widgets/RecordSearch.h
+        Widgets/ReportCharts.h
         Widgets/ShiftWarnings.h
         Widgets/TodayAttendancePanel.h
         Widgets/WorkPolicyDialog.h

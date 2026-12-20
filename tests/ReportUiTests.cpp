@@ -402,6 +402,26 @@ namespace {
                            trend(2, 7)->maximum() > 0);
             year->setValue(2024);
             expectTrue("annual trends restore after year switch", trend(2, 7)->value() == 150);
+            QTimer::singleShot(0, dialog, [] {
+                auto* d = QApplication::activeModalWidget();
+                d->resize(570, 370);
+                auto* mode = d->findChild<QComboBox*>(u"chartMode"_s);
+                auto* summary = d->findChild<QLabel*>(u"chartSummary"_s);
+                expectTrue("year comparison", mode->currentIndex() == 1 && summary->text().contains(u"2023"));
+                mode->setCurrentIndex(2);
+                auto* chart = d->findChild<QWidget*>(u"reportPlot"_s);
+                const auto heat = chart->grab().toImage();
+                expectTrue("heatmap covers leap year", summary->text().contains(u"366"));
+                mode->setCurrentIndex(0);
+                d->findChild<QComboBox*>(u"chartMonth"_s)->setCurrentIndex(1);
+                expectTrue("month compares previous year and renders",
+                           summary->text().contains(u"2023-02") && chart->grab().toImage() != heat);
+                d->findChild<QComboBox*>(u"chartMonth"_s)->setCurrentIndex(0);
+                d->findChild<QComboBox*>(u"chartBaseline"_s)->setCurrentIndex(1);
+                expectTrue("January compares December", summary->text().contains(u"2023-12"));
+                d->close();
+            });
+            dialog->findChild<QPushButton*>(u"yearCharts"_s)->click();
             QTimer::singleShot(0, dialog, []() {
                 auto* compare = QApplication::activeModalWidget();
                 compare->resize(530, 370);
