@@ -3,6 +3,8 @@
 #include "Settings/AttendanceSettings.h"
 
 #include <QApplication>
+#include "Settings/GlobalSettingsDialog.h"
+#include <QDoubleSpinBox>
 #include <QCheckBox>
 #include <QEventLoop>
 #include <QLabel>
@@ -309,10 +311,21 @@ namespace {
         expectTrue("unfinished slot is not a valid record or blank day",
                    loadRecord(store, date, { }) == std::unexpected(RecordReadError::Corrupt));
         store.clear();
+        store.setValue(group + u"/slots/0/details", u"orphan"_s);
+        expectTrue("orphaned slot prevents overwriting",
+                   !punchIn(store, { date, QTime(9, 0) }, { }) && !AttendanceBackup::capture(store) &&
+                       store.value(group + u"/slots/0/details").toString() == u"orphan");
+        store.clear();
         GlobalSettings rules;
         rules.targetOvertimeMinutes = 75;
+        rules.schedule.workStartTime = QTime(8, 0);
+        rules.plan.ledger.append({ date, 90, u"期初"_s });
+        rules.plan.templates.insert(u"早班"_s, WorkSchedule { });
         expectTrue("seed global slots", saveGlobalSettings(store, rules) && saveGlobalSettings(store, { }));
         store.remove(u"settings/activeSlot"_s);
+        store.remove(u"metadata/storageVersion"_s);
+        store.setValue(group + u"/arrival", u"08:00"_s);
+        store.setValue(group + u"/departure", u"18:00"_s);
         store.sync();
         {
             AttendanceMainWindow window;
@@ -320,11 +333,37 @@ namespace {
                        loadGlobalSettings(reopened).requiresRepair && !reopened.contains(u"settings/activeSlot"_s) &&
                            reopened.value(u"settings/slots/0/targetOvertimeMinutes"_s).toInt() == 75);
         }
+        expectTrue("ambiguous settings defer legacy snapshots",
+                   !migrateLegacyRecords(store, { }) && !store.contains(selector));
+        GlobalSettingsDialog dialog;
+        dialog.findChild<QDoubleSpinBox*>()->setValue(1.5);
+        dialog.accept();
+        QTemporaryDir directory;
+        const auto file = directory.filePath(u"original.ini"_s);
+        expectTrue("unresolved settings never auto-save",
+                   !saveGlobalSettings(store, { }) && recoveryChoices(store).value(0) == rules &&
+                       !store.contains(u"settings/activeSlot"_s));
+        expectTrue("explicit choice preserves plan and raw copy",
+                   directory.isValid() && recoverSettings(store, 0, file) && loadGlobalSettings(reopened) == rules &&
+                       QSettings(file, QSettings::IniFormat).contains(u"settings/slots/0/plan"_s));
+        dialog.reload();
+        const auto migrated = loadRecord(reopened, date, { });
+        expectTrue("legacy migration after explicit choice uses recovered schedule",
+                   store.contains(selector) && migrated && migrated->schedule == rules.schedule);
+        store.remove(u"settings/activeSlot"_s);
         store.remove(u"settings/slots/1"_s);
         {
             AttendanceMainWindow window;
             expectTrue("unambiguous settings repaired", loadGlobalSettings(reopened) == rules);
         }
+        store.clear();
+        store.setValue(u"settings/slots/0/plan"_s, u"broken"_s);
+        const auto resetFile = directory.filePath(u"reset.ini"_s);
+        expectTrue("only unreadable settings allow reset after safety copy",
+                   !recoverSettings(store, -1, file) && recoverSettings(store, -1, resetFile) &&
+                       loadGlobalSettings(reopened) == GlobalSettings { } &&
+                       QSettings(resetFile, QSettings::IniFormat).value(u"settings/slots/0/plan"_s).toString() ==
+                           u"broken");
         store.clear();
     }
 

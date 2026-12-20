@@ -4,6 +4,11 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QDir>
+#include <QJsonDocument>
+#include <QMessageBox>
+#include <QStandardPaths>
+#include <QUuid>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QLabel>
@@ -84,11 +89,6 @@ GlobalSettingsDialog::GlobalSettingsDialog(QWidget* parent) :
     connect(m_saveTimer, &QTimer::timeout, this, &GlobalSettingsDialog::save);
     connect(this, &QDialog::finished, this, &GlobalSettingsDialog::finishEditing);
     load();
-    QSettings storage;
-    if (!AttendanceSettings::migrateLegacyRecords(storage, m_settings.schedule)) {
-        m_storageError = u"历史考勤记录无法完成迁移，请检查设置存储权限。"_s;
-        showStatus({ }, m_storageError);
-    }
 }
 
 GlobalSettingsDialog::~GlobalSettingsDialog()
@@ -198,6 +198,10 @@ void GlobalSettingsDialog::setupUi()
     m_error->setObjectName(u"settingsErrorLabel"_s);
     m_error->setWordWrap(true);
     footer->addWidget(m_error, 1);
+    m_repair = new QPushButton(u"修复…"_s);
+    m_repair->setObjectName(u"recoverSettings"_s);
+    footer->addWidget(m_repair);
+    connect(m_repair, &QPushButton::clicked, this, &GlobalSettingsDialog::recover);
     auto* close = new QPushButton(u"关闭"_s);
     footer->addWidget(close);
     layout->addLayout(footer);
@@ -223,19 +227,81 @@ void GlobalSettingsDialog::load()
     m_targetHours->setValue(m_settings.targetOvertimeMinutes / 60.0);
     m_loading = false;
     m_invalid = !validate(schedule);
-    if (m_settings.requiresRepair) {
-        if (AttendanceSettings::canAutoRepairGlobalSettings(storage)) {
+    const bool locked = m_settings.requiresRepair && !AttendanceSettings::canAutoRepairGlobalSettings(storage);
+    m_repair->setVisible(locked);
+    findChild<QScrollArea*>(u"globalSettingsScrollArea"_s)->setEnabled(!locked);
+    if (locked) {
+        m_storageError = u"设置副本异常，暂停保存。请先选择修复。"_s;
+    }
+    else {
+        if (m_settings.requiresRepair) {
             save();
-            return;
         }
-        m_storageError = u"无法确定原设置，暂用默认值。请核对并修改设置后保存。"_s;
+        // Never freeze an arbitrary fallback schedule into legacy punches while the selector is ambiguous.
+        if (!m_settings.requiresRepair && !AttendanceSettings::migrateLegacyRecords(storage, m_settings.schedule)) {
+            m_storageError = u"历史考勤记录无法完成迁移，请检查设置存储权限。"_s;
+        }
     }
     showStatus(u"设置自动保存"_s, m_storageError);
 }
 
+void GlobalSettingsDialog::recover()
+{
+    QSettings store;
+    const auto choices = AttendanceSettings::recoveryChoices(store);
+    QMessageBox box(QMessageBox::Warning,
+                    u"修复全局设置"_s,
+                    u"将原始设置另存为本机未加密 INI 文件后再修复。请选择要保留的整份设置（含个人计划）。"_s,
+                    QMessageBox::Cancel,
+                    this);
+    QMap<QAbstractButton*, int> buttons;
+    for (const auto& [index, option] : choices.asKeyValueRange()) {
+        auto* button = box.addButton(u"采用副本 %1"_s.arg(index + 1), QMessageBox::ActionRole);
+        buttons.insert(button, index);
+        box.setInformativeText(box.informativeText() +
+                               u"副本 %1：%2–%3，目标 %4 分钟，%5 个模板、%6 笔调休\n"_s.arg(index + 1)
+                                   .arg(option.schedule.workStartTime.toString(u"HH:mm"_s),
+                                        option.schedule.workEndTime.toString(u"HH:mm"_s))
+                                   .arg(option.targetOvertimeMinutes)
+                                   .arg(option.plan.templates.size())
+                                   .arg(option.plan.ledger.size()));
+        const auto& s = option.schedule;
+        box.setDetailedText(
+            box.detailedText() +
+            u"副本 %1：午休 %2–%3，晚休 %4–%5，餐补 %6，抵扣 %7\n个人计划（含费率，金额单位：分）\n"_s.arg(index + 1)
+                .arg(s.lunchBreakStart.toString(u"HH:mm"_s),
+                     s.lunchBreakEnd.toString(u"HH:mm"_s),
+                     s.dinnerBreakStart.toString(u"HH:mm"_s),
+                     s.dinnerBreakEnd.toString(u"HH:mm"_s),
+                     option.mealSubsidyEnabled ? s.mealSubsidyTime.toString(u"HH:mm"_s) : u"关"_s,
+                     option.overtimeOffsetsMissingWork ? u"开"_s : u"关"_s) +
+            QString::fromUtf8(QJsonDocument(option.plan.toJson()).toJson()));
+    }
+    if (choices.isEmpty()) {
+        buttons.insert(box.addButton(u"无可用副本，重置全部设置及个人计划"_s, QMessageBox::DestructiveRole), -1);
+    }
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+    if (!buttons.contains(box.clickedButton())) {
+        return;
+    }
+    const auto root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const auto folder = QDir(root).filePath(u"Backups"_s);
+    const auto file =
+        QDir(folder).filePath(u"settings-"_s + QUuid::createUuid().toString(QUuid::WithoutBraces) + u".ini");
+    if (root.isEmpty() || !QDir().mkpath(folder) || AttendanceSettings::recoveryChoices(store) != choices ||
+        !AttendanceSettings::recoverSettings(store, buttons.value(box.clickedButton()), file)) {
+        QMessageBox::warning(this, u"修复失败"_s, u"请检查存储权限或重新打开设置。"_s);
+        return;
+    }
+    reload();
+    emit settingsChanged();
+    QMessageBox::information(this, u"修复完成"_s, u"原始设置已留存：\n"_s + file);
+}
+
 void GlobalSettingsDialog::onEdited()
 {
-    if (m_loading) {
+    if (m_loading || !m_repair->isHidden()) {
         return;
     }
     const WorkSchedule schedule { m_work.start->time(), m_work.end->time(),     m_lunch.start->time(),

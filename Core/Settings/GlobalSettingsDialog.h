@@ -34,6 +34,7 @@ private:
 
     void setupUi();
     void load();
+    void recover();
     void onEdited();
     bool validate(const WorkSchedule& schedule);
     void showStatus(const QString& status, const QString& error = { });
@@ -50,6 +51,7 @@ private:
     QDoubleSpinBox* m_targetHours = nullptr;
     QLabel* m_status = nullptr;
     QLabel* m_error = nullptr;
+    QPushButton* m_repair = nullptr;
     QTimer* m_saveTimer = nullptr;
     QString m_storageError;
     bool m_loading = false;

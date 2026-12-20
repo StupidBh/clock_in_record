@@ -35,6 +35,8 @@ namespace AttendanceSettings {
     [[nodiscard]] bool hasNewerStorageVersion(const QSettings& settings);
     [[nodiscard]] GlobalSettings loadGlobalSettings(const QSettings& settings);
     [[nodiscard]] bool canAutoRepairGlobalSettings(const QSettings& settings);
+    [[nodiscard]] QMap<int, GlobalSettings> recoveryChoices(const QSettings& settings);
+    [[nodiscard]] bool recoverSettings(QSettings& settings, int selected, const QString& safetyFile);
     [[nodiscard]] bool saveGlobalSettings(QSettings& settings, const GlobalSettings& globalSettings);
 
     enum class RecordReadError

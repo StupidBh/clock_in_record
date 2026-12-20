@@ -2,6 +2,7 @@
 #include "Attendance/WorkTimeCalculator.h"
 #include "Settings/DetailCodec.h"
 #include <QJsonDocument>
+#include <QFile>
 
 #include <QLatin1StringView>
 
@@ -130,11 +131,13 @@ namespace {
         if (settings.contains(activeSlotKey(group))) {
             return true;
         }
-        // A lost selector must not turn a snapshot into a blank date or revive stale legacy fields.
-        for (int index = 0; index < SlotCount; ++index) {
-            const auto slot = slotGroup(group, index);
-            if (settings.contains(completionKey(slot)) || settings.contains(groupKey(slot, "workStart"_L1)) ||
-                settings.contains(groupKey(slot, "needAverageCal"_L1))) {
+        // Even a single orphaned payload must prevent a punch from overwriting the slot.
+        if (!settings.childGroups().contains(group, Qt::CaseInsensitive)) {
+            return false;
+        }
+        const auto prefix = groupKey(group, SlotsGroup) + u'/';
+        for (const auto& key : settings.allKeys()) {
+            if (key.startsWith(prefix, Qt::CaseInsensitive)) {
                 return true;
             }
         }
@@ -421,11 +424,51 @@ namespace AttendanceSettings {
                findReadableSlot(settings, group, readActiveSlot(settings, group), loadGlobalSlot).has_value();
     }
 
+    QMap<int, GlobalSettings> recoveryChoices(const QSettings& settings)
+    {
+        QMap<int, GlobalSettings> choices;
+        for (int slot = 0; slot < SlotCount; ++slot) {
+            if (auto candidate = loadGlobalSlot(settings, u"settings"_s, slot)) {
+                choices.insert(slot, *candidate);
+            }
+        }
+        return choices;
+    }
+
+    bool recoverSettings(QSettings& settings, int selected, const QString& safetyFile)
+    {
+        settings.sync();
+        if (settings.status() != QSettings::NoError || hasNewerStorageVersion(settings) ||
+            canAutoRepairGlobalSettings(settings) || safetyFile.isEmpty() || QFile::exists(safetyFile)) {
+            return false;
+        }
+        const auto choices = recoveryChoices(settings);
+        if (!choices.contains(selected) && !(choices.isEmpty() && selected == -1)) {
+            return false;
+        }
+        QSettings copy(safetyFile, QSettings::IniFormat);
+        for (const auto& key : settings.allKeys()) {
+            if (key.startsWith(u"settings/", Qt::CaseInsensitive)) {
+                copy.setValue(key, settings.value(key));
+            }
+        }
+        if (!syncSuccessfully(copy) || copy.allKeys().isEmpty() || settings.status() != QSettings::NoError) {
+            return false;
+        }
+        if (selected == -1) {
+            settings.remove(u"settings"_s);
+        }
+        else {
+            settings.setValue(activeSlotKey(u"settings"_s), selected);
+        }
+        return syncSuccessfully(settings) && loadGlobalSettings(settings) == choices.value(selected);
+    }
+
     bool saveGlobalSettings(QSettings& settings, const GlobalSettings& globalSettings)
     {
-        if (hasNewerStorageVersion(settings) || !WorkTimeCalculator::hasValidSchedule(globalSettings.schedule) ||
-            !globalSettings.plan.valid() || globalSettings.targetOvertimeMinutes < 0 ||
-            globalSettings.targetOvertimeMinutes > 24 * 60) {
+        if (hasNewerStorageVersion(settings) || !canAutoRepairGlobalSettings(settings) ||
+            !WorkTimeCalculator::hasValidSchedule(globalSettings.schedule) || !globalSettings.plan.valid() ||
+            globalSettings.targetOvertimeMinutes < 0 || globalSettings.targetOvertimeMinutes > 24 * 60) {
             return false;
         }
 
@@ -460,8 +503,10 @@ namespace AttendanceSettings {
         loadRange(const QSettings& settings, QDate first, QDate last, const WorkSchedule& fallback, QDate exclude)
     {
         RecordRange range;
+        const auto groups = settings.childGroups();
+        const QSet<QString> present(groups.cbegin(), groups.cend());
         for (auto date = first; date.isValid() && date <= last; date = date.addDays(1)) {
-            if (date == exclude) {
+            if (date == exclude || !present.contains(recordGroup(date))) {
                 continue;
             }
             const auto record = loadRecord(settings, date, fallback);
@@ -646,6 +691,10 @@ namespace AttendanceSettings {
             // Existing slots need no rewrite; v4 adds optional, explicitly marked detail blocks.
             settings.setValue(StorageVersionKey, CurrentStorageVersion);
             return syncSuccessfully(settings);
+        }
+
+        if (!canAutoRepairGlobalSettings(settings)) {
+            return false;
         }
 
         struct StagedRecord
