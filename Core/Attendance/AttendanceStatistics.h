@@ -20,6 +20,7 @@ struct MonthlyStatistics
     int actualWorkMinutes = 0;
     int offsetMinutes = 0;
     int pendingDays = 0;
+    int unreadableDays = 0;
 
     [[nodiscard]] std::optional<double> averageOvertimeMinutes() const;
     [[nodiscard]] int targetDifference(int targetMinutesPerDay) const;
@@ -104,6 +105,7 @@ namespace AttendanceStatistics {
                                                    const QMap<QDate, AttendanceRecord>& visibleRecords,
                                                    const QSet<QDate>& corruptDates,
                                                    MonthlyRules rules);
+    [[nodiscard]] MonthlyStatistics sumMonths(std::span<const MonthlyStatistics> months);
     [[nodiscard]] AnnualStatistics buildAnnualReport(int year,
                                                      const QMap<QDate, AttendanceRecord>& records,
                                                      const QSet<QDate>& corruptDates,

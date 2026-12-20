@@ -109,6 +109,9 @@ namespace {
                                                                     records,
                                                                     { QDate(2024, 2, 2), QDate(2025, 1, 1) },
                                                                     { .offsetEnabled = true });
+        const auto quarter = AttendanceStatistics::sumMonths(std::span(report.months).first(3));
+        expect(quarter.overtimeMinutes == 60 && quarter.missingWorkMinutes == 60 && quarter.unreadableDays == 1,
+               "quarter preserves monthly settlement and corrupt days");
         const auto& total = report.totals;
         expect(total.overtimeMinutes == 60 && total.missingWorkMinutes == 60 && total.offsetMinutes == 60 &&
                    report.months[2].overtimeMinutes == 0,

@@ -258,6 +258,7 @@ namespace AttendanceStatistics {
             const QDate date(month.year(), month.month(), day);
             if (corruptDates.contains(date)) {
                 report.days.insert(date, std::nullopt);
+                ++report.totals.unreadableDays;
             }
             else if (const auto it = visibleRecords.constFind(date); it != visibleRecords.cend()) {
                 report.days.insert(date, summarizeDay(it.value(), rules.mealEnabled, report.totals));
@@ -267,23 +268,12 @@ namespace AttendanceStatistics {
         return report;
     }
 
-    AnnualStatistics buildAnnualReport(int year,
-                                       const QMap<QDate, AttendanceRecord>& records,
-                                       const QSet<QDate>& corruptDates,
-                                       MonthlyRules rules)
+    MonthlyStatistics sumMonths(std::span<const MonthlyStatistics> months)
     {
-        AnnualStatistics result;
-        auto& total = result.totals;
-        for (int month = 1; month <= 12; ++month) {
-            const auto report = buildMonthlyReport(QDate(year, month, 1), records, corruptDates, rules);
-            const auto& stats = report.totals;
-            result.months[month - 1] = stats;
-            for (const auto& day : report.days) {
-                if (!day) {
-                    ++result.unreadableDays;
-                }
-            }
-            // Offset is settled inside each monthly report, never across months.
+        // Offset is settled inside each monthly report, never across months.
+        MonthlyStatistics total;
+        for (const auto& stats : months) {
+            total.unreadableDays += stats.unreadableDays;
             total.pendingDays += stats.pendingDays;
             total.workDays += stats.workDays;
             total.attendanceDays += stats.attendanceDays;
@@ -292,9 +282,25 @@ namespace AttendanceStatistics {
             total.offsetMinutes += stats.offsetMinutes;
             total.missingWorkMinutes += stats.missingWorkMinutes;
             total.mealSubsidyCount += stats.mealSubsidyCount;
+        }
+        return total;
+    }
+
+    AnnualStatistics buildAnnualReport(int year,
+                                       const QMap<QDate, AttendanceRecord>& records,
+                                       const QSet<QDate>& corruptDates,
+                                       MonthlyRules rules)
+    {
+        AnnualStatistics result;
+        for (int month = 1; month <= 12; ++month) {
+            const auto report = buildMonthlyReport(QDate(year, month, 1), records, corruptDates, rules);
+            const auto& stats = report.totals;
+            result.months[month - 1] = stats;
             result.peakWork = qMax(result.peakWork, stats.actualWorkMinutes);
             result.peakOvertime = qMax(result.peakOvertime, stats.overtimeMinutes);
         }
+        result.totals = sumMonths(result.months);
+        result.unreadableDays = result.totals.unreadableDays;
         return result;
     }
 } // namespace AttendanceStatistics

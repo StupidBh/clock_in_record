@@ -356,6 +356,8 @@ namespace {
         AttendanceRecord extra;
         extra.departureTime = QTime(21, 0);
         expectTrue("seed annual overtime", AttendanceSettings::saveRecord(settings, QDate(2024, 3, 4), extra));
+        extra.departureTime = QTime(19, 30);
+        expectTrue("seed prior year", AttendanceSettings::saveRecord(settings, QDate(2023, 3, 1), extra));
         QTimer::singleShot(0, &window, [&]() {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             expectTrue("annual dialog opens", dialog != nullptr);
@@ -378,6 +380,39 @@ namespace {
                            trend(2, 7)->maximum() > 0);
             year->setValue(2024);
             expectTrue("annual trends restore after year switch", trend(2, 7)->value() == 150);
+            QTimer::singleShot(0, dialog, []() {
+                auto* compare = QApplication::activeModalWidget();
+                compare->resize(530, 370);
+                auto* period = compare->findChild<QComboBox*>(u"trendPeriod"_s);
+                auto* grid = compare->findChild<QTableWidget*>(u"comparison"_s);
+                expectTrue("monthly difference",
+                           grid->rowCount() == 12 && grid->item(2, 3)->text() == u"+2小时30分钟" &&
+                               grid->item(2, 5)->text() == u"+1小时30分钟");
+                period->setCurrentIndex(1);
+                expectTrue("quarterly difference",
+                           grid->rowCount() == 4 && grid->item(0, 5)->text() == u"+1小时30分钟");
+                period->setCurrentIndex(2);
+                expectTrue("five annual periods", grid->rowCount() == 5 && grid->item(4, 0)->text() == u"2024");
+                compare->findChild<QComboBox*>(u"trendMetric"_s)->setCurrentIndex(3);
+                expectTrue("compare days", grid->item(4, 5)->text() == u"+20 天");
+                compare->close();
+            });
+            dialog->findChild<QPushButton*>(u"comparePeriods"_s)->click();
+            QTemporaryDir dir;
+            const auto path = dir.filePath(u"annual.csv"_s);
+            QTimer::singleShot(0, dialog, [&]() {
+                auto* picker = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                picker->selectFile(path);
+                QMetaObject::invokeMethod(picker, "accept");
+            });
+            dialog->findChild<QPushButton*>(u"annualCsv"_s)->click();
+            QFile file(path);
+            expectTrue("open annual export", file.open(QIODevice::ReadOnly));
+            const auto csv = file.readAll();
+            expectTrue("monthly, quarterly and annual rows",
+                       csv.startsWith("\xEF\xBB\xBF") && csv.count("\r\n") == 18 &&
+                           csv.contains("2024-03,1,1,630,150,") && csv.contains("2024-Q1,21,21,10230,150,") &&
+                           csv.contains(u"2024 全年,21,21,10230,150,"_s.toUtf8()));
             dialog->accept();
         });
         window.findChild<QPushButton*>(u"annualReport"_s)->click();

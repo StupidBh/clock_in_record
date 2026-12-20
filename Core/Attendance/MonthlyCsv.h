@@ -7,6 +7,8 @@
 #include <QSet>
 
 struct MonthlyReport;
+struct AnnualStatistics;
+struct MonthlyRules;
 
 namespace MonthlyCsv {
     [[nodiscard]] QByteArray render(const QDate& month,
@@ -16,4 +18,5 @@ namespace MonthlyCsv {
                                     bool offsetEnabled,
                                     int targetMinutesPerDay);
     [[nodiscard]] QByteArray render(const MonthlyReport& report);
+    [[nodiscard]] QByteArray renderAnnual(int year, const AnnualStatistics& report, MonthlyRules rules);
 }

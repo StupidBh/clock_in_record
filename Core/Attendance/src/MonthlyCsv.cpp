@@ -26,7 +26,8 @@ namespace {
 
     using Row = std::array<QString, ColumnCount>;
 
-    void appendRow(QByteArray& csv, const Row& row)
+    template<std::size_t N = ColumnCount>
+    void appendRow(QByteArray& csv, const std::array<QString, N>& row)
     {
         for (std::size_t i = 0; i < row.size(); ++i) {
             if (i != 0) {
@@ -154,5 +155,59 @@ QByteArray MonthlyCsv::render(const MonthlyReport& report)
     if (mealEnabled) {
         appendMetric(u"餐补次数"_s, QString::number(totals.mealSubsidyCount));
     }
+    return csv;
+}
+
+QByteArray MonthlyCsv::renderAnnual(int year, const AnnualStatistics& report, MonthlyRules rules)
+{
+    if (year < 1 || year > 9999) {
+        return { };
+    }
+    QByteArray csv("\xEF\xBB\xBF", 3);
+    constexpr std::size_t columns = 15;
+    appendRow<columns>(csv,
+                       { u"期间"_s,
+                         u"出勤天数"_s,
+                         u"计入目标天数"_s,
+                         u"实际工时（分钟）"_s,
+                         u"抵扣前加班（分钟）"_s,
+                         u"抵扣前缺口（分钟）"_s,
+                         u"已抵扣（分钟）"_s,
+                         u"结算加班（分钟）"_s,
+                         u"结算缺口（分钟）"_s,
+                         u"日均加班（分钟）"_s,
+                         u"目标总计（分钟）"_s,
+                         u"目标差额（分钟）"_s,
+                         u"餐补次数"_s,
+                         u"待下班天数"_s,
+                         u"损坏天数"_s });
+    const auto append = [&](const QString& period, const MonthlyStatistics& stats) {
+        const auto average = stats.averageOvertimeMinutes();
+        const bool target = average && rules.targetMinutesPerDay;
+        appendRow<columns>(csv,
+                           { period,
+                             QString::number(stats.attendanceDays),
+                             QString::number(stats.workDays),
+                             QString::number(stats.actualWorkMinutes),
+                             QString::number(stats.overtimeMinutes + stats.offsetMinutes),
+                             QString::number(stats.missingWorkMinutes + stats.offsetMinutes),
+                             QString::number(stats.offsetMinutes),
+                             QString::number(stats.overtimeMinutes),
+                             QString::number(stats.missingWorkMinutes),
+                             average ? QString::number(qRound(*average)) : QString(),
+                             target ? QString::number(stats.workDays * rules.targetMinutesPerDay) : QString(),
+                             target ? QString::number(stats.targetDifference(rules.targetMinutesPerDay)) : QString(),
+                             rules.mealEnabled ? QString::number(stats.mealSubsidyCount) : QString(),
+                             QString::number(stats.pendingDays),
+                             QString::number(stats.unreadableDays) });
+    };
+    for (int i = 0; i < 12; ++i) {
+        append(QDate(year, i + 1, 1).toString(u"yyyy-MM"_s), report.months[i]);
+    }
+    for (int i = 0; i < 4; ++i) {
+        const auto quarter = AttendanceStatistics::sumMonths(std::span(report.months).subspan(i * 3, 3));
+        append(u"%1-Q%2"_s.arg(year).arg(i + 1), quarter);
+    }
+    append(u"%1 全年"_s.arg(year), report.totals);
     return csv;
 }
