@@ -67,6 +67,20 @@ struct DepartureForecast
     int targetDays = 0;
 };
 
+struct MonthPlan
+{
+    int targetMinutes = 0;
+    int neededMinutes = 0;
+    int perDay = 0;
+    QMap<QDate, std::optional<int>> departures;
+};
+
+struct DepartureScenario
+{
+    MonthlyDay day;
+    MonthlyStatistics totals;
+};
+
 struct ShiftOverlap
 {
     QDate date; // Date of the second arrival.
@@ -81,6 +95,9 @@ namespace AttendanceStatistics {
                                                     const QSet<QDate>& changedDates);
     [[nodiscard]] DepartureForecast
         forecast(AttendanceRecord day, const MonthlyStatistics& otherDays, MonthlyRules rules);
+    [[nodiscard]] MonthPlan planMonth(const MonthlyReport& report, QDate first, const WorkSchedule& schedule);
+    [[nodiscard]] std::optional<DepartureScenario>
+        simulate(const MonthlyReport& report, QDate date, const WorkSchedule& schedule, int departure);
     [[nodiscard]] MonthlyStatistics
         calculate(std::span<const AttendanceRecord> records, bool mealSubsidyEnabled, bool overtimeOffsetsMissingWork);
     [[nodiscard]] MonthlyReport buildMonthlyReport(const QDate& month,

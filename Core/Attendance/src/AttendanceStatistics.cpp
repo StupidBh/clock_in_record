@@ -153,6 +153,85 @@ namespace AttendanceStatistics {
         return result;
     }
 
+    MonthPlan planMonth(const MonthlyReport& report, QDate first, const WorkSchedule& schedule)
+    {
+        MonthPlan plan;
+        QMap<QDate, AttendanceRecord> shifts;
+        const auto last = report.month.addDays(report.month.daysInMonth() - 1);
+        for (auto date = qMax(first, report.month); date.isValid() && date <= last; date = date.addDays(1)) {
+            const auto day = report.days.constFind(date);
+            auto shift = AttendanceRecords::createRecord(date, schedule);
+            if (day != report.days.cend()) {
+                if (!*day || (*day)->record.state == RecordState::Complete) {
+                    continue;
+                }
+                const auto& existing = (*day)->record;
+                if (existing.state == RecordState::Pending) {
+                    shift = existing;
+                }
+                else {
+                    AttendanceRecords::setDayType(shift, date, existing.dayType);
+                    shift.needAverageCal = existing.needAverageCal;
+                }
+            }
+            if (isWorkday(date, shift.dayType) && shift.needAverageCal) {
+                shifts.insert(date, shift);
+            }
+        }
+        const int remaining = static_cast<int>(shifts.size());
+        const auto& totals = report.totals;
+        plan.targetMinutes = report.rules.targetMinutesPerDay * (totals.workDays + remaining);
+        const bool offset = report.rules.offsetEnabled;
+        const int deficit = offset && plan.targetMinutes ? totals.missingWorkMinutes : 0;
+        plan.neededMinutes = qMax(0, plan.targetMinutes - totals.overtimeMinutes + deficit);
+        if (remaining) {
+            plan.perDay = (plan.neededMinutes + remaining - 1) / remaining;
+        }
+        for (const auto& [date, shift] : shifts.asKeyValueRange()) {
+            const auto departure = earliestDeparture(shift, [&](const WorkTimeResult& work) {
+                const int net = work.overtimeMinutes - (offset ? work.missingWorkMinutes : 0);
+                return net >= plan.perDay && work.actualWorkMinutes >= work.standardWorkMinutes;
+            });
+            plan.departures.insert(date, departure);
+        }
+        return plan;
+    }
+
+    std::optional<DepartureScenario>
+        simulate(const MonthlyReport& report, QDate date, const WorkSchedule& schedule, int departure)
+    {
+        if (!date.isValid() || QDate(date.year(), date.month(), 1) != report.month || departure < 0 ||
+            departure >= 2880) {
+            return std::nullopt;
+        }
+        auto shift = AttendanceRecords::createRecord(date, schedule);
+        MonthlyStatistics totals;
+        for (const auto& [key, day] : report.days.asKeyValueRange()) {
+            if (key == date) {
+                if (!day || day->record.dayType == DayType::Leave) {
+                    return std::nullopt;
+                }
+                shift = day->record;
+                if (shift.state == RecordState::Marker) {
+                    shift.schedule = schedule;
+                    shift.arrivalTime = schedule.workStartTime;
+                }
+            }
+            else if (day) {
+                summarizeDay(day->record, report.rules.mealEnabled, totals);
+            }
+        }
+        shift.state = RecordState::Complete;
+        shift.departureTime = QTime(0, 0).addSecs(departure * 60);
+        shift.nextDay = departure >= 1440;
+        if (!AttendanceRecords::validRecord(date, shift)) {
+            return std::nullopt;
+        }
+        const auto day = summarizeDay(shift, report.rules.mealEnabled, totals);
+        finishMonth(totals, report.rules.offsetEnabled);
+        return DepartureScenario { day, totals };
+    }
+
     MonthlyStatistics
         calculate(std::span<const AttendanceRecord> records, bool mealSubsidyEnabled, bool overtimeOffsetsMissingWork)
     {

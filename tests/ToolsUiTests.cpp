@@ -13,6 +13,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QTableWidget>
 #include <QTabWidget>
 #include <QTimeEdit>
 
@@ -142,9 +143,33 @@ namespace {
         expectTrue("undo imported change", history.apply(store, plan).written == 1 && history.undo(store).written == 1);
         store.clear();
     }
+
+    void testPlanning()
+    {
+        QSettings store;
+        store.clear();
+        AttendanceMainWindow window;
+        window.show();
+        const auto before = AttendanceBackup::capture(store);
+        QTimer::singleShot(0, &window, []() {
+            auto* dialog = QApplication::activeModalWidget();
+            dialog->resize(500, 360);
+            dialog->findChild<QSpinBox*>(u"trialTarget"_s)->setValue(60);
+            expectTrue("plan shown", !dialog->findChild<QLabel*>(u"planSummary"_s)->text().isEmpty());
+            dialog->findChild<QTabWidget*>()->setCurrentIndex(1);
+            dialog->findChild<QTimeEdit*>(u"trialDeparture"_s)->setTime(QTime(20, 30));
+            auto* table = dialog->findChild<QTableWidget*>(u"scenarios"_s);
+            expectTrue("meal threshold",
+                       table->rowCount() == 4 && table->item(0, 3)->text() == u"否" &&
+                           table->item(1, 3)->text() == u"是");
+            dialog->close();
+        });
+        window.findChild<QAction*>(u"planning"_s)->trigger();
+        expectTrue("projections never write", before && AttendanceBackup::capture(store) == *before);
+    }
 } // namespace
 
 int main(int argc, char* argv[])
 {
-    return run(argc, argv, u"ToolsUiTests"_s, { testPersonalPlan, testReviewAndImport });
+    return run(argc, argv, u"ToolsUiTests"_s, { testPersonalPlan, testReviewAndImport, testPlanning });
 }

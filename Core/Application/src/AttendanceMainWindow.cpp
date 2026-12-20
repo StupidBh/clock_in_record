@@ -14,6 +14,7 @@
 #include "Widgets/BackupDialog.h"
 #include "Widgets/BatchEditDialog.h"
 #include "Widgets/PersonalDialog.h"
+#include "Widgets/PlanningDialog.h"
 
 #include <QApplication>
 #include <QFileDialog>
@@ -174,6 +175,12 @@ void AttendanceMainWindow::setupUi()
     auto* menu = new QMenu(tools);
     tools->setMenu(menu);
     toolbar->addWidget(tools);
+    auto* planning = menu->addAction(u"月末目标与下班模拟"_s);
+    planning->setObjectName(u"planning"_s);
+    connect(planning, &QAction::triggered, this, [this]() {
+        const QDate month(m_calendar->yearShown(), m_calendar->monthShown(), 1);
+        PlanningDialog::open(this, month, m_settings->settings());
+    });
     auto* review = menu->addAction(u"漏卡与考勤异常中心"_s);
     review->setObjectName(u"anomalies"_s);
     connect(review, &QAction::triggered, this, [this]() {

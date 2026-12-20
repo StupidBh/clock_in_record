@@ -118,6 +118,34 @@ namespace {
         expect(report.peakWork == 960 && report.peakOvertime == 60 && report.months[1].actualWorkMinutes == 420,
                "independent peaks and leap day");
     }
+
+    void testProjections()
+    {
+        using namespace AttendanceStatistics;
+        const QDate first(2024, 2, 26);
+        AttendanceRecord shortDay;
+        shortDay.arrivalTime = QTime(10, 0);
+        auto marker = AttendanceRecords::createRecord(first, { });
+        marker.state = RecordState::Marker;
+        marker.arrivalTime = marker.departureTime = { };
+        AttendanceRecords::setDayType(marker, first.addDays(1), DayType::Holiday);
+        const QMap<QDate, AttendanceRecord> records { { first, shortDay }, { first.addDays(1), marker } };
+        const auto report = buildMonthlyReport(first, records, { }, { true, true, 60 });
+        const auto plan = planMonth(report, first, { });
+        expect(plan.departures.size() == 2 && plan.targetMinutes == 180 && plan.perDay == 120 &&
+                   plan.departures.last() == 1230,
+               "include leap day, exclude holiday, account for previous deficit and dinner");
+        expect(planMonth(report, first.addDays(4), { }).departures.isEmpty(), "no days left");
+        const auto scenario = simulate(report, first, { }, 1260);
+        expect(scenario && scenario->day.countsMeal && scenario->totals.attendanceDays == 1 &&
+                   scenario->totals.overtimeMinutes == 90 && report.totals.missingWorkMinutes == 60,
+               "replace existing shift without mutating source");
+        expect(!simulate(report, first, { }, 600) && !simulate(report, first, { }, 2041), "invalid departure");
+        const auto overnight = simulate(report, first, { }, 1500);
+        expect(overnight && overnight->day.record.nextDay, "simulate next day");
+        const auto impossible = buildMonthlyReport(first, records, { }, { false, false, 1440 });
+        expect(!planMonth(impossible, first, { }).departures.last(), "unreachable quota");
+    }
 } // namespace
 
 int main()
@@ -125,5 +153,6 @@ int main()
     testBatch();
     testShiftOverlaps();
     testYear();
+    testProjections();
     return failures ? 1 : 0;
 }
