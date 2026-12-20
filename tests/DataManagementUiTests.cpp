@@ -19,7 +19,6 @@ namespace {
     void testBatchProtection()
     {
         QSettings store;
-        store.clear();
         AttendanceMainWindow window;
         window.resize(720, 520);
         window.show();
@@ -70,8 +69,10 @@ namespace {
                 }
             });
             batch->click();
+            const auto saved = AttendanceSettings::loadRecord(store, QDate(2024, 2, 29), { });
             expectTrue("fill and undo through UI",
-                       AttendanceSettings::hasRecord(store, QDate(2024, 2, 29)) == (step == 0));
+                       step == 0 ? saved.has_value()
+                                 : saved == std::unexpected(AttendanceSettings::RecordReadError::Missing));
         }
     }
 
@@ -80,7 +81,6 @@ namespace {
         QStandardPaths::setTestModeEnabled(true);
         QTemporaryDir dir;
         QSettings store;
-        store.clear();
         const auto day = QDate::currentDate();
         AttendanceSettings::GlobalSettings settings;
         settings.targetOvertimeMinutes = 75;

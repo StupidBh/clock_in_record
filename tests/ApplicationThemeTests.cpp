@@ -1,5 +1,6 @@
 #include "Application/Theme.h"
 #include "Calendar/CustomCalendarWidget.h"
+#include "TestSupport.h"
 
 #include <QApplication>
 #include <QColor>
@@ -14,20 +15,9 @@
 #include <iostream>
 
 using namespace Qt::StringLiterals;
+using namespace TestSupport;
 
 namespace {
-    int failures = 0;
-
-    void expectTrue(const char* name, const bool value)
-    {
-        if (value) {
-            return;
-        }
-
-        std::cerr << name << ": expected true\n";
-        failures++;
-    }
-
     [[nodiscard]] double linearChannel(const int channel)
     {
         const double value = channel / 255.0;

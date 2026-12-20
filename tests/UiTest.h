@@ -1,20 +1,21 @@
 #pragma once
 #include "Application/Theme.h"
+#include "TestSupport.h"
 #include <QAbstractButton>
 #include <QApplication>
 #include <QMessageBox>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTimer>
-#include <iostream>
 #include <initializer_list>
 
 using namespace Qt::StringLiterals;
 
 namespace UiTest {
-    inline int failures = 0;
+    using TestSupport::expectFalse;
+    using TestSupport::expectTrue;
 
-    inline bool clickWithoutUnexpectedMessageBox(QAbstractButton& button)
+    [[nodiscard]] inline bool clickWithoutUnexpectedMessageBox(QAbstractButton& button)
     {
         bool messageBoxShown = false;
         QTimer messageBoxGuard;
@@ -34,42 +35,21 @@ namespace UiTest {
         return !messageBoxShown;
     }
 
-    inline void expectTrue(const char* name, const bool value)
-    {
-        if (value) {
-            return;
-        }
-
-        std::cerr << name << ": expected true\n";
-        failures++;
-    }
-
-    inline void expectFalse(const char* name, const bool value)
-    {
-        expectTrue(name, !value);
-    }
-
-    inline int run(int argc, char* argv[], const QString& name, std::initializer_list<void (*)()> tests)
+    [[nodiscard]] inline int
+        run(int argc, char* argv[], const QString& name, const std::initializer_list<void (*)()> tests)
     {
         QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
         QApplication application(argc, argv);
         application.setStyle(u"Fusion"_s);
         application.setFont(QFont(u"Microsoft YaHei"_s, 9));
         AttendanceTheme::apply(application, Qt::ColorScheme::Light);
-        QTemporaryDir settingsDirectory;
-        if (!settingsDirectory.isValid()) {
-            std::cerr << "failed to create temporary settings directory\n";
-            return 1;
-        }
-
-        QCoreApplication::setOrganizationName(u"AttendanceAppTests"_s);
-        QCoreApplication::setApplicationName(name);
-        QSettings::setDefaultFormat(QSettings::IniFormat);
-        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDirectory.path());
-
-        for (auto test : tests) {
+        for (const auto test : tests) {
+            QTemporaryDir settingsDirectory;
+            if (!TestSupport::isolateSettings(settingsDirectory, name)) {
+                return 1;
+            }
             test();
         }
-        return failures == 0 ? 0 : 1;
+        return TestSupport::failures == 0 ? 0 : 1;
     }
 } // namespace UiTest

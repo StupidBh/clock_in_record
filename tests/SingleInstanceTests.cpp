@@ -1,4 +1,5 @@
 #include "Application/SingleInstance.h"
+#include "TestSupport.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -13,23 +14,11 @@
 
 #include <chrono>
 #include <future>
-#include <iostream>
 
 using namespace Qt::StringLiterals;
+using namespace TestSupport;
 
 namespace {
-    int failures = 0;
-
-    void expectTrue(const char* name, const bool value)
-    {
-        if (value) {
-            return;
-        }
-
-        std::cerr << name << ": expected true\n";
-        ++failures;
-    }
-
     template<typename Result>
     bool processEventsUntilReady(std::future<Result>& future, const int timeoutMilliseconds)
     {
