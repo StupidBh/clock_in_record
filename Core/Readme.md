@@ -1,84 +1,96 @@
 # Core 模块
 
-`Core/` 包含桌面程序、工时计算和本地存储的实现。下表中的目标在 [Core/CMakeLists.txt](CMakeLists.txt) 定义。
+[构建目标](CMakeLists.txt)按依赖划分。下面的箭头表示“左侧链接右侧”，不是数据流向。
 
-| 构建目标               | 职责与依赖                                                                                                           |
-|------------------------|----------------------------------------------------------------------------------------------------------------------|
-| `AttendanceApp`        | Windows 桌面程序。入口初始化主题、处理单实例激活并检查数据版本，然后打开主窗口。[Main.cpp](Application/src/Main.cpp) |
-| `Attendance::Domain`   | 静态库。依赖 Qt Core，负责考勤数据类型、工时计算、摘要文本与 CSV。[Attendance/](Attendance/)                         |
-| `Attendance::Core`     | 静态库。使用 `Attendance::Domain` 计算工时和月报，使用 Qt Widgets 构建界面、Qt Network 与已有实例通信。              |
-| `attendance_resources` | 对象库。将图标等 Qt 资源编入应用以及需要它们的界面测试。[资源清单](../resources/resources.qrc)                       |
+```text
+AttendanceApp ─┬─ Attendance::Core ─┬─ Attendance::Storage ── Attendance::Domain ── Qt6::Core
+               │                    └─ Qt6::Widgets、Qt6::Network
+               └─ attendance_resources ── Qt6::Core
+```
 
-## 从日期编辑到月报
+- `Attendance::Domain`：[Attendance/](Attendance/) 中的记录模型、工时、统计、格式化与 CSV。只处理传入的数据，不读本机设置或控件。
+- `Attendance::Storage`：[Settings/](Settings/) 中的读写、迁移、批量操作、备份和个人计划。通过 Domain 使用 Qt Core，不需要桌面或网络。
+- `Attendance::Core`：[Application/](Application/)、[Calendar/](Calendar/)、[Widgets/](Widgets/) 和 `Settings/` 下的两个对话框。Qt Widgets 提供界面，Qt Network 用于本机单实例通信。
+- `AttendanceApp`：程序入口与 Windows 图标。`attendance_resources` 将 [Qt 资源](../resources/resources.qrc)编入程序和界面测试。
 
-- `CalendarNavigationBar` 使用独立的年份输入框、月份菜单和前后月按钮。切月时同步选中日期，日号超出当月时取月末。
-- `CalendarPresentation` 从原始记录生成日期格说明与状态，按可用空间选择单行、双行或紧凑文本。
-- `GlobalSettingsDialog` 负责全局作息和统计规则的校验、延迟保存与错误反馈，只向主窗口提供有效的预览值。
-- `TodayAttendancePanel` 在打卡、记录变动、设置变化和换日时刷新班次与预测。定时器每 15 秒复用班次快照与已计算的达标时刻，更新工时、下一目标倒计时和提醒；浏览其他月份保留当前预测。
-- `AttendanceMainWindow` 协调月份切换、全局设置和月报刷新。`CustomCalendarWidget`
-  在日期格按可用空间绘制时间、跨日标记、异常、餐补和详情图标；虚拟排班或漏卡提示不提供右键删除入口。[Application/](Application/) · [Calendar/](Calendar/)
-- `TimeSettingDialog` 编辑当天记录并预览计算结果。`DaySegmentsDialog` 从离岗区间还原工作段，编辑后回填首到、末离和相邻工作段之间的空档。仅上班时最后一段无离开时间。`RecordSearch` 读取有备注或标签的记录，按日期、关键词和标签筛选，返回要编辑的日期。
-- `AttendanceSettings` 通过 `QSettings`
-  保存全局设置和每条记录的作息快照，负责旧格式迁移，并在活动存储槽损坏时尝试从备用槽恢复。[Settings/](Settings/)
-- `MonthlyStatisticsPanel` 展示已结算指标、异常天数和月末预计目标，复用 `AnomalyDialog::issues` 及 `planMonth`，点击进入对应工具。`BatchEditDialog` 和 `AnnualStatisticsDialog` 分别展示批量编辑与年报。
-  `ReportCharts` 按年缓存对话框内的数据，按日绘制原始值或按月绘制结算值，支持指定年份、上期、上年同期以及按周排列的年度热力图。无出勤与零分钟分开表示，热力图与柱图均标出未结算或损坏的数据。
-  `CollapsibleGroupBox`
-  展开和收起单日作息详情。全局设置由主窗口的独立对话框维护，关闭时写入待保存的有效修改或恢复已保存设置。[Widgets/](Widgets/)
-- `WorkTimeCalculator` 计算单日原始工时。[AttendanceStatistics](Attendance/AttendanceStatistics.h) 统一计算月报、年报和下班预测。
-  `buildAnnualReport` 按月调用 `buildMonthlyReport`，合计各月结算后的值，分别记录实际工时和加班的峰值。
-  `AttendanceFormatter` 根据计算结果生成界面文本，`MonthlyCsv` 将同一份月报写成 CSV
-  明细和合计。主窗口默认使用 `DetailMode::Redacted`，省略 `DayDetails`，不会消除日期、打卡时间和日期类型。[Attendance/src/](Attendance/src/)
-- `AttendanceStatistics::shiftOverlaps` 对照变更后的相邻记录，只看跨日在岗区间的交集，首尾相接或落在离岗区间不算。前班仅上班时排除开放尾段，保留已结束的时段。后班最后一段未结束时仅提示可能重叠，其余已结束时段按实际交集提示。
-  `ShiftWarnings` 在打卡、编辑、批量预览、撤销和恢复时提示。确认保留后不合并区间，也不改动原有报表口径。
+## 生产调用链
 
-## 批量操作与备份
+### 启动与全局设置
 
-- `AttendanceRecords` 统一负责创建记录、设置日期类型和校验记录。[BatchAttendance](Settings/BatchAttendance.h) 在
-  `Attendance::Core` 中管理批量编辑。
-  `plan` 只使用传入的日期、作息和记录生成计划，过滤未授权的今日及未来打卡、损坏记录、状态不匹配和无变化的日期。
-  `previewCsv` 严格校验 UTF-8、四列格式、上班日唯一性和完整班次时长，整份校验通过才返回计划及跳过原因。只补尚无记录且已经到下班时间的日期，不替换标注。
-  `apply` 在写入前比对预览快照，只记住最近一批成功写入的日期。`undo` 按完整记录比对，冲突跳过，写入失败可重试。历史仅保存在主窗口内存中。
-- `AttendanceBackup` 读取所有 ISO 日期组和有效设置，使用 `QSaveFile` 输出版本 3 的 JSON 备份，兼容版本 1、2（存储版本 3、4）。存储版本 4 起通过槽内 `extended` 和 `details` 保存每日详情，缺失任一字段时尝试备用槽。版本 5 在全局 `plan` 中扩展个人规则，无需改写旧槽。恢复前验证
-  SHA-256、规范字段、日期、作息和打卡状态，并复核本机快照。仅完整恢复删除多余日期及替换设置。`BackupDialog`
-  提供冲突选择与确认，并指定应用本地目录中的恢复前备份路径。
-- 恢复和回退分别使用指向同一存储的独立 `QSettings` 实例写入，避免首次写入错误阻止后续核验。写入出错时按实际快照与恢复前快照的差异回退，核对一致才报告回退成功。进程中断或存储不可写时仍需使用恢复前备份。跨日期操作没有事务保证。
+1. [Main.cpp](Application/src/Main.cpp) 创建 `QApplication`，设置应用标识、Fusion、字体和图标。[Theme](Application/src/Theme.cpp) 根据系统明暗模式设置调色板、样式、状态色和图标，收到模式变更后重新应用。
+2. [SingleInstance](Application/src/SingleInstance.cpp) 在当前用户范围内用 `QLockFile` 选主，用 `QLocalSocket` 请求激活。收到确认的进程退出；主实例用 `QLocalServer` 接收请求，调用 `AttendanceMainWindow::raiseAndActivate`。启动失败或存储版本过新时提示并退出，不打开编辑窗口。
+3. [AttendanceMainWindow](Application/src/AttendanceMainWindow.cpp) 的 `setupUi` 建立全局设置、工具栏、今日卡片、月历和月报的信号连接，再调用 `reloadAttendance`。主窗口持有当前可见记录、月报、异常结果和最近一次批量操作的撤销信息。
+4. [GlobalSettingsDialog](Settings/src/GlobalSettingsDialog.cpp) 加载设置，处理自动修复、显式修复与旧记录迁移。有效编辑发出 `settingsChanged`，主窗口合并同一轮事件里的预览刷新；保存定时器在最后一次修改 300 毫秒后写入。关闭时立即保存有效修改，作息无效则恢复已保存值。写入或迁移失败会反馈到设置入口。
 
-`sumMonths` 累计已结算月份及其损坏、待下班计数，供年报、季度和趋势共用。`MonthlyCsv::renderAnnual` 按期间总加班和总目标天数求日均，非月均值的平均数。趋势使用同一套当前月报规则；月初和季初的上期可以跨年。
+### 打卡与单日编辑
 
-`planMonth` 将已结算目标天数加上剩余目标工作日，按目标总分钟减已结算加班计算所需分钟。启用抵扣且目标非零时再补未抵扣缺口。逐日向上取整均分，用班次快照、排班或默认作息二分搜索同时满足标准和当日分摊的最早离开时刻。`simulate` 排除原日，用候选离开时间重新结算月合计，不叠加其他预测。
+- [TodayAttendancePanel](Widgets/src/TodayAttendancePanel.cpp) 的按钮和托盘共用打卡入口。`punch` 调用 `AttendanceSettings::punchIn`、`resume` 或 `punchOut`，成功后发出 `recordChanged`。`refresh` 读取今天和昨天，按班次所属月份重算预测；每 15 秒复用快照更新时长、倒计时和提醒，换日时触发重新加载。昨天和今天均待下班时优先预测今天，提醒只看今天。提醒开关与备份共用 `remindersEnabled` / `saveReminders`。
+- 日期点击、回车、今日卡片、月报日期链接和[备注标签搜索](Widgets/src/RecordSearch.cpp)最终进入 `onDateClicked`。搜索用 `loadAll` 取得可读记录，按日期、关键词和标签筛选，返回选中日期，不写数据。
+- [TimeSettingDialog](Settings/src/TimeSettingDialog.cpp) 加载原记录，编辑日期类型、状态、时间、模板和目标选项。[CollapsibleGroupBox](Widgets/src/CollapsibleGroupBox.cpp) 展开作息快照；[DaySegmentsDialog](Widgets/src/DaySegmentsDialog.cpp) 将离岗区间还原为工作段，应用后回填首到、末离、段间空档、部分请假、备注和标签。只有单日窗口确认保存才写入。
+- [AttendanceTypes](Attendance/src/AttendanceTypes.cpp) 中的 `AttendanceRecords` 负责新记录默认值、排班、日期类型、时段和记录校验。`AttendanceSettings::overlapsForChanges` 补齐相邻记录，`AttendanceStatistics::shiftOverlaps` 检查在岗交集，[ShiftWarnings](Widgets/src/ShiftWarnings.cpp) 展示提示。打卡和单日编辑确认后调用 `saveRecord`；删除另行确认并调用 `removeRecord`。
 
-`BatchAttendance::parseCalendar` 严格解析离线日期数组，`calendarPlan` 仅生成标注，沿用批量快照校验和撤销。`AnomalyDialog` 读取所选月及首尾相邻两天，按标注后工作日判漏卡，缺口看当日抵扣前值，跳转单日编辑器后重新扫描。
+### 月历、月报与异常
 
-`PersonalPlan` 随全局设置双槽存储。模板保存七个作息时刻。调休流水按日期稳定排序，转入为正、使用为负，不参与月度抵扣。`WorkPolicyDialog` 编辑周期、费率、年假额度和使用明细，采用草稿保存。未设置这些规则时沿用原 JSON 结构，否则要求 `profileVersion: 1` 及完整字段，解码后按规范结构复核。仅完整恢复替换个人计划。
+| 触发点 | 读取与刷新范围 |
+|---|---|
+| 首次显示、换日、打卡、修改或删除成功 | `reloadAttendance` 刷新今日卡片，再调用 `reloadMonthData`。 |
+| [CalendarNavigationBar](Calendar/src/CalendarNavigationBar.cpp) 切月、切年、回到今天 | 保持原日号或取月末。`onMonthChanged` 合并连续切换，在下一轮事件中按最终页读取可见的六周，不改今日预测。 |
+| 有效设置变化 | `scheduleMonthlyStatisticsUpdate` 刷新今日卡片并基于可见记录更新统计。个人计划保存或恢复数据后另行重载设置与记录。 |
+| 明暗主题或打卡／工时视图切换 | `updateCalendarAppearance` 用已有记录和异常结果重建日期格，不重新读取存储。 |
 
-- `ShiftCycle` 以首日为锚点，结束日包含在内，以相差日数对周期长度取余。每项是作息快照或表示休息的空值。自动日期在周期内转为工作日或休息日，手动日期类型优先，不预写记录。
-- `PayRates::estimate` 仅统计已完成记录。按日期类型和星期分工作日、休息日、节假日，按类计算 `(原始加班分钟 × 时薪分 × 倍率百分数 + 3000) / 6000` 的整数商，再加 `countsMeal` 对应的每次补贴。乘法使用 64 位整数。费率采用当前值，工时采用原作息快照，不在月度抵扣后分摊。
-- 年假额度按自然年索引，`usedLeave` 只对该年使用流水求和。年假与调休、考勤中的请假互不推导。
+`reloadMonthData` 通过 `AttendanceSettings::loadRange` 读取可见日期，返回 [RecordRange](Attendance/AttendanceTypes.h)：可读记录和损坏日期分开保存。`updateMonthlyStatistics` 以同一份数据调用 [AttendanceStatistics](Attendance/src/AttendanceStatistics.cpp)：
 
-多段打卡按首到、末离及严格位于两者之间的离岗区间表示，最多 32 次离岗。用上班日零点起的分钟表示半开区间。跨日冲突只看在岗区间。标准时段内的部分请假扣除休息后从标准时长中减去；与在岗重叠的部分从实际工时扣除，重叠休息或离岗不重复扣。仅标注不保留时段，备注和标签保留。
+1. `buildMonthlyReport` 只结算所选月份。`MonthlyReport::days` 中无键表示空白，键存在但值为空表示损坏；其余项保存记录、抵扣前工时和餐补资格。`totals` 保存月度结算结果。[MonthlyStatisticsPanel](Widgets/src/MonthlyStatisticsPanel.cpp) 显示指标、目标进度和未结算日期。
+2. `reviewMonth` 按日期汇总问题，单独计数漏卡。只把今天以前无打卡的工作日计为漏卡；损坏、历史待下班、抵扣前缺口、实际工时超过 12 小时、相邻班次重叠分别列出。同一天多种原因只计一个需核对日。[AnomalyDialog](Widgets/src/AnomalyDialog.cpp) 读取当月和首尾相邻日，用同一规则从用户指定的日期检查到月末；修正后重查。
+3. 无损坏日期时，`planMonth` 生成月末规划。月报面板只负责展示和发出导航信号，与工具菜单共用规划、异常入口。
+4. [CalendarPresentation](Calendar/src/CalendarPresentation.cpp) 的 `buildGrid` 合并可见记录、异常、周期排班和调色板，`describe` 生成说明，`layout` 按格宽选择文本。[CustomCalendarWidget](Calendar/src/CustomCalendarWidget.cpp) 替换旧日期格式、绘制和处理输入。虚拟排班与漏卡提示没有记录底色，只有可读记录可快速删除；损坏日期须进单日编辑器核对。
+
+### 预测、年度统计与导出
+
+- 首页与编辑器通过 `loadMonth(..., exclude)` 排除正在预测的日期，再调用 `forecast`。[AttendanceFormatter](Attendance/src/AttendanceFormatter.cpp) 负责时长、日期类型、跨日离开、日历明细与预测文案。其他旧记录缺失快照时采用全局作息，不继承当前编辑日的作息。
+- [PlanningDialog](Widgets/src/PlanningDialog.cpp) 对所选月份临时调整目标，调用 `planMonth` 和 `simulate`。试算替换原日，复用其余日期的原始值再结算，不写记录或设置。存在损坏日期时暂停月末规划，不展示不可靠的月均预测。
+- [AnnualStatisticsDialog](Widgets/src/AnnualStatisticsDialog.cpp) 读取整年，`buildAnnualReport` 逐月调用 `buildMonthlyReport`，分别记录实际工时和加班峰值。`sumMonths` 累加月度结算值、待下班和损坏天数，供季度、全年及趋势对比共用，不跨月抵扣。
+- [ReportCharts](Widgets/src/ReportCharts.cpp) 在对话框内按年缓存记录。日图与热力图使用抵扣前值，月图使用月度结算值，区分零分钟、无出勤、待下班与损坏。支持上期、上年同期和指定年份对照。
+- [MonthlyCsv](Attendance/src/MonthlyCsv.cpp) 接收报表，不读取存储。月报导出前重读当前页，调用 `render` 时明确指定模式：界面默认 `Redacted`，省略 `DayDetails`，仍含日期、打卡和日期类型；`Full` 包含详情。`renderAnnual` 输出月、季、年行，期间日均值为总加班除以总目标天数，不平均各月日均值。
+
+### 批量操作与备份
+
+[BatchEditDialog](Widgets/src/BatchEditDialog.cpp) 负责收集输入、预览差异与重叠、确认和显示结果。[BatchAttendance](Settings/src/BatchAttendance.cpp) 生成并执行变更计划：
+
+- `plan` 校验同月范围，按操作模式跳过已有记录、待下班、损坏、未授权的今日及未来打卡、无变化日期。`parseCalendar` 校验离线 JSON，`calendarPlan` 只生成标注。`previewCsv` 整份校验 UTF-8、四列格式、唯一日期和班次时长，只补离开时间已到的空白日。
+- `apply` 逐日复核预览快照，失败即停，记住最近一批成功写入的日期。`undo` 按完整记录比对，跳过后续修改，写入失败可重试。批量编辑和两种导入共用主窗口内存中的撤销历史，退出或恢复数据后清除。
+
+[BackupDialog](Widgets/src/BackupDialog.cpp) 提供本机检查、导出、冲突选择和确认。[AttendanceBackup](Settings/src/AttendanceBackup.cpp) 的 `capture` 读取设置、提醒和全部记录，遇到未修复设置、过高版本、读取错误或损坏日期时停止。`write` 用 `QSaveFile` 输出带 SHA-256 校验值的 JSON，不加密。当前备份版本 3，兼容版本 1、2。
+
+`read` 核对字段、日期、作息和打卡状态，`preview` 计算新增、覆盖、删除和重叠。仅完整恢复删除多余日期并替换设置与提醒。恢复前复核本机快照并在本地 `Backups` 目录写入、重读安全备份。写入失败按实际差异回退，使用独立 `QSettings` 实例复核；只有核对一致才报告回退成功。跨日期操作没有事务保证，中断时需保留恢复前备份。
 
 ## 工时与统计口径
 
-| 指标       | 计算依据                                                                                                                                                                       |
-|------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 实际工时   | 打卡区间为 1 到 1440 个自然钟表分钟，次日离开需显式标记。按上班日归属，扣除两天重叠的午休、晚休，标准工作区间只取上班日。                                                      |
-| 加班与缺口 | 按记录保存的上下班时间划分时段。班外实际工作的分钟数计为加班，班内应工作却未出勤的分钟数计为缺口。两者分别扣除对应时段的休息。                                                 |
-| 迟到与早退 | 分别统计首次到达前、最后离开后落在标准工作区间内的应出勤分钟；休息和部分请假取并集扣除，中间离岗缺口不归为迟到或早退。 |
-| 全加班     | 按星期的周末、手动调休日和节假日可选，后两者默认开启。开启后实际工时全部计为加班，标准工时、缺口、迟到和早退均为零。调班工作日按正常工作日计算。                               |
-| 月度抵扣   | 先分别累计各日加班和缺口，再按当前设置决定是否抵扣。启用时从两项合计中各减去较小的一项，因此不同日期也可互抵。                                                                 |
-| 加班目标   | 有效且勾选“计入加班目标统计”的记录计入目标天数，其他可读记录的加班仍计入合计。日均加班为月度加班除以目标天数，零天时无日均值。目标差额为月度加班减去当前日均目标乘以目标天数。 |
-| 餐补       | 当前启用餐补统计时，有效出勤记录的离开时间达到该记录保存的餐补起算时间即计一次，与是否计入加班目标无关。                                                                       |
+**记录快照与当前规则分开。** `AttendanceRecords::planned` 为新打卡和首次从标注转为打卡的日期选用周期排班，未排班或排休时回落到全局作息。手动日期类型优先。只编辑标注时保留原快照；已有打卡沿用上班时的作息、日期类型及目标选项，除非用户明确修改。查看历史月报时使用当前餐补开关、抵扣开关、日均目标和费率。
 
-首页与单日编辑器先排除当天旧值，再调用 `AttendanceStatistics::forecast`
-以分钟二分搜索最早达到条件的时间。满标准时长只比较实际和标准分钟数，并不消除迟到或早退。月均预测包括当日目标资格，按当前月度规则抵扣。年报逐月结算再相加，不跨月抵扣。
+[WorkTimeCalculator](Attendance/src/WorkTimeCalculator.cpp) 按上班日零点起算的自然钟表分钟处理半开区间。首到至末离为 1–1440 分钟，次日离开须显式标记。最多 32 次离岗；仅上班时最后一段开放，整日暂不结算。仅标注不保存工作时段，但可保留备注和标签。两者均进入日历与 CSV 明细，不计出勤、目标、工时或餐补。
 
-版本 1、2 的旧槽按星期和同日完整记录读取。槽中出现 `state`、`dayType`、`nextDay` 任一字段时，按版本 3 校验，这三个字段和
-`allWorkIsOvertime` 缺一不可。活动槽无法读取时尝试备用槽。
-缺失或无效的 `activeSlot` 不能决定哪个槽更新。仅一个槽可读或两个槽内容一致时采用可读值；两槽不一致或均不可读时保护原值，不以旧格式或空白日期代替，即使 `slots/` 下只剩孤立字段也不覆盖。全局设置有歧义时禁止写入、延后旧记录作息迁移。`recoverSettings` 先存原始 `settings/` 键到独立 INI，随后只切换到用户选择的有效槽；无可用槽且用户明确选择重置时才移除全局设置组。
-迁移旧记录时，无法恢复的日期保留原数据并标为损坏，不阻止其他日期升级。新槽写入、校验或同步失败时中止迁移。
+| 指标 | 计算依据 |
+|---|---|
+| 实际工时 | 按在岗时段扣除相交的午休、晚休与部分请假，跨日考虑两天的休息。重叠区间不重复扣减。 |
+| 标准与缺口 | 只取上班日的标准工作区间，扣除休息与部分请假。应出勤而未出勤的分钟计为缺口，班外实际工作计为加班。 |
+| 迟到与早退 | 首到之前、末离之后的应出勤分钟分别计入迟到、早退；中间离岗不算迟到或早退。 |
+| 全计加班 | 按星期的周末可选，调休日和节假日默认开启。实际工时全部计为加班，标准、缺口、迟到和早退均为零。调班工作日按正常工作日计算。 |
+| 月度抵扣 | 先分别累计各日加班与缺口，再按当前开关从两项合计中各减去较小值。日明细不改写。 |
+| 加班目标 | `attendanceDays` 统计有效完整出勤，`workDays` 只统计其中勾选计入目标的日期。日均为结算加班除以目标天数，零天时无日均。差额为结算加班减去当前日均目标乘以目标天数。 |
+| 餐补 | 当前启用时，完整班次离开时间达到记录保存的餐补时刻即计一次，不要求计入目标。 |
 
-仅上班缺少离开时间，仅标注无打卡时间，两者都保留在日历和 CSV 明细中，不计出勤、目标、工时和餐补。打卡按分钟保存，完成时沿用上班时的作息。
-`AttendanceRecords::planned` 为未打卡日期和首次将标注转为打卡的日期选用排班作息，未排班或排休时回落到当前默认作息。标注不转打卡时保留原作息快照，已经打卡的班次继续使用自己的快照。
-今日和昨日分别打卡，提醒只看今日。两天都待下班时优先预测今日；预测昨日班次时使用昨日所属月份。
+- **跨日冲突**只比较相邻记录的在岗交集，首尾相接或落在离岗区间不算。前班排除开放尾段，已结束段仍参与；后班开放尾段只提示可能重叠。确认保留后不合并或扣减重叠分钟。
+- **下班预测**按分钟二分搜索最早满足条件的离开时刻。满标准时长只比较实际与标准分钟数，不消除迟到或早退。月均达标还要满足含当日目标资格的月度目标，按当前规则抵扣。
+- **月末规划**从今天与月初中较晚者起，按已结算目标天数加剩余目标工作日计算总目标，减已结算加班；启用抵扣且目标非零时再补未抵扣缺口。剩余日向上取整均分，逐日求满足标准与分摊量的最早下班时刻。
 
-各规则对应的回归用例见[测试索引](../tests/Readme.md)。
+## 存储与个人计划
+
+[AttendanceSettings](Settings/src/AttendanceSettings.cpp) 是本机 `QSettings` 的读写入口。`loadRecord` 区分 `Missing`、`Corrupt` 和 `UnsupportedDate`，不能把所有失败都当作空白。`loadRange` 只处理规范 ISO 日期组，`loadMonth` 和 `loadAll` 复用它。日期和全局设置分别使用双槽：先写非当前可读槽，同步并验证，再切换 `activeSlot`。
+
+- 活动槽不可读时尝试备用槽。索引缺失或无效时仅接受唯一可读值或内容一致的副本。两槽冲突或只剩孤立字段时保护原数据，不以旧格式或空白覆盖。全局设置有歧义时暂停保存和旧记录作息迁移。`recoverSettings` 先把原始设置键另存为独立 INI，再切换到用户选择的有效槽；无可读槽且用户确认重置时才移除设置组。
+- 本机存储版本为 **5**。未版本化记录迁移时保留无法恢复的原数据，写入或同步失败中止迁移。已有版本 1–4 的槽无需整体改写。版本 1、2 按星期和同日完整记录读取；出现 `state`、`dayType`、`nextDay` 任一字段时按版本 3 校验，三项与 `allWorkIsOvertime` 均须存在。版本 4 引入 `extended` 和 `details`，[DetailCodec](Settings/src/DetailCodec.cpp) 在槽与备份之间共用每日详情编解码。版本 5 扩展个人计划。
+- [PersonalDialog](Widgets/src/PersonalDialog.cpp) 编辑模板与调休流水，[WorkPolicyDialog](Widgets/src/WorkPolicyDialog.cpp) 编辑周期、费率、年假额度与使用明细。[PersonalPlan](Settings/src/PersonalPlan.cpp) 负责校验、JSON 往返及估算，随全局设置保存。没有扩展规则时保留原结构，否则要求 `profileVersion: 1` 及完整字段。模板保存七个时刻；周期以首日为锚点，含结束日，按相差天数取余，保存作息快照或表示休息的空值，不预写考勤。
+- 调休转入为正、使用为负，按日期稳定排序。`usedLeave` 按自然年累计年假使用。两者与考勤请假、加班抵扣互不推导。`PayRates::estimate` 按工作日、休息日、节假日分别累计原始加班分钟，以 64 位整数计算 `(分钟 × 时薪分 × 倍率百分数 + 3000) / 6000`，再加月报餐补对应的金额，不按抵扣后的分钟分摊。
+
+验证入口见[测试索引](../tests/Readme.md)，编译与部署见[构建说明](../Readme.md#构建与安装)。
