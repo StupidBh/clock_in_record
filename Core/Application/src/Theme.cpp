@@ -114,7 +114,7 @@ QLabel#sectionTitleLabel, QLabel#todayDate, QLabel#dialogDateLabel, QLabel#calcu
     font-size: @SECTION_FONT@;
     font-weight: 600;
 }
-QLabel#todayStatus, QLabel#targetPercent {
+QLabel#todayStatus, QLabel#targetPercent, QLabel#departureCountdown {
     font-weight: 600;
 }
 QLabel#targetPercent {
@@ -123,7 +123,13 @@ QLabel#targetPercent {
 QLabel#todayShiftDetails {
     font-size: 14px;
 }
-QLabel#statsActualValueLabel {
+QLabel#departureCountdown {
+    background-color: @SURFACE@;
+    border: 1px solid @BORDER@;
+    border-radius: 6px;
+    padding: 0 6px;
+}
+QLabel#statsOvertimeValueLabel {
     font-size: 17px;
     font-weight: 600;
 }

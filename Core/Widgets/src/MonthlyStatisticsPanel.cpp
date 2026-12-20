@@ -57,6 +57,11 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     alerts->addWidget(m_pendingCount);
     alerts->addStretch();
     container->addLayout(alerts);
+    m_review = new QPushButton();
+    m_review->setObjectName(u"reviewMonth"_s);
+    m_review->setProperty("role", u"ghost"_s);
+    connect(m_review, &QPushButton::clicked, this, &MonthlyStatisticsPanel::reviewRequested);
+    container->addWidget(m_review);
 
     auto* scroll = new QScrollArea();
     scroll->setObjectName(u"inspectorScrollArea"_s);
@@ -68,7 +73,7 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     body->setObjectName(u"statisticsGrid"_s);
     auto* layout = new QGridLayout(body);
     layout->setContentsMargins(Margin, SmallGap, Margin, Gap);
-    layout->setVerticalSpacing(Gap);
+    layout->setVerticalSpacing(SmallGap);
     layout->setColumnStretch(1, 1);
     layout->setRowStretch(15, 1);
     scroll->setWidget(body);
@@ -91,22 +96,22 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
         return value;
     };
     divider(1);
-    m_actual = add(2, u"实际工时"_s, u"statsActual"_s);
-    m_days = add(3, u"出勤 / 计入目标"_s, u"statsWorkDays"_s);
-    m_meals = add(4, u"餐补"_s, u"statsMeal"_s);
-    divider(5);
-    m_total = add(6, u"总加班"_s, u"statsOvertime"_s);
-    m_average = add(7, u"日均加班"_s, u"statsAverage"_s);
-    m_missing = add(8, u"标准工时缺口"_s, u"statsMissingWork"_s);
-    divider(9);
-    m_target = add(10, u"本月加班目标"_s, u"statsTarget"_s);
+    m_total = add(2, u"总加班"_s, u"statsOvertime"_s);
+    m_total->setToolTip(u"按当前抵扣规则结算后的总加班，包含不计入日均目标的出勤。"_s);
+    m_target = add(3, u"已结算目标"_s, u"statsTarget"_s);
+    divider(7);
+    m_actual = add(8, u"实际工时"_s, u"statsActual"_s);
+    m_days = add(9, u"出勤 / 计入目标"_s, u"statsWorkDays"_s);
+    m_average = add(10, u"日均加班"_s, u"statsAverage"_s);
+    m_missing = add(11, u"标准工时缺口"_s, u"statsMissingWork"_s);
+    m_meals = add(12, u"餐补"_s, u"statsMeal"_s);
     m_progress = new QProgressBar();
     m_progress->setObjectName(u"targetProgress"_s);
     m_progress->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     m_progress->setAccessibleName(u"本月加班目标进度"_s);
     m_progress->setTextVisible(false);
     m_progress->setFixedHeight(8);
-    layout->addWidget(m_progress, 11, 0, 1, 2);
+    layout->addWidget(m_progress, 4, 0, 1, 2);
     auto* progressSummary = new QHBoxLayout();
     m_targetTotal = new QLabel();
     m_targetTotal->setObjectName(u"targetTotal"_s);
@@ -115,11 +120,27 @@ MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     m_percent = new QLabel();
     m_percent->setObjectName(u"targetPercent"_s);
     progressSummary->addWidget(m_percent);
-    layout->addLayout(progressSummary, 12, 0, 1, 2);
+    layout->addLayout(progressSummary, 5, 0, 1, 2);
+    m_plan = new QLabel();
+    m_plan->setObjectName(u"monthOutlook"_s);
+    m_plan->setWordWrap(true);
+    layout->addWidget(m_plan, 6, 0, 1, 2);
+    auto* planning = new QPushButton(u"月末规划"_s);
+    planning->setObjectName(u"planMonth"_s);
+    connect(planning, &QPushButton::clicked, this, &MonthlyStatisticsPanel::planningRequested);
+    auto* actions = new QHBoxLayout();
+    actions->setSpacing(SmallGap);
+    auto* charts = new QPushButton(u"趋势"_s);
+    charts->setObjectName(u"monthCharts"_s);
+    charts->setProperty("role", u"ghost"_s);
+    connect(charts, &QPushButton::clicked, this, &MonthlyStatisticsPanel::chartsRequested);
+    actions->addWidget(planning);
+    actions->addWidget(charts);
     m_details = new QPushButton(u"抵扣明细"_s);
     m_details->setObjectName(u"offsetDetails"_s);
     m_details->setProperty("role", u"ghost"_s);
-    layout->addWidget(m_details, 13, 0, 1, 2, Qt::AlignRight);
+    actions->addWidget(m_details);
+    layout->addLayout(actions, 13, 0, 1, 2);
     connect(m_details, &QPushButton::clicked, this, [this]() {
         QMessageBox::information(this, m_period->text() + u" · 抵扣明细", m_details->toolTip());
     });
@@ -194,6 +215,19 @@ void MonthlyStatisticsPanel::setReport(const MonthlyReport& report)
     m_warningMarkup = messages.join(u"<br>");
     updateWarningLinks();
     m_warning->setVisible(!messages.isEmpty());
+}
+
+void MonthlyStatisticsPanel::setOutlook(int issueDays, int missingDays, const MonthPlan& plan, bool reliable)
+{
+    m_review->setText(issueDays ? u"需核对 %1 天 · 漏卡 %2 天  ›"_s.arg(issueDays).arg(missingDays)
+                                : u"查看考勤异常  ›"_s);
+    m_review->setToolTip(u"按日期去重，包括历史漏卡、历史待下班、损坏、缺口、超时与班次冲突。"_s);
+    m_plan->setText(!reliable ? u"数据不全，暂停月末规划"_s
+                    : plan.departures.isEmpty()
+                        ? u"本月无剩余目标工作日"_s
+                        : u"预计月末目标 %1 · 剩余 %2 天，每天还需 %3"_s.arg(formatMinutes(plan.targetMinutes))
+                              .arg(plan.departures.size())
+                              .arg(formatMinutes(plan.perDay)));
 }
 
 void MonthlyStatisticsPanel::changeEvent(QEvent* event)

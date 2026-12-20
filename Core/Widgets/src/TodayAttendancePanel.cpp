@@ -76,7 +76,13 @@ TodayAttendancePanel::TodayAttendancePanel(QWidget* parent) :
     m_projection->setWordWrap(true);
     m_projection->setObjectName(u"todayProjection"_s);
     m_projection->setProperty("statisticsRole", u"metric"_s);
-    layout->addWidget(m_projection);
+    auto* outlook = new QHBoxLayout();
+    m_countdown = new QLabel();
+    m_countdown->setObjectName(u"departureCountdown"_s);
+    m_countdown->setAccessibleName(u"下班倒计时"_s);
+    outlook->addWidget(m_countdown);
+    outlook->addWidget(m_projection, 1);
+    layout->addLayout(outlook);
     connect(m_start, &QPushButton::clicked, this, [this]() { punch(Punch::Start); });
     connect(m_end, &QPushButton::clicked, this, [this]() { punch(Punch::End); });
     connect(m_yesterdayEnd, &QPushButton::clicked, this, [this]() { punch(Punch::EndYesterday); });
@@ -116,6 +122,8 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
     const bool pending = m_today && m_today->state == RecordState::Pending;
     const bool yesterdayPending = m_yesterday && m_yesterday->state == RecordState::Pending;
     m_projection->clear();
+    m_milestones.clear();
+    m_unreachable = false;
     if (pending || yesterdayPending) {
         const auto& shift = pending ? *m_today : *m_yesterday;
         const QDate date = pending ? m_date : m_date.addDays(-1);
@@ -124,11 +132,30 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
         const auto totals =
             AttendanceStatistics::buildMonthlyReport(date, others.records, others.corruptDates, rules).totals;
         const auto forecast = AttendanceStatistics::forecast(shift, totals, rules);
+        const auto add = [this](std::optional<int> minute, const QString& label) {
+            if (minute) {
+                if (!m_milestones.contains(*minute)) {
+                    m_milestones.insert(*minute, label);
+                }
+            }
+            else {
+                m_unreachable = true;
+            }
+        };
+        if (!shift.allWorkIsOvertime) {
+            add(forecast.standard, u"满标准"_s);
+        }
+        if (rules.targetMinutesPerDay > 0) {
+            add(forecast.dailyTarget, u"当日目标"_s);
+            if (forecast.targetDays && others.corruptDates.isEmpty()) {
+                add(forecast.monthlyTarget, u"月均达标"_s);
+            }
+        }
         auto guidance = forecastGuidance(shift, forecast, rules, !others.corruptDates.isEmpty());
         if (yesterdayPending && !guidance.isEmpty()) {
             guidance.prepend(pending ? u"今日班次"_s : u"昨日班次"_s);
         }
-        m_projection->setText(guidance.join(u"     "));
+        m_projection->setText(guidance.join(u"   "));
     }
     updateClock(now);
 }
@@ -205,6 +232,13 @@ void TodayAttendancePanel::updateClock(QDateTime now)
     AttendanceTheme::setStyleProperty(*m_status, "dayTone", static_cast<int>(tone));
     m_shiftDetails->setText(details);
     m_projection->setVisible((pending || canEndYesterday) && !m_projection->text().isEmpty());
+    const auto milestone = m_milestones.upperBound(clock + (pending ? 0 : 1440));
+    const bool reached = milestone == m_milestones.cend();
+    m_countdown->setVisible((pending || canEndYesterday) && (!m_milestones.isEmpty() || m_unreachable));
+    m_countdown->setText(
+        reached ? (m_unreachable ? u"24 小时内不可达"_s : u"已达下班目标"_s)
+                : u"距%1 %2"_s.arg(milestone.value(), formatMinutes(milestone.key() - clock - (pending ? 0 : 1440))));
+    AttendanceTheme::setTone(*m_countdown, reached ? (m_unreachable ? u"warning" : u"positive") : u"neutral");
     if (m_tray) {
         m_tray->setToolTip((u"今日  "_s + status + u"  " + details).trimmed());
         m_startAction->setText(m_start->text());

@@ -143,6 +143,11 @@ namespace {
         auto* timer = panel->findChild<QTimer*>(u"shiftClock"_s);
         const auto initial = projection->text();
         expectTrue("initial monthly forecast", initial.contains(u"月均达标 21:00"));
+        expectTrue("countdown and planning shortcuts",
+                   !panel->findChild<QLabel*>(u"departureCountdown"_s)->text().isEmpty() &&
+                       !window.findChild<QLabel*>(u"monthOutlook"_s)->text().isEmpty() &&
+                       window.findChild<QPushButton*>(u"reviewMonth"_s) &&
+                       window.findChild<QPushButton*>(u"planMonth"_s));
         storage.setValue(other.toString(Qt::ISODate) + u"/activeSlot", 0);
         QMetaObject::invokeMethod(timer, "timeout");
         window.findChild<CustomCalendarWidget*>()->showNextMonth();

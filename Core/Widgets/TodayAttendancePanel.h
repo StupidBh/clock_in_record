@@ -34,6 +34,9 @@ private:
     QLabel* m_status;
     QLabel* m_shiftDetails;
     QLabel* m_projection;
+    QLabel* m_countdown;
+    QMap<int, QString> m_milestones;
+    bool m_unreachable = false;
     QPushButton* m_start;
     QPushButton* m_end;
     QLabel* m_yesterdayStatus;

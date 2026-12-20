@@ -14,13 +14,13 @@
 - `CalendarNavigationBar` 使用独立的年份输入框、月份菜单和前后月按钮。切月时同步选中日期，日号超出当月时取月末。
 - `CalendarPresentation` 从原始记录生成日期格说明与状态，按可用空间选择单行、双行或紧凑文本。
 - `GlobalSettingsDialog` 负责全局作息和统计规则的校验、延迟保存与错误反馈，只向主窗口提供有效的预览值。
-- `TodayAttendancePanel` 在打卡、记录变动、设置变化和换日时刷新班次与预测。定时器复用班次快照更新时长和提醒，浏览其他月份保留当前预测。
+- `TodayAttendancePanel` 在打卡、记录变动、设置变化和换日时刷新班次与预测。定时器每 15 秒复用班次快照与已计算的达标时刻，更新工时、下一目标倒计时和提醒；浏览其他月份保留当前预测。
 - `AttendanceMainWindow` 协调月份切换、全局设置和月报刷新。`CustomCalendarWidget`
   在日期格显示打卡时间和目标统计标记，并提供右键删除入口。[Application/](Application/) · [Calendar/](Calendar/)
 - `TimeSettingDialog` 编辑当天记录并预览计算结果。`AttendanceSettings` 通过 `QSettings`
   保存全局设置和每条记录的作息快照，负责旧格式迁移，并在活动存储槽损坏时尝试从备用槽恢复。[Settings/](Settings/)
-- `TodayAttendancePanel` 管理打卡和托盘提醒，`MonthlyStatisticsPanel` 展示统计与抵扣明细，`BatchEditDialog` 和
-  `AnnualStatisticsDialog` 分别展示批量编辑与年报。
+- `MonthlyStatisticsPanel` 展示已结算指标、异常天数和月末预计目标，复用 `AnomalyDialog::issues` 及 `planMonth`，点击进入对应工具。`BatchEditDialog` 和 `AnnualStatisticsDialog` 分别展示批量编辑与年报。
+  `ReportCharts` 按年缓存对话框内的数据，按日绘制原始值或按月绘制结算值，支持指定年份、上期、上年同期以及按周排列的年度热力图。无出勤与零分钟分开表示，热力图与柱图均标出未结算或损坏的数据。
   `CollapsibleGroupBox`
   展开和收起单日作息详情。全局设置由主窗口的独立对话框维护，关闭时写入待保存的有效修改或恢复已保存设置。[Widgets/](Widgets/)
 - `WorkTimeCalculator` 计算单日原始工时。[AttendanceStatistics](Attendance/AttendanceStatistics.h) 统一计算月报、年报和下班预测。

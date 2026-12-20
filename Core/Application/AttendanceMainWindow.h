@@ -46,6 +46,7 @@ private:
     GlobalSettingsDialog* m_settings = nullptr;
     AttendanceSettings::RecordRange m_visible;
     MonthlyReport m_monthlyReport;
+    QMap<QDate, QStringList> m_issues;
     BatchAttendance m_batchAttendance;
     bool m_monthRefreshPending = false;
     bool m_statisticsRefreshPending = false;

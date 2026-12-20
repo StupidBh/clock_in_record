@@ -16,6 +16,7 @@
 #include "Widgets/PersonalDialog.h"
 #include "Widgets/PlanningDialog.h"
 #include "Widgets/RecordSearch.h"
+#include "Widgets/ReportCharts.h"
 #include "Widgets/WorkPolicyDialog.h"
 
 #include <QApplication>
@@ -332,6 +333,11 @@ void AttendanceMainWindow::setupUi()
     splitter->addWidget(m_statistics);
     connect(m_statistics, &MonthlyStatisticsPanel::editRequested, this, &AttendanceMainWindow::onDateClicked);
     connect(m_statistics, &MonthlyStatisticsPanel::exportRequested, this, &AttendanceMainWindow::exportMonthlyCsv);
+    connect(m_statistics, &MonthlyStatisticsPanel::planningRequested, planning, &QAction::trigger);
+    connect(m_statistics, &MonthlyStatisticsPanel::reviewRequested, review, &QAction::trigger);
+    connect(m_statistics, &MonthlyStatisticsPanel::chartsRequested, this, [this] {
+        ReportCharts::open(this, m_monthlyReport.month, m_settings->settings(), false);
+    });
 
     splitter->setStretchFactor(0, 2);
     splitter->setStretchFactor(1, 1);
@@ -440,6 +446,18 @@ void AttendanceMainWindow::updateCalendarAppearance()
                            : u"周期排班 · %1–%2（非打卡）"_s.arg(shift.arrivalTime.toString(u"HH:mm"_s),
                                                                  shift.departureTime.toString(u"HH:mm"_s));
     }
+    for (const auto& [date, reasons] : m_issues.asKeyValueRange()) {
+        auto& cell = attendanceData[date];
+        if (!m_visible.records.contains(date)) {
+            cell.canDelete = false;
+            if (!m_visible.corruptDates.contains(date)) {
+                cell.primary = cell.compact = u"漏卡"_s;
+                cell.tone = AttendanceTheme::DayTone::Short;
+            }
+        }
+        cell.attention = true;
+        cell.details = (cell.details + u'\n' + reasons.join(u'\n')).trimmed();
+    }
     m_calendar->replaceAttendanceData(std::move(attendanceData), dateFormats);
 }
 
@@ -452,6 +470,23 @@ void AttendanceMainWindow::updateMonthlyStatistics()
                                                                m_visible.corruptDates,
                                                                settings.monthlyRules());
     m_statistics->setReport(m_monthlyReport);
+    const auto today = QDate::currentDate();
+    m_issues = AnomalyDialog::issues(m_visible, month, today, settings.plan.cycle);
+    int missing = 0;
+    for (const auto& date : m_issues.keys()) {
+        const auto day = m_visible.records.constFind(date);
+        if (!m_visible.corruptDates.contains(date) &&
+            (day == m_visible.records.cend() || day->state == RecordState::Marker)) {
+            ++missing;
+        }
+    }
+    const bool reliable = !m_monthlyReport.totals.unreadableDays;
+    m_statistics->setOutlook(
+        static_cast<int>(m_issues.size()),
+        missing,
+        reliable ? AttendanceStatistics::planMonth(m_monthlyReport, today, settings.schedule, settings.plan.cycle)
+                 : MonthPlan { },
+        reliable);
     updateCalendarAppearance();
 }
 

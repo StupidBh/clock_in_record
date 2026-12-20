@@ -11,9 +11,13 @@ class MonthlyStatisticsPanel final : public QWidget {
 public:
     explicit MonthlyStatisticsPanel(QWidget* parent = nullptr);
     void setReport(const MonthlyReport& report);
+    void setOutlook(int issueDays, int missingDays, const MonthPlan& plan, bool reliable);
 signals:
     void exportRequested();
     void editRequested(QDate date);
+    void reviewRequested();
+    void planningRequested();
+    void chartsRequested();
 
 private:
     void changeEvent(QEvent* event) override;
@@ -34,4 +38,6 @@ private:
     QLabel* m_warning;
     QProgressBar* m_progress;
     QPushButton* m_details;
+    QPushButton* m_review;
+    QLabel* m_plan;
 };
