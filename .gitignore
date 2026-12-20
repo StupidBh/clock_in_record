@@ -1,5 +1,6 @@
 # 编译输出
 build/
+cmake-build-*/
 bin/
 obj/
 out/
@@ -50,6 +51,7 @@ qrc_*.cpp
 ui_*.h
 
 # 日志和临时文件
+/.local/
 *.log
 *.tmp
 *~
