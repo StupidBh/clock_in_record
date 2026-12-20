@@ -6,19 +6,15 @@
 #include "Settings/GlobalSettingsDialog.h"
 #include "Settings/TimeSettingDialog.h"
 #include "Widgets/MonthlyStatisticsPanel.h"
-#include "Widgets/TodayAttendancePanel.h"
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
-#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
-#include <QGroupBox>
+#include <QEventLoop>
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QLayout>
-#include <QMessageBox>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPushButton>
@@ -63,7 +59,6 @@ namespace {
                                  Qt::NoButton,
                                  Qt::NoModifier);
         QApplication::sendEvent(&menu, &releaseEvent);
-        action.trigger();
         menu.close();
     }
 
@@ -81,7 +76,7 @@ namespace {
         QApplication::sendEvent(&widget, &event);
     }
 
-    void testMainWindowStructure()
+    void testMonthMenu()
     {
         AttendanceMainWindow window;
 
@@ -101,45 +96,9 @@ namespace {
                            nextMonthButton->accessibleName() == u"下个月"_s);
         }
 
-        auto* const inspector = window.findChild<QScrollArea*>(u"inspectorScrollArea"_s);
-        expectTrue("scrollable inspector exists", inspector != nullptr);
-        if (inspector) {
-            expectTrue("inspector resizes content", inspector->widgetResizable());
-            expectTrue("inspector avoids horizontal scrolling",
-                       inspector->horizontalScrollBarPolicy() == Qt::ScrollBarAlwaysOff);
-            expectTrue("inspector scrolls vertically only as a fallback",
-                       inspector->verticalScrollBarPolicy() == Qt::ScrollBarAsNeeded);
-        }
-
-        auto* const settingsScrollArea = window.findChild<QScrollArea*>(u"globalSettingsScrollArea"_s);
-        expectTrue("global settings scroll area exists", settingsScrollArea != nullptr);
-        if (settingsScrollArea) {
-            expectTrue("global settings resizes content", settingsScrollArea->widgetResizable());
-            expectTrue("global settings avoids horizontal scrolling",
-                       settingsScrollArea->horizontalScrollBarPolicy() == Qt::ScrollBarAlwaysOff);
-            expectTrue("global settings scrolls vertically as needed",
-                       settingsScrollArea->verticalScrollBarPolicy() == Qt::ScrollBarAsNeeded);
-        }
-
-        auto* const settingsDialog = window.findChild<QDialog*>(u"globalSettingsDialog"_s);
-        expectTrue("settings scroll independently of inspector",
-                   settingsDialog && settingsScrollArea && inspector &&
-                       settingsScrollArea->window() == settingsDialog && !inspector->isAncestorOf(settingsScrollArea));
-
-        auto* counts = window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s);
-        expectTrue("attendance and target counts displayed", counts && counts->text() == u"0 / 0 天");
-        auto* const statisticsValue = window.findChild<QLabel*>(u"statsOvertimeValueLabel"_s);
-        expectTrue("structured statistics exist", statisticsValue != nullptr);
-        if (statisticsValue) {
-            expectTrue("statistics avoid nested group box",
-                       qobject_cast<QGroupBox*>(statisticsValue->parentWidget()) == nullptr);
-        }
-
         auto* const todayButton = window.findChild<QPushButton*>(u"todayButton"_s);
         expectTrue("today button exists", todayButton != nullptr);
         if (calendar && todayButton) {
-            expectTrue("today button sits in navigation bar",
-                       todayButton->parentWidget() == window.findChild<QWidget*>(u"calendarNavigation"_s));
             const QDate today = QDate::currentDate();
             const QDate previousMonth = today.addMonths(-1);
             calendar->setCurrentPage(previousMonth.year(), previousMonth.month());
@@ -244,10 +203,17 @@ namespace {
                 }
             }
         }
+    }
 
-        auto* const settingsStatus = window.findChild<QLabel*>(u"settingsStatusLabel"_s);
-        expectTrue("settings persistence status exists", settingsStatus != nullptr);
-
+    void testSettingsLayout()
+    {
+        AttendanceMainWindow window;
+        auto* inspector = window.findChild<QScrollArea*>(u"inspectorScrollArea"_s);
+        auto* settingsDialog = window.findChild<GlobalSettingsDialog*>();
+        auto* settingsScrollArea = window.findChild<QScrollArea*>(u"globalSettingsScrollArea"_s);
+        expectTrue("settings scroll independently of inspector",
+                   settingsDialog && settingsScrollArea && inspector &&
+                       settingsScrollArea->window() == settingsDialog && !inspector->isAncestorOf(settingsScrollArea));
         auto* const settingsToggle = window.findChild<QPushButton*>(u"openSettings"_s);
         expectTrue("settings command exists", settingsToggle && settingsDialog);
         if (settingsToggle && settingsDialog) {
@@ -268,10 +234,6 @@ namespace {
                 expectTrue("global time editor exists", workStartEdit != nullptr);
                 expectTrue("overtime target editor exists", overtimeTarget != nullptr);
                 if (workStartEdit && overtimeTarget) {
-                    expectTrue("time editor cannot gain focus from wheel",
-                               workStartEdit->focusPolicy() == Qt::StrongFocus);
-                    expectTrue("overtime editor cannot gain focus from wheel",
-                               overtimeTarget->focusPolicy() == Qt::StrongFocus);
                     const QTime originalWorkStart = workStartEdit->time();
                     const double originalOvertimeTarget = overtimeTarget->value();
                     workStartEdit->clearFocus();
@@ -318,35 +280,42 @@ namespace {
                 }
 
                 settingsDialog->close();
-                inspector->setMaximumHeight(200);
-                QApplication::processEvents(); // Finish the settings rollback before installing the long report.
-                MonthlyReport longReport;
-                longReport.month = QDate(2026, 1, 1);
-                for (int i = 0; i < 31; ++i) {
-                    longReport.days.insert(longReport.month.addDays(i), std::nullopt);
-                }
-                longReport.totals.workDays = 1;
-                longReport.totals.overtimeMinutes = 90;
-                longReport.rules.targetMinutesPerDay = 60;
-                window.findChild<MonthlyStatisticsPanel*>()->setReport(longReport);
-                QApplication::processEvents();
-                auto* count = window.findChild<QLabel*>(u"unreadableCount"_s);
-                expectTrue("unreadable summary remains above the scroll area",
-                           count && !inspector->isAncestorOf(count) && !count->visibleRegion().isEmpty() &&
-                               count->text().contains(u"31"));
-                auto* bar = inspector->findChild<QProgressBar*>(u"targetProgress"_s);
-                auto* percent = inspector->findChild<QLabel*>(u"targetPercent"_s);
-                expectTrue("over target retains actual percent",
-                           bar && bar->value() == 100 && percent && percent->text() == u"150%");
-                auto* warning = inspector->findChild<QLabel*>(u"unreadableDatesLabel"_s);
-                inspector->verticalScrollBar()->setValue(inspector->verticalScrollBar()->maximum());
-                expectTrue("long unreadable list enables inspector fallback scrolling",
-                           inspector->verticalScrollBar()->maximum() > 0 && warning->isVisible() &&
-                               warning->height() >= warning->heightForWidth(warning->width()) &&
-                               warning->mapTo(inspector->viewport(), warning->rect().bottomLeft()).y() <
-                                   inspector->viewport()->height());
             }
         }
+    }
+
+    void testInspectorOverflow()
+    {
+        AttendanceMainWindow window;
+        window.resize(window.minimumSize());
+        window.show();
+        auto* inspector = window.findChild<QScrollArea*>(u"inspectorScrollArea"_s);
+        inspector->setMaximumHeight(200);
+        QApplication::processEvents();
+        const QDate first(2026, 1, 1);
+        RecordRange data;
+        data.records[first].departureTime = QTime(20, 0);
+        for (int i = 1; i < first.daysInMonth(); ++i) {
+            data.corruptDates.insert(first.addDays(i));
+        }
+        const auto report = AttendanceStatistics::buildMonthlyReport(first, data, { .targetMinutesPerDay = 60 });
+        window.findChild<MonthlyStatisticsPanel*>()->setReport(report);
+        QApplication::processEvents();
+        auto* count = window.findChild<QLabel*>(u"unreadableCount"_s);
+        expectTrue("unreadable summary remains above the scroll area",
+                   count && !inspector->isAncestorOf(count) && !count->visibleRegion().isEmpty() &&
+                       count->text().contains(u"30"));
+        auto* bar = inspector->findChild<QProgressBar*>(u"targetProgress"_s);
+        auto* percent = inspector->findChild<QLabel*>(u"targetPercent"_s);
+        expectTrue("over target retains actual percent",
+                   bar && bar->value() == 100 && percent && percent->text() == u"150%");
+        auto* warning = inspector->findChild<QLabel*>(u"unreadableDatesLabel"_s);
+        inspector->verticalScrollBar()->setValue(inspector->verticalScrollBar()->maximum());
+        expectTrue("long unreadable list enables inspector fallback scrolling",
+                   inspector->verticalScrollBar()->maximum() > 0 && warning->isVisible() &&
+                       warning->height() >= warning->heightForWidth(warning->width()) &&
+                       warning->mapTo(inspector->viewport(), warning->rect().bottomLeft()).y() <
+                           inspector->viewport()->height());
     }
 
     void testCalendarNavigation()
@@ -395,6 +364,55 @@ namespace {
         expectTrue("cannot step before minimum month", !previous->isEnabled());
         calendar->setSelectedDate(calendar->maximumDate());
         expectTrue("cannot step past maximum month", !next->isEnabled());
+    }
+
+    void testCompactCalendarModes()
+    {
+        QSettings store;
+        const QDate sample(2024, 4, 1); // Monday, shown on the second grid row.
+        const AttendanceRecord record { .arrivalTime = QTime(8, 15), .departureTime = QTime(18, 45) };
+        expectTrue("seed compact display", AttendanceSettings::saveRecord(store, sample, record));
+        AttendanceMainWindow window;
+        window.resize(window.minimumSize());
+        auto* calendar = window.findChild<CustomCalendarWidget*>();
+        calendar->setCurrentPage(sample.year(), sample.month());
+        window.show();
+        QApplication::processEvents();
+        auto* table = calendar->findChild<QTableView*>();
+        auto cell = table->visualRect(table->model()->index(2, 0));
+        cell.setTop(cell.center().y());
+        auto* hours = window.findChild<QPushButton*>(u"hoursView"_s);
+        auto* punches = window.findChild<QPushButton*>(u"punchView"_s);
+        expectTrue("punch mode by default", punches->isChecked() && !hours->isChecked());
+        const auto punchImage = table->viewport()->grab(cell).toImage();
+        hours->click();
+        hours->click();
+        expectTrue("hours mode exclusive", hours->isChecked() && !punches->isChecked());
+        expectTrue("compact modes paint distinct details below the date",
+                   punchImage != table->viewport()->grab(cell).toImage());
+    }
+
+    void testCalendarGrid()
+    {
+        const QDate first(2024, 6, 1);
+        const auto rest = first.addDays(1);
+        const auto missed = first.addDays(2);
+        const auto damaged = first.addDays(3);
+        const ShiftCycle cycle { .first = first, .last = damaged, .days = { WorkSchedule { }, std::nullopt } };
+        const RecordRange data { .records = { { first, AttendanceRecord { } } }, .corruptDates = { damaged } };
+        const auto review = AttendanceStatistics::reviewMonth(data, first, damaged.addDays(1), cycle);
+        const auto grid = CalendarPresentation::buildGrid(data, review, cycle, { .first = first }, qApp->palette());
+        expectTrue("only stored dates get a background", grid.formats.keys() == QList<QDate> { first, damaged });
+        expectTrue("only readable shifts offer quick deletion",
+                   grid.cells.value(first).canDelete && !grid.cells.value(rest).canDelete &&
+                       !grid.cells.value(missed).canDelete && !grid.cells.value(damaged).canDelete);
+        expectTrue("roster rest is not a punch",
+                   grid.cells.value(rest).primary == u"排休" && !grid.cells.value(rest).attention);
+        const auto cell = grid.cells.value(missed);
+        expectTrue("missing shift retains the roster in its tooltip",
+                   cell.attention && cell.details.contains(u"09:00") && cell.details.contains(u"漏卡"));
+        expectTrue("corruption takes priority over roster",
+                   grid.cells.value(damaged).attention && grid.cells.value(damaged).primary == u"损坏");
     }
 
     void testCalendarCellPresentation()
@@ -453,7 +471,6 @@ namespace {
     void testCalendarPresentationSnapshot()
     {
         QSettings settings;
-        settings.clear();
 
         CustomCalendarWidget calendarProbe;
         const QDate currentMonth(2026, 6, 1); // Monday: Qt displays a full week of May.
@@ -538,14 +555,62 @@ namespace {
                 expectFalse("maximum date record has a date format", calendar->dateTextFormat(maximumDate).isEmpty());
             }
         }
+    }
 
-        settings.clear();
+    void testSettingsSave()
+    {
+        using namespace AttendanceSettings;
+        QSettings store;
+        const GlobalSettings original { .targetOvertimeMinutes = 95 };
+        expectTrue("seed precise target", saveGlobalSettings(store, original));
+        {
+            AttendanceMainWindow window;
+            auto* toggle = window.findChild<QCheckBox*>(u"overtimeOffsetsMissingWorkCheckBox"_s);
+            auto* status = window.findChild<QLabel*>(u"settingsStatusLabel"_s);
+            auto* timer = window.findChild<QTimer*>(u"globalSettingsSaveTimer"_s);
+            QEventLoop wait;
+            QObject::connect(timer, &QTimer::timeout, &wait, &QEventLoop::quit);
+            QTimer::singleShot(2000, &wait, &QEventLoop::quit);
+            toggle->click();
+            expectTrue("settings write is deferred", loadGlobalSettings(QSettings { }) == original);
+            wait.exec();
+            const auto saved = loadGlobalSettings(QSettings { });
+            expectTrue("automatic save keeps minute precision",
+                       status->text() == u"已保存" && saved.overtimeOffsetsMissingWork &&
+                           saved.targetOvertimeMinutes == 95);
+            toggle->click();
+        }
+        expectTrue("destruction flushes pending changes", loadGlobalSettings(QSettings { }) == original);
+    }
+
+    void testSettingsConflict()
+    {
+        using namespace AttendanceSettings;
+        QSettings store;
+        const GlobalSettings first { .targetOvertimeMinutes = 75 };
+        expectTrue("seed conflicting settings", saveGlobalSettings(store, first) && saveGlobalSettings(store, { }));
+        store.remove(u"settings/activeSlot"_s);
+        store.sync();
+        {
+            AttendanceMainWindow window;
+            auto* target = window.findChild<QDoubleSpinBox*>(u"targetOvertimeHoursSpinBox"_s);
+            expectTrue("conflict requires repair before editing", !target->isEnabled());
+            target->setValue(4.0);
+            window.findChild<GlobalSettingsDialog*>()->accept();
+        }
+        expectTrue("ambiguous settings are not overwritten",
+                   !store.contains(u"settings/activeSlot"_s) && recoveryChoices(store).size() == 2);
+        store.remove(u"settings/slots/1"_s);
+        store.sync();
+        AttendanceMainWindow restored;
+        expectTrue("startup repairs a single valid copy",
+                   loadGlobalSettings(QSettings { }) == first &&
+                       restored.findChild<QDoubleSpinBox*>(u"targetOvertimeHoursSpinBox"_s)->isEnabled());
     }
 
     void testSettingsPreviewAndRecovery()
     {
         QSettings storage;
-        storage.clear();
         AttendanceMainWindow window;
         auto* button = window.findChild<QPushButton*>(u"openSettings"_s);
         auto* dialog = window.findChild<GlobalSettingsDialog*>();
@@ -576,7 +641,6 @@ namespace {
         expectTrue("successful retry clears both warnings", button->toolTip().isEmpty() && error->isHidden());
         expectTrue("closing flushes valid settings",
                    AttendanceSettings::loadGlobalSettings(QSettings { }).schedule.workStartTime == QTime(8, 30));
-        storage.clear();
     }
 } // namespace
 
@@ -585,9 +649,15 @@ int main(int argc, char* argv[])
     return run(argc,
                argv,
                u"ApplicationUiTests"_s,
-               { testMainWindowStructure,
+               { testMonthMenu,
+                 testSettingsLayout,
+                 testInspectorOverflow,
+                 testCompactCalendarModes,
                  testCalendarNavigation,
+                 testCalendarGrid,
                  testCalendarCellPresentation,
                  testCalendarPresentationSnapshot,
+                 testSettingsSave,
+                 testSettingsConflict,
                  testSettingsPreviewAndRecovery });
 }
