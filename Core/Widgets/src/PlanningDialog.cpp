@@ -39,10 +39,10 @@ namespace {
     }
 } // namespace
 
-void PlanningDialog::open(QWidget* parent, QDate month, const AttendanceSettings::GlobalSettings& settings)
+void PlanningDialog::open(QWidget* parent, const QDate month, const AttendanceSettings::GlobalSettings& settings)
 {
     const auto data = AttendanceSettings::loadMonth(QSettings { }, month, settings.schedule);
-    auto report = buildMonthlyReport(month, data.records, data.corruptDates, settings.monthlyRules());
+    auto report = buildMonthlyReport(month, data, settings.monthlyRules());
     const auto today = QDate::currentDate();
     const auto last = month.addDays(month.daysInMonth() - 1);
     QDialog dialog(parent);
@@ -171,7 +171,7 @@ void PlanningDialog::open(QWidget* parent, QDate month, const AttendanceSettings
     QObject::connect(date, &QDateEdit::dateChanged, &dialog, updateSimulation);
     QObject::connect(time, &QTimeEdit::timeChanged, &dialog, updateSimulation);
     QObject::connect(overnight, &QCheckBox::toggled, &dialog, updateSimulation);
-    QObject::connect(target, &QSpinBox::valueChanged, &dialog, [&](int value) {
+    QObject::connect(target, &QSpinBox::valueChanged, &dialog, [&](const int value) {
         report.rules.targetMinutesPerDay = value;
         updatePlan();
         updateSimulation();

@@ -6,13 +6,14 @@ using namespace Qt::StringLiterals;
 using AttendanceTheme::DayTone;
 
 namespace {
-    QString duration(int minutes, QChar separator = u':')
+    QString duration(const int minutes, const QChar separator = u':')
     {
         return u"%1%2%3"_s.arg(minutes / 60).arg(separator).arg(minutes % 60, 2, 10, u'0');
     }
 } // namespace
 
-CalendarAttendanceData CalendarPresentation::describe(const AttendanceRecord& record, MonthlyRules rules, bool hours)
+CalendarAttendanceData
+    CalendarPresentation::describe(const AttendanceRecord& record, const MonthlyRules rules, const bool hours)
 {
     CalendarAttendanceData cell;
     const auto type = AttendanceFormatter::dayTypeName(record.dayType);
@@ -35,13 +36,11 @@ CalendarAttendanceData CalendarPresentation::describe(const AttendanceRecord& re
     }
     if (!record.needAverageCal) {
         cell.details += u"\n不计入加班目标";
+        cell.badge += u"不计";
     }
     if (AttendanceStatistics::countsMealSubsidy(record, rules.mealEnabled)) {
         cell.details += u"\n餐补";
         cell.meal = true;
-    }
-    if (!record.needAverageCal) {
-        cell.badge += u"不计";
     }
     if (record.state == RecordState::Pending) {
         cell.tone = DayTone::Pending;
@@ -67,9 +66,66 @@ CalendarAttendanceData CalendarPresentation::describe(const AttendanceRecord& re
     return cell;
 }
 
+CalendarPresentation::Grid CalendarPresentation::buildGrid(const RecordRange& visible,
+                                                           const MonthlyReview& review,
+                                                           const ShiftCycle& cycle,
+                                                           const GridOptions& options,
+                                                           const QPalette& palette)
+{
+    Grid grid;
+    for (int i = 0; i < GridDays; ++i) {
+        const auto date = options.first.addDays(i);
+        const auto record = visible.records.constFind(date);
+        const bool corrupt = visible.corruptDates.contains(date);
+        const auto issues = review.issues.constFind(date);
+        if (!corrupt && record == visible.records.cend() && !cycle.covers(date) && issues == review.issues.cend()) {
+            continue;
+        }
+
+        auto& cell = grid.cells[date];
+        if (corrupt) {
+            cell.tone = DayTone::Pending;
+            cell.primary = cell.compact = u"损坏"_s;
+            cell.badge = u"!"_s;
+            cell.details = u"无法读取，原始数据已保留。请先核对备份。"_s;
+            cell.canDelete = false;
+        }
+        else if (record != visible.records.cend()) {
+            cell = describe(*record, options.rules, options.hours);
+        }
+        else {
+            cell.canDelete = false;
+            if (cycle.covers(date)) {
+                const auto shift = AttendanceRecords::planned(date, { }, cycle);
+                cell.tone = DayTone::Marker;
+                cell.primary = cell.compact =
+                    shift.dayType == DayType::Rest ? u"排休"_s : u"班 "_s + shift.arrivalTime.toString(u"HH:mm"_s);
+                cell.details = shift.dayType == DayType::Rest
+                                   ? u"周期排班 · 休息"_s
+                                   : u"周期排班 · %1–%2（非打卡）"_s.arg(shift.arrivalTime.toString(u"HH:mm"_s),
+                                                                         shift.departureTime.toString(u"HH:mm"_s));
+            }
+            if (issues != review.issues.cend()) {
+                cell.primary = cell.compact = u"漏卡"_s;
+                cell.tone = DayTone::Short;
+            }
+        }
+        if (corrupt || record != visible.records.cend()) {
+            auto& format = grid.formats[date];
+            format.setBackground(AttendanceTheme::attendanceBackground(palette, cell.tone));
+            format.setForeground(AttendanceTheme::attendanceForeground(palette, cell.tone));
+        }
+        if (issues != review.issues.cend()) {
+            cell.attention = true;
+            cell.details = (cell.details + u'\n' + issues->join(u'\n')).trimmed();
+        }
+    }
+    return grid;
+}
+
 CalendarPresentation::CellText CalendarPresentation::layout(const CalendarAttendanceData& cell,
-                                                            int badgeWidth,
-                                                            QSize bodySize,
+                                                            const int badgeWidth,
+                                                            const QSize bodySize,
                                                             const QFontMetrics& badgeFont,
                                                             const QFontMetrics& bodyFont)
 {

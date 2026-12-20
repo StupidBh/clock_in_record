@@ -8,14 +8,15 @@
 #include <QJsonObject>
 #include <QSaveFile>
 
+#include <utility>
+
 using namespace Qt::StringLiterals;
 using namespace AttendanceBackup;
 
 namespace {
     constexpr qint64 MaxSize = 64 * 1024 * 1024;
-    constexpr auto RemindersKey = "tray/reminders"_L1;
 
-    QString timeText(QTime time)
+    QString timeText(const QTime time)
     {
         return time.toString(u"HH:mm"_s);
     }
@@ -35,12 +36,16 @@ namespace {
 
     WorkSchedule decodeSchedule(const QJsonObject& s)
     {
-        return { timeValue(s[u"workStart"_s]),  timeValue(s[u"workEnd"_s]),     timeValue(s[u"lunchStart"_s]),
-                 timeValue(s[u"lunchEnd"_s]),   timeValue(s[u"dinnerStart"_s]), timeValue(s[u"dinnerEnd"_s]),
-                 timeValue(s[u"mealSubsidy"_s]) };
+        return { .workStartTime = timeValue(s[u"workStart"_s]),
+                 .workEndTime = timeValue(s[u"workEnd"_s]),
+                 .lunchBreakStart = timeValue(s[u"lunchStart"_s]),
+                 .lunchBreakEnd = timeValue(s[u"lunchEnd"_s]),
+                 .dinnerBreakStart = timeValue(s[u"dinnerStart"_s]),
+                 .dinnerBreakEnd = timeValue(s[u"dinnerEnd"_s]),
+                 .mealSubsidyTime = timeValue(s[u"mealSubsidy"_s]) };
     }
 
-    QJsonObject encode(const Snapshot& data, int version = 3)
+    QJsonObject encode(const Snapshot& data, const int version = 3)
     {
         const bool legacy = version == 1;
         QJsonArray records;
@@ -176,12 +181,8 @@ namespace {
         if (from.settings != to.settings && !AttendanceSettings::saveGlobalSettings(store, to.settings)) {
             return false;
         }
-        if (from.reminders != to.reminders) {
-            store.setValue(RemindersKey, to.reminders);
-            store.sync();
-            if (store.status() != QSettings::NoError) {
-                return false;
-            }
+        if (from.reminders != to.reminders && !AttendanceSettings::saveReminders(store, to.reminders)) {
+            return false;
         }
         for (auto it = from.records.cbegin(); it != from.records.cend(); ++it) {
             if (!to.records.contains(it.key()) && !AttendanceSettings::removeRecord(store, it.key())) {
@@ -213,28 +214,21 @@ ReadResult AttendanceBackup::capture(QSettings& store)
     if (AttendanceSettings::hasNewerStorageVersion(store) || data.settings.requiresRepair) {
         return std::unexpected(u"本机数据版本过高或设置需要修复。"_s);
     }
-    data.reminders = store.value(RemindersKey, false).toBool();
-    QStringList unreadable;
-    for (const auto& key : store.childGroups()) {
-        const auto date = QDate::fromString(key, Qt::ISODate);
-        if (!date.isValid() || key != date.toString(Qt::ISODate)) {
-            continue;
-        }
-        const auto record = AttendanceSettings::loadRecord(store, date, data.settings.schedule);
-        if (record) {
-            data.records.insert(date, *record);
-        }
-        else if (record.error() != AttendanceSettings::RecordReadError::Missing) {
-            unreadable.append(key);
-        }
-    }
+    data.reminders = AttendanceSettings::remindersEnabled(store);
+    auto range = AttendanceSettings::loadAll(store, data.settings.schedule);
     if (store.status() != QSettings::NoError) {
         return std::unexpected(u"无法读取本机数据。"_s);
     }
-    if (!unreadable.isEmpty()) {
+    if (!range.corruptDates.isEmpty()) {
+        QStringList unreadable;
+        for (const auto date : std::as_const(range.corruptDates)) {
+            unreadable << date.toString(Qt::ISODate);
+        }
+        unreadable.sort();
         return std::unexpected(
             u"共 %1 天无法读取，已保留原数据并停止操作。\n%2"_s.arg(unreadable.size()).arg(unreadable.join(u"、")));
     }
+    data.records = std::move(range.records);
     return data;
 }
 
@@ -272,7 +266,7 @@ Status AttendanceBackup::write(const QString& path, const Snapshot& data)
 Preview AttendanceBackup::preview(const Snapshot& local, const Snapshot& incoming, const Selection& selection)
 {
     const bool full = selection.mode == Mode::Full;
-    Preview plan { full ? incoming : local };
+    Preview plan { .result = full ? incoming : local };
     QSet<QDate> changedDates;
     for (const auto& [date, record] : incoming.records.asKeyValueRange()) {
         if (selection.mode == Mode::Range && (date < selection.first || date > selection.last)) {

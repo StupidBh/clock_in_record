@@ -24,7 +24,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLocale>
-#include <QMap>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -32,7 +31,6 @@
 #include <QSettings>
 #include <QSizePolicy>
 #include <QSplitter>
-#include <QTextCharFormat>
 #include <QTimer>
 
 #include <optional>
@@ -379,10 +377,11 @@ void AttendanceMainWindow::reloadAttendance()
 void AttendanceMainWindow::reloadMonthData()
 {
     const auto first = m_calendar->firstGridDate();
-    m_visible = AttendanceSettings::loadRange(QSettings { },
-                                              qMax(first, m_calendar->minimumDate()),
-                                              qMin(first.addDays(41), m_calendar->maximumDate()),
-                                              m_settings->settings().schedule);
+    m_visible = AttendanceSettings::loadRange(
+        QSettings { },
+        qMax(first, m_calendar->minimumDate()),
+        qMin(first.addDays(CalendarPresentation::GridDays - 1), m_calendar->maximumDate()),
+        m_settings->settings().schedule);
     updateMonthlyStatistics();
 }
 
@@ -410,86 +409,28 @@ void AttendanceMainWindow::exportMonthlyCsv()
 
 void AttendanceMainWindow::updateCalendarAppearance()
 {
-    const QPalette calendarPalette = QApplication::palette();
-    QMap<QDate, CalendarAttendanceData> attendanceData;
-    QMap<QDate, QTextCharFormat> dateFormats;
-    const auto rules = m_settings->settings().monthlyRules();
-    for (const auto& [date, record] : m_visible.records.asKeyValueRange()) {
-        auto cell = CalendarPresentation::describe(record, rules, m_navigation->showsHours());
-        QTextCharFormat format;
-        format.setBackground(AttendanceTheme::attendanceBackground(calendarPalette, cell.tone));
-        format.setForeground(AttendanceTheme::attendanceForeground(calendarPalette, cell.tone));
-        dateFormats.insert(date, format);
-        attendanceData.insert(date, std::move(cell));
-    }
-
-    for (const auto date : m_visible.corruptDates) {
-        CalendarAttendanceData cell;
-        cell.tone = AttendanceTheme::DayTone::Pending;
-        cell.primary = cell.compact = u"损坏"_s;
-        cell.badge = u"!"_s;
-        cell.details = u"无法读取，原始数据已保留。请先核对备份。"_s;
-        auto& format = dateFormats[date];
-        format.setBackground(AttendanceTheme::attendanceBackground(calendarPalette, cell.tone));
-        format.setForeground(AttendanceTheme::attendanceForeground(calendarPalette, cell.tone));
-        attendanceData.insert(date, cell);
-    }
     const auto& settings = m_settings->settings();
-    const auto first = m_calendar->firstGridDate();
-    for (int i = 0; i < 42; ++i) {
-        const auto date = first.addDays(i);
-        if (!settings.plan.cycle.covers(date) || attendanceData.contains(date)) {
-            continue;
-        }
-        const auto shift = AttendanceRecords::planned(date, settings.schedule, settings.plan.cycle);
-        auto& cell = attendanceData[date];
-        cell.canDelete = false;
-        cell.tone = AttendanceTheme::DayTone::Marker;
-        cell.primary = cell.compact =
-            shift.dayType == DayType::Rest ? u"排休"_s : u"班 "_s + shift.arrivalTime.toString(u"HH:mm"_s);
-        cell.details = shift.dayType == DayType::Rest
-                           ? u"周期排班 · 休息"_s
-                           : u"周期排班 · %1–%2（非打卡）"_s.arg(shift.arrivalTime.toString(u"HH:mm"_s),
-                                                                 shift.departureTime.toString(u"HH:mm"_s));
-    }
-    for (const auto& [date, reasons] : m_issues.asKeyValueRange()) {
-        auto& cell = attendanceData[date];
-        if (!m_visible.records.contains(date)) {
-            cell.canDelete = false;
-            if (!m_visible.corruptDates.contains(date)) {
-                cell.primary = cell.compact = u"漏卡"_s;
-                cell.tone = AttendanceTheme::DayTone::Short;
-            }
-        }
-        cell.attention = true;
-        cell.details = (cell.details + u'\n' + reasons.join(u'\n')).trimmed();
-    }
-    m_calendar->replaceAttendanceData(std::move(attendanceData), dateFormats);
+    auto grid = CalendarPresentation::buildGrid(
+        m_visible,
+        m_review,
+        settings.plan.cycle,
+        { .first = m_calendar->firstGridDate(), .rules = settings.monthlyRules(), .hours = m_navigation->showsHours() },
+        QApplication::palette());
+    m_calendar->replaceAttendanceData(std::move(grid.cells), grid.formats);
 }
 
 void AttendanceMainWindow::updateMonthlyStatistics()
 {
     const auto month = shownMonth();
     const auto& settings = m_settings->settings();
-    m_monthlyReport = AttendanceStatistics::buildMonthlyReport(month,
-                                                               m_visible.records,
-                                                               m_visible.corruptDates,
-                                                               settings.monthlyRules());
+    m_monthlyReport = AttendanceStatistics::buildMonthlyReport(month, m_visible, settings.monthlyRules());
     m_statistics->setReport(m_monthlyReport);
     const auto today = QDate::currentDate();
-    m_issues = AnomalyDialog::issues(m_visible, month, today, settings.plan.cycle);
-    int missing = 0;
-    for (const auto& date : m_issues.keys()) {
-        const auto day = m_visible.records.constFind(date);
-        if (!m_visible.corruptDates.contains(date) &&
-            (day == m_visible.records.cend() || day->state == RecordState::Marker)) {
-            ++missing;
-        }
-    }
+    m_review = AttendanceStatistics::reviewMonth(m_visible, month, today, settings.plan.cycle);
     const bool reliable = !m_monthlyReport.totals.unreadableDays;
     m_statistics->setOutlook(
-        static_cast<int>(m_issues.size()),
-        missing,
+        static_cast<int>(m_review.issues.size()),
+        m_review.missingDays,
         reliable ? AttendanceStatistics::planMonth(m_monthlyReport, today, settings.schedule, settings.plan.cycle)
                  : MonthPlan { },
         reliable);

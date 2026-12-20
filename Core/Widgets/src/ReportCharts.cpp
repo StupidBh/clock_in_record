@@ -21,7 +21,7 @@ namespace {
         int value = -1;
         bool incomplete = false;
 
-        QString description() const
+        [[nodiscard]] QString description() const
         {
             const auto text = value < 0 ? u"无出勤"_s : formatMinutes(value);
             return text + (incomplete ? u"（含未结算或损坏记录）"_s : QString());
@@ -29,31 +29,33 @@ namespace {
     };
 
     // Daily points are raw minutes; monthly points always use monthly settlement.
-    Sample sample(const MonthlyStatistics& stats, int metric, QDate date)
+    Sample sample(const MonthlyStatistics& stats, const int metric, const QDate date)
     {
         const int amount = metric == 0   ? stats.actualWorkMinutes
                            : metric == 1 ? stats.overtimeMinutes
                                          : stats.missingWorkMinutes;
-        return { date, stats.attendanceDays ? amount : -1, stats.pendingDays > 0 || stats.unreadableDays > 0 };
+        return { .date = date,
+                 .value = stats.attendanceDays ? amount : -1,
+                 .incomplete = stats.pendingDays > 0 || stats.unreadableDays > 0 };
     }
 
-    Sample daily(QDate date, const MonthlyReport& report, int metric)
+    Sample daily(const QDate date, const MonthlyReport& report, const int metric)
     {
         const auto day = report.days.constFind(date);
         if (day == report.days.cend()) {
-            return { date };
+            return { .date = date };
         }
         if (!*day) {
-            return { date, -1, true };
+            return { .date = date, .incomplete = true };
         }
         if ((*day)->record.state != RecordState::Complete) {
-            return { date, -1, (*day)->record.state == RecordState::Pending };
+            return { .date = date, .incomplete = (*day)->record.state == RecordState::Pending };
         }
         const auto& work = (*day)->rawWork;
-        return { date,
-                 metric == 0   ? work.actualWorkMinutes
-                 : metric == 1 ? work.overtimeMinutes
-                               : work.missingWorkMinutes };
+        return { .date = date,
+                 .value = metric == 0   ? work.actualWorkMinutes
+                          : metric == 1 ? work.overtimeMinutes
+                                        : work.missingWorkMinutes };
     }
 
     class Plot final : public QWidget {
@@ -162,7 +164,7 @@ namespace {
                 const auto& other = reference.at(i);
                 const int x = 48 + qRound(step * (i + 0.5));
                 const double w = step * 0.33;
-                auto bar = [&](const Sample& v, double start, QColor color) {
+                auto bar = [&](const Sample& v, const double start, QColor color) {
                     const double size = qMax(1.5, v.value * h / double(maxValue));
                     if (v.value >= 0) {
                         p.fillRect(QRectF(start, base - size, w, size), color);
@@ -189,7 +191,10 @@ namespace {
     };
 } // namespace
 
-void ReportCharts::open(QWidget* parent, QDate month, const AttendanceSettings::GlobalSettings& settings, bool annual)
+void ReportCharts::open(QWidget* parent,
+                        const QDate month,
+                        const AttendanceSettings::GlobalSettings& settings,
+                        const bool annual)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(u"趋势分析与年度考勤热力图"_s);
@@ -197,7 +202,7 @@ void ReportCharts::open(QWidget* parent, QDate month, const AttendanceSettings::
     auto* layout = new QVBoxLayout(&dialog);
     auto* row = new QHBoxLayout();
     layout->addLayout(row);
-    const auto combo = [&](QString name, QStringList items) {
+    const auto combo = [&](const QString& name, const QStringList& items) {
         auto* box = new QComboBox();
         box->setObjectName(name);
         box->addItems(items);
@@ -206,7 +211,7 @@ void ReportCharts::open(QWidget* parent, QDate month, const AttendanceSettings::
     };
     auto* mode = combo(u"chartMode"_s, { u"月度趋势"_s, u"年度趋势"_s, u"年度热力图"_s });
     mode->setCurrentIndex(annual ? 1 : 0);
-    const auto selector = [&](int initial) {
+    const auto selector = [&](const int initial) {
         auto* box = new QSpinBox();
         box->setRange(1, 9999);
         box->setValue(initial);
@@ -237,19 +242,15 @@ void ReportCharts::open(QWidget* parent, QDate month, const AttendanceSettings::
     auto* legend = new QLabel();
     legend->setWordWrap(true);
     layout->addWidget(legend);
-    QMap<int, AttendanceSettings::RecordRange> cache;
-    const auto report = [&](QDate first) {
+    QMap<int, RecordRange> cache;
+    const auto report = [&](const QDate first) {
         const auto y = first.year();
         if (!cache.contains(y)) {
             cache.insert(
                 y,
                 AttendanceSettings::loadRange(QSettings { }, QDate(y, 1, 1), QDate(y, 12, 31), settings.schedule));
         }
-        const auto& data = *cache.constFind(y);
-        return AttendanceStatistics::buildMonthlyReport(first,
-                                                        data.records,
-                                                        data.corruptDates,
-                                                        settings.monthlyRules());
+        return AttendanceStatistics::buildMonthlyReport(first, *cache.constFind(y), settings.monthlyRules());
     };
     const auto refresh = [&] {
         plot->year = mode->currentIndex() == 1;
@@ -304,7 +305,7 @@ void ReportCharts::open(QWidget* parent, QDate month, const AttendanceSettings::
                         u"\n每日图形为抵扣前值，月、年合计按月结算。未结束的期间仅含已完成记录。");
         plot->update();
     };
-    plot->openMonth = [&](int m) {
+    plot->openMonth = [&](const int m) {
         period->setCurrentIndex(m - 1);
         mode->setCurrentIndex(0);
     };

@@ -17,7 +17,7 @@ signals:
     void activateRequested();
 
 private:
-    void updateClock(QDateTime now);
+    void updateClock(const QDateTime& now);
     void setupTray();
     enum class Punch
     {
@@ -26,7 +26,8 @@ private:
         EndYesterday
     };
     void punch(Punch action);
-    void remind(QDateTime now, const AttendanceRecord& record, bool missing);
+    void remind(const QDateTime& now, const AttendanceRecord& record, bool missing);
+
     AttendanceSettings::GlobalSettings m_settings;
     AttendanceSettings::RecordReadResult m_today;
     AttendanceSettings::RecordReadResult m_yesterday;

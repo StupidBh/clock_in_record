@@ -111,7 +111,7 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
     QSettings store;
     if (m_reminders) {
         const QSignalBlocker blocker(m_reminders);
-        m_reminders->setChecked(store.value(u"tray/reminders"_s, false).toBool());
+        m_reminders->setChecked(AttendanceSettings::remindersEnabled(store));
     }
     const auto now = QDateTime::currentDateTime();
     m_date = now.date();
@@ -129,10 +129,9 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
         const QDate date = pending ? m_date : m_date.addDays(-1);
         const auto rules = settings.monthlyRules();
         const auto others = AttendanceSettings::loadMonth(store, date, settings.schedule, date);
-        const auto totals =
-            AttendanceStatistics::buildMonthlyReport(date, others.records, others.corruptDates, rules).totals;
+        const auto totals = AttendanceStatistics::buildMonthlyReport(date, others, rules).totals;
         const auto forecast = AttendanceStatistics::forecast(shift, totals, rules);
-        const auto add = [this](std::optional<int> minute, const QString& label) {
+        const auto add = [this](const std::optional<int> minute, const QString& label) {
             if (minute) {
                 if (!m_milestones.contains(*minute)) {
                     m_milestones.insert(*minute, label);
@@ -147,11 +146,11 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
         }
         if (rules.targetMinutesPerDay > 0) {
             add(forecast.dailyTarget, u"当日目标"_s);
-            if (forecast.targetDays && others.corruptDates.isEmpty()) {
+            if (forecast.targetDays && !totals.unreadableDays) {
                 add(forecast.monthlyTarget, u"月均达标"_s);
             }
         }
-        auto guidance = forecastGuidance(shift, forecast, rules, !others.corruptDates.isEmpty());
+        auto guidance = forecastGuidance(shift, forecast, rules, totals.unreadableDays != 0);
         if (yesterdayPending && !guidance.isEmpty()) {
             guidance.prepend(pending ? u"今日班次"_s : u"昨日班次"_s);
         }
@@ -160,7 +159,7 @@ void TodayAttendancePanel::refresh(const AttendanceSettings::GlobalSettings& set
     updateClock(now);
 }
 
-void TodayAttendancePanel::updateClock(QDateTime now)
+void TodayAttendancePanel::updateClock(const QDateTime& now)
 {
     const auto& stored = m_today;
     const auto& yesterday = m_yesterday;
@@ -187,7 +186,8 @@ void TodayAttendancePanel::updateClock(QDateTime now)
     }
 
     const bool corrupt = !stored && stored.error() != AttendanceSettings::RecordReadError::Missing;
-    auto day = AttendanceRecords::planned(m_date, settings.schedule, settings.plan.cycle, stored ? &*stored : nullptr);
+    const auto day =
+        AttendanceRecords::planned(m_date, settings.schedule, settings.plan.cycle, stored ? &*stored : nullptr);
     const bool missing = !stored || day.state == RecordState::Marker;
     const bool pending = day.state == RecordState::Pending;
     const bool resume = stored && day.state == RecordState::Complete && !day.nextDay && minute > day.departureTime &&
@@ -262,12 +262,11 @@ void TodayAttendancePanel::setupTray()
     menu->addSeparator();
     m_reminders = menu->addAction(u"上下班及餐补提醒"_s);
     m_reminders->setCheckable(true);
-    m_reminders->setChecked(QSettings().value(u"tray/reminders"_s, false).toBool());
-    connect(m_reminders, &QAction::toggled, this, [this](bool enabled) {
+    connect(m_reminders, &QAction::toggled, this, [this](const bool enabled) {
         QSettings settings;
-        settings.setValue(u"tray/reminders"_s, enabled);
-        settings.sync();
-        if (settings.status() != QSettings::NoError) {
+        if (!AttendanceSettings::saveReminders(settings, enabled)) {
+            const QSignalBlocker blocker(m_reminders);
+            m_reminders->setChecked(!enabled);
             QMessageBox::warning(this, u"提醒"_s, u"提醒设置未能保存。"_s);
         }
     });
@@ -282,7 +281,7 @@ void TodayAttendancePanel::setupTray()
         }
     });
     m_tray->setContextMenu(menu);
-    connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
+    connect(m_tray, &QSystemTrayIcon::activated, this, [this](const QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
             emit activateRequested();
         }
@@ -291,7 +290,7 @@ void TodayAttendancePanel::setupTray()
     m_tray->show();
 }
 
-void TodayAttendancePanel::punch(Punch action)
+void TodayAttendancePanel::punch(const Punch action)
 {
     if (QApplication::activeModalWidget()) {
         return;
@@ -326,13 +325,13 @@ void TodayAttendancePanel::punch(Punch action)
     }
 }
 
-void TodayAttendancePanel::remind(QDateTime now, const AttendanceRecord& record, bool missing)
+void TodayAttendancePanel::remind(const QDateTime& now, const AttendanceRecord& record, const bool missing)
 {
     if (!m_reminders || !m_reminders->isChecked() || m_date != now.date()) {
         return;
     }
     const auto& schedule = record.schedule;
-    const auto notify = [&](QDate& last, QTime time, const QString& text) {
+    const auto notify = [&](QDate& last, const QTime time, const QString& text) {
         if (last != m_date && now.time() >= time && time.secsTo(now.time()) < 300) {
             last = m_date;
             m_tray->showMessage(u"考勤提醒"_s, text);

@@ -21,15 +21,15 @@ using namespace Qt::StringLiterals;
 using AttendanceFormatter::formatMinutes;
 
 namespace {
-    AnnualStatistics loadYear(int year, const AttendanceSettings::GlobalSettings& settings)
+    AnnualStatistics loadYear(const int year, const AttendanceSettings::GlobalSettings& settings)
     {
         const auto data =
             AttendanceSettings::loadRange(QSettings { }, QDate(year, 1, 1), QDate(year, 12, 31), settings.schedule);
-        return AttendanceStatistics::buildAnnualReport(year, data.records, data.corruptDates, settings.monthlyRules());
+        return AttendanceStatistics::buildAnnualReport(year, data, settings.monthlyRules());
     }
 
     void compare(QWidget* parent,
-                 int year,
+                 const int year,
                  const AnnualStatistics& annual,
                  const AttendanceSettings::GlobalSettings& settings)
     {
@@ -62,7 +62,7 @@ namespace {
         hint->setWordWrap(true);
         layout->addWidget(hint);
         QMap<int, AnnualStatistics> cache { { year, annual } };
-        const auto stats = [&](int y, int start, int length) {
+        const auto stats = [&](const int y, const int start, const int length) {
             if (y < 1) {
                 return MonthlyStatistics { };
             }
@@ -90,7 +90,7 @@ namespace {
                 default: return s.attendanceDays;
                 }
             };
-            const auto format = [&](int amount) {
+            const auto format = [&](const int amount) {
                 return metric->currentIndex() == 3 ? u"%1 天"_s.arg(amount) : formatMinutes(amount);
             };
             const auto describe = [&](const MonthlyStatistics& s) {
@@ -125,7 +125,9 @@ namespace {
     }
 } // namespace
 
-void AnnualStatisticsDialog::showYear(QWidget* parent, int year, const AttendanceSettings::GlobalSettings& settings)
+void AnnualStatisticsDialog::showYear(QWidget* parent,
+                                      const int year,
+                                      const AttendanceSettings::GlobalSettings& settings)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(u"年度统计"_s);
@@ -188,7 +190,7 @@ void AnnualStatisticsDialog::showYear(QWidget* parent, int year, const Attendanc
     table->verticalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     layout->addWidget(table, 1);
 
-    const auto addTrend = [&](int row, int column, int minutes, int peak) {
+    const auto addTrend = [&](const int row, const int column, const int minutes, const int peak) {
         auto* cell = new QWidget();
         auto* container = new QHBoxLayout(cell);
         container->setContentsMargins(Gap, 0, Gap, 0);
@@ -205,9 +207,10 @@ void AnnualStatisticsDialog::showYear(QWidget* parent, int year, const Attendanc
     };
     AnnualStatistics annual;
     const auto rules = settings.monthlyRules();
-    const auto refresh = [&](int selectedYear) {
+    const auto refresh = [&](const int selectedYear) {
         annual = loadYear(selectedYear, settings);
-        const auto& [months, total, unreadable, peakWork, peakOvertime] = annual;
+        const auto& [months, total, peakWork, peakOvertime] = annual;
+        const int unreadable = total.unreadableDays;
         for (int row = 0; row < 12; ++row) {
             const auto& stats = months[row];
             const QStringList cells { u"%1月"_s.arg(row + 1),

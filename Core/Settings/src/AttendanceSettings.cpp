@@ -17,6 +17,7 @@ namespace {
     constexpr auto CompletionField = "complete"_L1;
     constexpr auto SlotsGroup = "slots"_L1;
     constexpr auto StorageVersionKey = "metadata/storageVersion"_L1;
+    constexpr auto RemindersKey = "tray/reminders"_L1;
     constexpr int SlotCount = 2;
     using AttendanceSettings::CurrentStorageVersion;
 
@@ -281,7 +282,7 @@ namespace {
     template<typename T>
     std::optional<ReadableSlot<T>> findReadableSlot(const QSettings& settings,
                                                     const QString& group,
-                                                    std::optional<int> requested,
+                                                    const std::optional<int> requested,
                                                     std::optional<T> (*load)(const QSettings&, const QString&, int))
     {
         static_assert(SlotCount == 2);
@@ -324,7 +325,7 @@ namespace {
     }
 
     bool savePunch(QSettings& settings,
-                   QDate date,
+                   const QDate date,
                    const AttendanceRecord& record,
                    const AttendanceSettings::ConfirmOverlaps& confirm)
     {
@@ -435,7 +436,7 @@ namespace AttendanceSettings {
         return choices;
     }
 
-    bool recoverSettings(QSettings& settings, int selected, const QString& safetyFile)
+    bool recoverSettings(QSettings& settings, const int selected, const QString& safetyFile)
     {
         settings.sync();
         if (settings.status() != QSettings::NoError || hasNewerStorageVersion(settings) ||
@@ -499,14 +500,39 @@ namespace AttendanceSettings {
         return syncSuccessfully(settings);
     }
 
-    RecordRange
-        loadRange(const QSettings& settings, QDate first, QDate last, const WorkSchedule& fallback, QDate exclude)
+    bool remindersEnabled(const QSettings& settings)
+    {
+        return settings.value(RemindersKey, false).toBool();
+    }
+
+    bool saveReminders(QSettings& settings, const bool enabled)
+    {
+        if (hasNewerStorageVersion(settings)) {
+            return false;
+        }
+        settings.setValue(RemindersKey, enabled);
+        return syncSuccessfully(settings);
+    }
+
+    RecordRange loadAll(const QSettings& settings, const WorkSchedule& fallback)
+    {
+        return loadRange(settings, QDate(1, 1, 1), QDate(9999, 12, 31), fallback);
+    }
+
+    RecordRange loadRange(const QSettings& settings,
+                          const QDate first,
+                          const QDate last,
+                          const WorkSchedule& fallback,
+                          const QDate exclude)
     {
         RecordRange range;
-        const auto groups = settings.childGroups();
-        const QSet<QString> present(groups.cbegin(), groups.cend());
-        for (auto date = first; date.isValid() && date <= last; date = date.addDays(1)) {
-            if (date == exclude || !present.contains(recordGroup(date))) {
+        if (!first.isValid() || !last.isValid() || first > last) {
+            return range;
+        }
+        // Iterate stored groups, not every possible date when searching or backing up all years.
+        for (const auto& group : settings.childGroups()) {
+            const auto date = QDate::fromString(group, Qt::ISODate);
+            if (!date.isValid() || date < first || date > last || date == exclude || recordGroup(date) != group) {
                 continue;
             }
             const auto record = loadRecord(settings, date, fallback);
@@ -520,15 +546,11 @@ namespace AttendanceSettings {
         return range;
     }
 
-    RecordRange loadMonth(const QSettings& settings, QDate month, const WorkSchedule& fallback, QDate exclude)
+    RecordRange
+        loadMonth(const QSettings& settings, const QDate month, const WorkSchedule& fallback, const QDate exclude)
     {
         const QDate first(month.year(), month.month(), 1);
         return loadRange(settings, first, first.addDays(first.daysInMonth() - 1), fallback, exclude);
-    }
-
-    bool hasRecord(const QSettings& settings, const QDate& date)
-    {
-        return loadRecord(settings, date, { }).has_value();
     }
 
     QList<ShiftOverlap> overlapsForChanges(const QSettings& settings, const QMap<QDate, AttendanceRecord>& changes)
@@ -549,7 +571,7 @@ namespace AttendanceSettings {
     }
 
     bool punchIn(QSettings& settings,
-                 QDateTime now,
+                 const QDateTime& now,
                  const WorkSchedule& schedule,
                  const ConfirmOverlaps& confirm,
                  const ShiftCycle& cycle)
@@ -570,20 +592,20 @@ namespace AttendanceSettings {
         return savePunch(settings, date, record, confirm);
     }
 
-    bool resume(QSettings& settings, QDateTime now, const ConfirmOverlaps& confirm)
+    bool resume(QSettings& settings, const QDateTime& now, const ConfirmOverlaps& confirm)
     {
         auto record = loadRecord(settings, now.date(), { });
         if (!now.isValid() || !record || record->state != RecordState::Complete || record->nextDay) {
             return false;
         }
-        record->details.gaps.append(
-            { record->departureTime.msecsSinceStartOfDay() / 60000, now.time().msecsSinceStartOfDay() / 60000 });
+        record->details.gaps.append({ .start = record->departureTime.msecsSinceStartOfDay() / 60000,
+                                      .end = now.time().msecsSinceStartOfDay() / 60000 });
         record->departureTime = { };
         record->state = RecordState::Pending;
         return savePunch(settings, now.date(), *record, confirm);
     }
 
-    bool punchOut(QSettings& settings, QDate date, QDateTime now, const ConfirmOverlaps& confirm)
+    bool punchOut(QSettings& settings, const QDate date, const QDateTime& now, const ConfirmOverlaps& confirm)
     {
         auto record = loadRecord(settings, date, { });
         const auto days = date.daysTo(now.date());

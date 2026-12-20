@@ -3,38 +3,28 @@
 #include "Application/Theme.h"
 #include "Calendar/CustomCalendarWidget.h"
 #include "Settings/AttendanceSettings.h"
-#include "Settings/GlobalSettingsDialog.h"
 #include "Settings/TimeSettingDialog.h"
-#include "Widgets/MonthlyStatisticsPanel.h"
 #include "Widgets/TodayAttendancePanel.h"
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDialogButtonBox>
-#include <QTableWidget>
 #include <QDoubleSpinBox>
-#include <QFileDialog>
 #include <QFile>
-#include <QKeyEvent>
+#include <QFileDialog>
 #include <QLabel>
 #include <QLayout>
 #include <QMessageBox>
 #include <QMenu>
-#include <QMouseEvent>
 #include <QPushButton>
 #include <QProgressBar>
-#include <QScrollArea>
-#include <QScrollBar>
 #include <QSettings>
 #include <QSpinBox>
 #include <QSystemTrayIcon>
-#include <QTableView>
+#include <QTableWidget>
 #include <QTemporaryDir>
-#include <QTextCharFormat>
 #include <QTimeEdit>
 #include <QTimer>
-#include <QToolButton>
 
 using namespace UiTest;
 
@@ -42,7 +32,6 @@ namespace {
     void testIncompleteMonth()
     {
         QSettings settings;
-        settings.clear();
         const QDate date = QDate::currentDate();
         const QDate first(date.year(), date.month(), 1);
         settings.setValue(first.toString(Qt::ISODate) + u"/activeSlot", 0);
@@ -73,7 +62,6 @@ namespace {
     {
         QTemporaryDir directory;
         QSettings settings;
-        settings.clear();
         const QDate day(2024, 2, 29);
         AttendanceRecord record;
         record.details.note = u"客户项目"_s;
@@ -130,7 +118,6 @@ namespace {
     void testForecastRefresh()
     {
         QSettings storage;
-        storage.clear();
         const QDate today = QDate::currentDate();
         const QDate other(today.year(), today.month(), today.day() == 1 ? 2 : 1);
         AttendanceRecord shift;
@@ -169,7 +156,6 @@ namespace {
     void testIndependentPunches()
     {
         QSettings settings;
-        settings.clear();
         const auto today = QDate::currentDate();
         const auto yesterday = today.addDays(-1);
         WorkSchedule previous;
@@ -216,21 +202,6 @@ namespace {
         auto* pendingCount = window.findChild<QLabel*>(u"pendingCount"_s);
         expectTrue("pending count visible at minimum size", pendingCount && !pendingCount->visibleRegion().isEmpty());
         expectTrue("two shifts fit small window", window.size() == QSize(720, 520) && finishYesterday->isVisible());
-        auto* calendar = window.findChild<CustomCalendarWidget*>();
-        auto* table = calendar->findChild<QTableView*>();
-        const QDate sample(2024, 4, 1);
-        auto record = AttendanceRecords::createRecord(sample, { });
-        record.arrivalTime = QTime(8, 15);
-        record.departureTime = QTime(18, 45);
-        expectTrue("seed compact display", AttendanceSettings::saveRecord(settings, sample, record));
-        calendar->setCurrentPage(2024, 4);
-        QApplication::processEvents();
-        auto cell = table->visualRect(table->model()->index(2, 0));
-        cell.setTop(cell.center().y());
-        const auto punchImage = table->viewport()->grab(cell).toImage();
-        window.findChild<QPushButton*>(u"hoursView"_s)->click();
-        expectTrue("compact modes paint distinct details below the date",
-                   punchImage != table->viewport()->grab(cell).toImage());
         // Make the overlap independent of whether the clock crosses a minute during the test.
         auto draft = AttendanceSettings::loadRecord(settings, today, { }).value();
         draft.arrivalTime = QTime(0, 0);
@@ -264,13 +235,50 @@ namespace {
                        current->state == RecordState::Pending);
         expectTrue("yesterday action removed after finish", finishYesterday->isHidden() && !start->isEnabled());
         expectTrue("tray removes completed yesterday", !trayYesterday || !trayYesterday->isVisible());
-        settings.clear();
     }
 
-    void testTodayAndReports()
+    void testTrayReminders()
+    {
+        if (!QSystemTrayIcon::isSystemTrayAvailable()) {
+            return;
+        }
+        QSettings store;
+        const auto icon = qApp->windowIcon();
+        qApp->setWindowIcon(QIcon(u":/Icons/logo.ico"_s));
+        AttendanceMainWindow window;
+        qApp->setWindowIcon(icon);
+        auto* tray = window.findChild<QSystemTrayIcon*>();
+        QAction* reminders = nullptr;
+        if (tray && tray->contextMenu()) {
+            for (auto* action : tray->contextMenu()->actions()) {
+                if (action->isCheckable()) {
+                    reminders = action;
+                }
+            }
+        }
+        expectTrue("reminders default to off", reminders && !reminders->isChecked());
+        if (!reminders) {
+            return;
+        }
+        reminders->trigger();
+        expectTrue("tray saves enabled state", AttendanceSettings::remindersEnabled(QSettings { }));
+        store.setValue(u"metadata/storageVersion"_s, AttendanceSettings::CurrentStorageVersion + 1);
+        bool warned = false;
+        QTimer::singleShot(0, &window, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                warned = box->text().contains(u"未能保存");
+                box->accept();
+            }
+        });
+        reminders->trigger();
+        QApplication::processEvents();
+        expectTrue("failed save warns and restores the toggle",
+                   warned && reminders->isChecked() && AttendanceSettings::remindersEnabled(QSettings { }));
+    }
+
+    void testTodayShift()
     {
         QSettings settings;
-        settings.clear();
         const auto today = QDate::currentDate();
         {
             AttendanceMainWindow window;
@@ -293,12 +301,6 @@ namespace {
             expectTrue("live projection", forecast && forecast->text().contains(u"餐补 21:00"));
             expectTrue("draft not counted",
                        window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s)->text() == u"0 / 0 天");
-            auto* hours = window.findChild<QPushButton*>(u"hoursView"_s);
-            auto* punches = window.findChild<QPushButton*>(u"punchView"_s);
-            expectTrue("punch mode by default", punches->isChecked() && !hours->isChecked());
-            hours->click();
-            hours->click();
-            expectTrue("hours mode exclusive", hours->isChecked() && !punches->isChecked());
             expectTrue("show only the next punch action",
                        start->isHidden() && window.findChild<QPushButton*>(u"punchOut"_s)->isVisible());
             expectTrue("small window with forecast", window.width() == 720 && window.height() == 520);
@@ -321,6 +323,22 @@ namespace {
         }
         const auto closed = AttendanceSettings::loadRecord(settings, today, { });
         expectTrue("manual finish persists", closed && closed->nextDay && closed->state == RecordState::Complete);
+        AttendanceMainWindow window;
+        window.show();
+        auto* calendar = window.findChild<CustomCalendarWidget*>();
+        calendar->showPreviousMonth();
+        QApplication::processEvents();
+        auto* date = window.findChild<QLabel*>(u"todayDate"_s);
+        auto* status = window.findChild<QLabel*>(u"todayStatus"_s);
+        auto* details = window.findChild<QLabel*>(u"todayShiftDetails"_s);
+        expectTrue("today stays distinct from the browsed month",
+                   date && date->text().contains(today.toString(u"M月d日"_s)) && status &&
+                       status->text() == u"已下班" && details && details->text().contains(u"次日 01:00"));
+    }
+
+    void testTargetProgress()
+    {
+        QSettings settings;
         const QDate first(2024, 2, 1);
         TimeSettingDialog leave(first);
         leave.findChild<QComboBox*>(u"dayType"_s)->setCurrentIndex(static_cast<int>(DayType::Leave));
@@ -334,45 +352,21 @@ namespace {
         auto* calendar = window.findChild<CustomCalendarWidget*>();
         calendar->setCurrentPage(2024, 2);
         QApplication::processEvents();
-        auto* date = window.findChild<QLabel*>(u"todayDate"_s);
-        auto* status = window.findChild<QLabel*>(u"todayStatus"_s);
-        auto* details = window.findChild<QLabel*>(u"todayShiftDetails"_s);
-        expectTrue("today stays distinct from the browsed month",
-                   date && date->text().contains(today.toString(u"M月d日"_s)) && status &&
-                       status->text() == u"已下班" && details && details->text().contains(u"次日 01:00"));
         auto* total = window.findChild<QLabel*>(u"targetTotal"_s);
         auto* percent = window.findChild<QLabel*>(u"targetPercent"_s);
-        expectTrue("no eligible days explains hidden progress",
+        expectTrue("leave alone does not create a target",
                    total && total->text().contains(u"暂无计入目标") && percent && !percent->isVisible());
-        auto* batch = window.findChild<QPushButton*>(u"batchEdit"_s);
-        QTimer::singleShot(0, &window, [&]() {
-            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) {
-                return;
-            }
-            QTimer::singleShot(0, dialog, [&]() {
-                auto* confirm = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-                expectTrue("preview skips leave and weekends", confirm && confirm->text().contains(u"20 天"));
-                if (confirm && confirm->button(QMessageBox::Yes)) {
-                    confirm->button(QMessageBox::Yes)->click();
-                }
-            });
-            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
-            dialog->close();
-        });
-        batch->click();
-        expectTrue("batch fills 20 remaining weekdays",
-                   window.findChild<QLabel*>(u"statsWorkDaysValueLabel"_s)->text() == u"20 / 20 天");
-        expectTrue("weekend skipped", !AttendanceSettings::hasRecord(settings, first.addDays(2)));
+        expectTrue("add eligible day", AttendanceSettings::saveRecord(settings, first.addDays(1), { }));
+        window.findChild<TodayAttendancePanel*>()->recordChanged();
         QApplication::processEvents();
         auto* progress = window.findChild<QProgressBar*>(u"targetProgress"_s);
         expectTrue("target spans both columns",
                    progress->isVisible() &&
                        progress->width() == progress->parentWidget()->layout()->contentsRect().width());
         expectTrue("target hours and progress visible without hovering",
-                   total && total->isVisible() && total->text() == u"目标 50小时" && percent && percent->isVisible() &&
-                       percent->text() == u"0%");
-        for (const auto scheme : { Qt::ColorScheme::Light, Qt::ColorScheme::Dark }) {
+                   total && total->isVisible() && total->text() == u"目标 2小时30分钟" && percent &&
+                       percent->isVisible() && percent->text() == u"0%");
+        for (const auto scheme : { Qt::ColorScheme::Dark, Qt::ColorScheme::Light }) {
             AttendanceTheme::apply(*qApp, scheme);
             QApplication::processEvents();
             const auto color = calendar->dateTextFormat(first.addDays(1)).background().color();
@@ -380,11 +374,23 @@ namespace {
                        color ==
                            AttendanceTheme::attendanceBackground(qApp->palette(), AttendanceTheme::DayTone::Normal));
         }
+    }
+
+    void testAnnualReport()
+    {
+        QSettings settings;
+        expectTrue("seed February",
+                   AttendanceSettings::saveRecord(settings, QDate(2024, 2, 1), { }) &&
+                       AttendanceSettings::saveRecord(settings, QDate(2024, 2, 29), { }));
         AttendanceRecord extra;
         extra.departureTime = QTime(21, 0);
         expectTrue("seed annual overtime", AttendanceSettings::saveRecord(settings, QDate(2024, 3, 4), extra));
         extra.departureTime = QTime(19, 30);
         expectTrue("seed prior year", AttendanceSettings::saveRecord(settings, QDate(2023, 3, 1), extra));
+        AttendanceMainWindow window;
+        window.findChild<CustomCalendarWidget*>()->setCurrentPage(2024, 2);
+        window.show();
+        QApplication::processEvents();
         QTimer::singleShot(0, &window, [&]() {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             expectTrue("annual dialog opens", dialog != nullptr);
@@ -393,12 +399,12 @@ namespace {
             }
             auto* table = dialog->findChild<QTableWidget*>(u"annualTable"_s);
             expectTrue("annual has monthly hours",
-                       table && table->rowCount() == 12 && table->item(1, 2)->text() == u"160小时");
-            const auto trend = [table](int row, int column) {
+                       table && table->rowCount() == 12 && table->item(1, 2)->text() == u"16小时");
+            const auto trend = [table](const int row, const int column) {
                 return table->cellWidget(row, column)->findChild<QProgressBar*>();
             };
             expectTrue("annual trends scale independently",
-                       trend(1, 6)->maximum() == 160 * 60 && trend(1, 6)->value() == 160 * 60 &&
+                       trend(1, 6)->maximum() == 16 * 60 && trend(1, 6)->value() == 16 * 60 &&
                            trend(1, 7)->value() == 0 && trend(2, 7)->maximum() == 150 && trend(2, 7)->value() == 150);
             auto* year = dialog->findChild<QSpinBox*>(u"annualYear"_s);
             year->setValue(2001);
@@ -441,7 +447,7 @@ namespace {
                 period->setCurrentIndex(2);
                 expectTrue("five annual periods", grid->rowCount() == 5 && grid->item(4, 0)->text() == u"2024");
                 compare->findChild<QComboBox*>(u"trendMetric"_s)->setCurrentIndex(3);
-                expectTrue("compare days", grid->item(4, 5)->text() == u"+20 天");
+                expectTrue("compare days", grid->item(4, 5)->text() == u"+2 天");
                 compare->close();
             });
             dialog->findChild<QPushButton*>(u"comparePeriods"_s)->click();
@@ -458,12 +464,36 @@ namespace {
             const auto csv = file.readAll();
             expectTrue("monthly, quarterly and annual rows",
                        csv.startsWith("\xEF\xBB\xBF") && csv.count("\r\n") == 18 &&
-                           csv.contains("2024-03,1,1,630,150,") && csv.contains("2024-Q1,21,21,10230,150,") &&
-                           csv.contains(u"2024 全年,21,21,10230,150,"_s.toUtf8()));
+                           csv.contains("2024-03,1,1,630,150,") && csv.contains("2024-Q1,3,3,1590,150,") &&
+                           csv.contains(u"2024 全年,3,3,1590,150,"_s.toUtf8()));
             dialog->accept();
         });
         window.findChild<QPushButton*>(u"annualReport"_s)->click();
-        settings.clear();
+    }
+
+    void testMonthlyRules()
+    {
+        using namespace AttendanceSettings;
+        QSettings store;
+        const auto today = QDate::currentDate();
+        const QDate first(today.year(), today.month(), 1);
+        const AttendanceRecord shortDay { .needAverageCal = false, .arrivalTime = QTime(10, 0) };
+        const AttendanceRecord longDay { .needAverageCal = false, .departureTime = QTime(23, 0) };
+        expectTrue("seed two excluded days",
+                   saveGlobalSettings(store, { .overtimeOffsetsMissingWork = true }) &&
+                       saveRecord(store, first, shortDay) && saveRecord(store, first.addDays(1), longDay));
+        AttendanceMainWindow window;
+        auto* total = window.findChild<QLabel*>(u"statsOvertimeValueLabel"_s);
+        auto* missing = window.findChild<QLabel*>(u"statsMissingWorkValueLabel"_s);
+        auto* target = window.findChild<QLabel*>(u"statsTargetValueLabel"_s);
+        expectTrue("offset settles across dates even with no target days",
+                   total->text() == u"3小时30分钟" && missing->text() == u"0分钟" &&
+                       missing->property("tone").toString() == u"neutral" && target->text() == u"--");
+        window.findChild<QCheckBox*>(u"overtimeOffsetsMissingWorkCheckBox"_s)->setChecked(false);
+        QApplication::processEvents();
+        expectTrue("rule preview restores raw totals and shortage warning",
+                   total->text() == u"4小时30分钟" && missing->text() == u"1小时" &&
+                       missing->property("tone").toString() == u"error" && target->text() == u"--");
     }
 } // namespace
 
@@ -473,8 +503,12 @@ int main(int argc, char* argv[])
                argv,
                u"ReportUiTests"_s,
                { testIncompleteMonth,
+                 testMonthlyRules,
                  testExportMonthlyCsv,
                  testForecastRefresh,
                  testIndependentPunches,
-                 testTodayAndReports });
+                 testTrayReminders,
+                 testTodayShift,
+                 testTargetProgress,
+                 testAnnualReport });
 }

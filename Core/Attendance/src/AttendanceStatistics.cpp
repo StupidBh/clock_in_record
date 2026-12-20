@@ -1,6 +1,10 @@
 #include "Attendance/AttendanceStatistics.h"
 #include "Attendance/WorkTimeCalculator.h"
 
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
 std::optional<double> MonthlyStatistics::averageOvertimeMinutes() const
 {
     if (workDays == 0) {
@@ -9,17 +13,15 @@ std::optional<double> MonthlyStatistics::averageOvertimeMinutes() const
     return static_cast<double>(overtimeMinutes) / workDays;
 }
 
-int MonthlyStatistics::targetDifference(int targetMinutesPerDay) const
+int MonthlyStatistics::targetDifference(const int targetMinutesPerDay) const
 {
     return overtimeMinutes - targetMinutesPerDay * workDays;
 }
 
 namespace {
-    MonthlyDay summarizeDay(const AttendanceRecord& record, bool mealEnabled, MonthlyStatistics& totals)
+    void accumulateDay(const MonthlyDay& day, MonthlyStatistics& totals)
     {
-        MonthlyDay day { .record = record,
-                         .rawWork = WorkTimeCalculator::calculateWorkTimeResult(record),
-                         .countsMeal = AttendanceStatistics::countsMealSubsidy(record, mealEnabled) };
+        const auto& record = day.record;
         if (day.countsMeal) {
             ++totals.mealSubsidyCount;
         }
@@ -36,10 +38,18 @@ namespace {
             totals.overtimeMinutes += day.rawWork.overtimeMinutes;
             totals.missingWorkMinutes += day.rawWork.missingWorkMinutes;
         }
+    }
+
+    MonthlyDay summarizeDay(const AttendanceRecord& record, const bool mealEnabled, MonthlyStatistics& totals)
+    {
+        MonthlyDay day { .record = record,
+                         .rawWork = WorkTimeCalculator::calculateWorkTimeResult(record),
+                         .countsMeal = AttendanceStatistics::countsMealSubsidy(record, mealEnabled) };
+        accumulateDay(day, totals);
         return day;
     }
 
-    WorkTimeResult combined(const MonthlyStatistics& totals, const WorkTimeResult& day, bool offsetEnabled)
+    WorkTimeResult combined(const MonthlyStatistics& totals, const WorkTimeResult& day, const bool offsetEnabled)
     {
         return WorkTimeCalculator::applyOvertimeOffset(
             { .overtimeMinutes = totals.overtimeMinutes + day.overtimeMinutes,
@@ -47,7 +57,7 @@ namespace {
             offsetEnabled);
     }
 
-    void finishMonth(MonthlyStatistics& totals, bool offsetEnabled)
+    void finishMonth(MonthlyStatistics& totals, const bool offsetEnabled)
     {
         const auto adjusted = combined(totals, { }, offsetEnabled);
         totals.offsetMinutes = totals.overtimeMinutes - adjusted.overtimeMinutes;
@@ -82,7 +92,7 @@ namespace {
 } // namespace
 
 namespace AttendanceStatistics {
-    bool countsMealSubsidy(const AttendanceRecord& record, bool mealSubsidyEnabled)
+    bool countsMealSubsidy(const AttendanceRecord& record, const bool mealSubsidyEnabled)
     {
         return mealSubsidyEnabled && WorkTimeCalculator::hasValidAttendanceRange(record) &&
                (record.nextDay || record.departureTime >= record.schedule.mealSubsidyTime);
@@ -117,8 +127,10 @@ namespace AttendanceStatistics {
                     const int end = qMin(a.end - 1440, b.end);
                     if (start < end) {
                         const bool pending = second->state == RecordState::Pending && b == spans.last();
-                        result.append(
-                            { next, QTime(0, 0).addSecs(start * 60), QTime(0, 0).addSecs(end * 60), pending });
+                        result.append({ .date = next,
+                                        .start = QTime(0, 0).addSecs(start * 60),
+                                        .end = QTime(0, 0).addSecs(end * 60),
+                                        .pending = pending });
                     }
                 }
             }
@@ -126,7 +138,59 @@ namespace AttendanceStatistics {
         return result;
     }
 
-    DepartureForecast forecast(AttendanceRecord day, const MonthlyStatistics& otherDays, MonthlyRules rules)
+    MonthlyReview reviewMonth(const RecordRange& data, const QDate first, const QDate today, const ShiftCycle& cycle)
+    {
+        MonthlyReview review;
+        QSet<QDate> dates;
+        const auto last = first.addDays(first.daysInMonth() - first.day());
+        for (auto date = first; date.isValid() && date <= last; date = date.addDays(1)) {
+            dates.insert(date);
+            const auto record = data.records.constFind(date);
+            if (data.corruptDates.contains(date)) {
+                review.issues[date] << u"记录损坏"_s;
+            }
+            else if (record == data.records.cend() || record->state == RecordState::Marker) {
+                const auto* marker = record == data.records.cend() ? nullptr : &*record;
+                if (date < today && isWorkday(date, AttendanceRecords::planned(date, { }, cycle, marker).dayType)) {
+                    review.issues[date] << u"漏卡：工作日没有打卡"_s;
+                    ++review.missingDays;
+                }
+            }
+            else if (record->state == RecordState::Pending) {
+                if (date < today) {
+                    review.issues[date] << u"待下班（请核对跨日班次）"_s;
+                }
+            }
+            else {
+                const auto work = WorkTimeCalculator::calculateWorkTimeResult(*record);
+                if (work.actualWorkMinutes > 720) {
+                    review.issues[date] << u"工时超过 12 小时"_s;
+                }
+                if (work.missingWorkMinutes) {
+                    review.issues[date] << u"抵扣前缺口 %1 分钟"_s.arg(work.missingWorkMinutes);
+                }
+            }
+        }
+        for (const auto& overlap : shiftOverlaps(data.records, dates)) {
+            const auto previous = overlap.date.addDays(-1);
+            for (const auto date : { previous, overlap.date }) {
+                if (!dates.contains(date)) {
+                    continue;
+                }
+                const auto other = date == previous ? overlap.date : previous;
+                const auto reason =
+                    (overlap.pending ? u"与 %1 班次可能重叠"_s : u"与 %1 班次重叠"_s).arg(other.toString(Qt::ISODate));
+                auto& issues = review.issues[date];
+                if (!issues.contains(reason)) {
+                    issues << reason;
+                }
+            }
+        }
+        return review;
+    }
+
+    DepartureForecast
+        forecast(const AttendanceRecord& day, const MonthlyStatistics& otherDays, const MonthlyRules rules)
     {
         DepartureForecast result;
         result.targetDays = otherDays.workDays + (day.needAverageCal ? 1 : 0);
@@ -159,7 +223,8 @@ namespace AttendanceStatistics {
         return result;
     }
 
-    MonthPlan planMonth(const MonthlyReport& report, QDate first, const WorkSchedule& schedule, const ShiftCycle& cycle)
+    MonthPlan
+        planMonth(const MonthlyReport& report, const QDate first, const WorkSchedule& schedule, const ShiftCycle& cycle)
     {
         MonthPlan plan;
         QMap<QDate, AttendanceRecord> shifts;
@@ -200,9 +265,9 @@ namespace AttendanceStatistics {
     }
 
     std::optional<DepartureScenario> simulate(const MonthlyReport& report,
-                                              QDate date,
+                                              const QDate date,
                                               const WorkSchedule& schedule,
-                                              int departure,
+                                              const int departure,
                                               const ShiftCycle& cycle)
     {
         if (!date.isValid() || QDate(date.year(), date.month(), 1) != report.month || departure < 0 ||
@@ -222,7 +287,7 @@ namespace AttendanceStatistics {
                 }
             }
             else if (day) {
-                summarizeDay(day->record, report.rules.mealEnabled, totals);
+                accumulateDay(*day, totals);
             }
         }
         shift.state = RecordState::Complete;
@@ -233,24 +298,10 @@ namespace AttendanceStatistics {
         }
         const auto day = summarizeDay(shift, report.rules.mealEnabled, totals);
         finishMonth(totals, report.rules.offsetEnabled);
-        return DepartureScenario { day, totals };
+        return DepartureScenario { .day = day, .totals = totals };
     }
 
-    MonthlyStatistics
-        calculate(std::span<const AttendanceRecord> records, bool mealSubsidyEnabled, bool overtimeOffsetsMissingWork)
-    {
-        MonthlyStatistics totals;
-        for (const AttendanceRecord& record : records) {
-            summarizeDay(record, mealSubsidyEnabled, totals);
-        }
-        finishMonth(totals, overtimeOffsetsMissingWork);
-        return totals;
-    }
-
-    MonthlyReport buildMonthlyReport(const QDate& month,
-                                     const QMap<QDate, AttendanceRecord>& visibleRecords,
-                                     const QSet<QDate>& corruptDates,
-                                     MonthlyRules rules)
+    MonthlyReport buildMonthlyReport(const QDate month, const RecordRange& data, const MonthlyRules rules)
     {
         MonthlyReport report;
         report.rules = rules;
@@ -260,11 +311,11 @@ namespace AttendanceStatistics {
         report.month = QDate(month.year(), month.month(), 1);
         for (int day = 1; day <= month.daysInMonth(); ++day) {
             const QDate date(month.year(), month.month(), day);
-            if (corruptDates.contains(date)) {
+            if (data.corruptDates.contains(date)) {
                 report.days.insert(date, std::nullopt);
                 ++report.totals.unreadableDays;
             }
-            else if (const auto it = visibleRecords.constFind(date); it != visibleRecords.cend()) {
+            else if (const auto it = data.records.constFind(date); it != data.records.cend()) {
                 report.days.insert(date, summarizeDay(it.value(), rules.mealEnabled, report.totals));
             }
         }
@@ -272,7 +323,7 @@ namespace AttendanceStatistics {
         return report;
     }
 
-    MonthlyStatistics sumMonths(std::span<const MonthlyStatistics> months)
+    MonthlyStatistics sumMonths(const std::span<const MonthlyStatistics> months)
     {
         // Offset is settled inside each monthly report, never across months.
         MonthlyStatistics total;
@@ -290,21 +341,17 @@ namespace AttendanceStatistics {
         return total;
     }
 
-    AnnualStatistics buildAnnualReport(int year,
-                                       const QMap<QDate, AttendanceRecord>& records,
-                                       const QSet<QDate>& corruptDates,
-                                       MonthlyRules rules)
+    AnnualStatistics buildAnnualReport(const int year, const RecordRange& data, const MonthlyRules rules)
     {
         AnnualStatistics result;
         for (int month = 1; month <= 12; ++month) {
-            const auto report = buildMonthlyReport(QDate(year, month, 1), records, corruptDates, rules);
+            const auto report = buildMonthlyReport(QDate(year, month, 1), data, rules);
             const auto& stats = report.totals;
             result.months[month - 1] = stats;
             result.peakWork = qMax(result.peakWork, stats.actualWorkMinutes);
             result.peakOvertime = qMax(result.peakOvertime, stats.overtimeMinutes);
         }
         result.totals = sumMonths(result.months);
-        result.unreadableDays = result.totals.unreadableDays;
         return result;
     }
 } // namespace AttendanceStatistics

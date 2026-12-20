@@ -1,5 +1,4 @@
 #pragma once
-#include "Attendance/AttendanceTypes.h"
 #include "Attendance/AttendanceStatistics.h"
 #include "Settings/PersonalPlan.h"
 
@@ -28,7 +27,9 @@ namespace AttendanceSettings {
 
         [[nodiscard]] MonthlyRules monthlyRules() const
         {
-            return { mealSubsidyEnabled, overtimeOffsetsMissingWork, targetOvertimeMinutes };
+            return { .mealEnabled = mealSubsidyEnabled,
+                     .offsetEnabled = overtimeOffsetsMissingWork,
+                     .targetMinutesPerDay = targetOvertimeMinutes };
         }
     };
 
@@ -38,6 +39,8 @@ namespace AttendanceSettings {
     [[nodiscard]] QMap<int, GlobalSettings> recoveryChoices(const QSettings& settings);
     [[nodiscard]] bool recoverSettings(QSettings& settings, int selected, const QString& safetyFile);
     [[nodiscard]] bool saveGlobalSettings(QSettings& settings, const GlobalSettings& globalSettings);
+    [[nodiscard]] bool remindersEnabled(const QSettings& settings);
+    [[nodiscard]] bool saveReminders(QSettings& settings, bool enabled);
 
     enum class RecordReadError
     {
@@ -47,12 +50,7 @@ namespace AttendanceSettings {
     };
     using RecordReadResult = std::expected<AttendanceRecord, RecordReadError>;
 
-    struct RecordRange
-    {
-        QMap<QDate, AttendanceRecord> records;
-        QSet<QDate> corruptDates;
-    };
-
+    [[nodiscard]] RecordRange loadAll(const QSettings& settings, const WorkSchedule& fallback);
     [[nodiscard]] RecordRange loadRange(const QSettings& settings,
                                         QDate first,
                                         QDate last,
@@ -61,17 +59,17 @@ namespace AttendanceSettings {
     [[nodiscard]] RecordRange
         loadMonth(const QSettings& settings, QDate month, const WorkSchedule& fallback, QDate exclude = { });
 
-    [[nodiscard]] bool hasRecord(const QSettings& settings, const QDate& date);
     [[nodiscard]] QList<ShiftOverlap> overlapsForChanges(const QSettings& settings,
                                                          const QMap<QDate, AttendanceRecord>& changes);
     using ConfirmOverlaps = std::function<bool(const QList<ShiftOverlap>&)>;
     [[nodiscard]] bool punchIn(QSettings& settings,
-                               QDateTime now,
+                               const QDateTime& now,
                                const WorkSchedule& schedule,
                                const ConfirmOverlaps& confirm = { },
                                const ShiftCycle& cycle = { });
-    [[nodiscard]] bool resume(QSettings& settings, QDateTime now, const ConfirmOverlaps& confirm = { });
-    [[nodiscard]] bool punchOut(QSettings& settings, QDate date, QDateTime now, const ConfirmOverlaps& confirm = { });
+    [[nodiscard]] bool resume(QSettings& settings, const QDateTime& now, const ConfirmOverlaps& confirm = { });
+    [[nodiscard]] bool
+        punchOut(QSettings& settings, QDate date, const QDateTime& now, const ConfirmOverlaps& confirm = { });
     [[nodiscard]] RecordReadResult
         loadRecord(const QSettings& settings, const QDate& date, const WorkSchedule& scheduleFallback);
     [[nodiscard]] bool saveRecord(QSettings& settings, const QDate& date, const AttendanceRecord& record);

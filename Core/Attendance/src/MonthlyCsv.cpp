@@ -47,27 +47,13 @@ namespace {
         csv += "\r\n";
     }
 
-    QString yesOrNo(bool value)
+    QString yesOrNo(const bool value)
     {
         return value ? u"是"_s : u"否"_s;
     }
 } // namespace
 
-QByteArray MonthlyCsv::render(const QDate& month,
-                              const QMap<QDate, AttendanceRecord>& visibleRecords,
-                              const QSet<QDate>& corruptDates,
-                              bool mealEnabled,
-                              bool offsetEnabled,
-                              int targetMinutesPerDay)
-{
-    return render(AttendanceStatistics::buildMonthlyReport(
-        month,
-        visibleRecords,
-        corruptDates,
-        { .mealEnabled = mealEnabled, .offsetEnabled = offsetEnabled, .targetMinutesPerDay = targetMinutesPerDay }));
-}
-
-QByteArray MonthlyCsv::render(const MonthlyReport& report, DetailMode mode)
+QByteArray MonthlyCsv::render(const MonthlyReport& report, const DetailMode mode)
 {
     const auto& month = report.month;
     const auto& [mealEnabled, offsetEnabled, targetMinutesPerDay] = report.rules;
@@ -158,7 +144,7 @@ QByteArray MonthlyCsv::render(const MonthlyReport& report, DetailMode mode)
     return csv;
 }
 
-QByteArray MonthlyCsv::renderAnnual(int year, const AnnualStatistics& report, MonthlyRules rules)
+QByteArray MonthlyCsv::renderAnnual(const int year, const AnnualStatistics& report, const MonthlyRules rules)
 {
     if (year < 1 || year > 9999) {
         return { };

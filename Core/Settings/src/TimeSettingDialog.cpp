@@ -4,11 +4,11 @@
 #include "Attendance/WorkTimeCalculator.h"
 #include "Settings/AttendanceSettings.h"
 #include "Widgets/CollapsibleGroupBox.h"
+#include "Widgets/DaySegmentsDialog.h"
 #include "Widgets/ShiftWarnings.h"
 
 #include <QCheckBox>
 #include <QComboBox>
-#include "Widgets/DaySegmentsDialog.h"
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -30,7 +30,7 @@ using namespace AttendanceTheme;
 namespace {
     QWidget* createScheduleDetails(const WorkSchedule& schedule)
     {
-        const auto timeRange = [](QTime start, QTime end) {
+        const auto timeRange = [](const QTime start, const QTime end) {
             return u"%1–%2"_s.arg(start.toString(u"HH:mm"_s), end.toString(u"HH:mm"_s));
         };
         auto* const group =
@@ -152,7 +152,7 @@ void TimeSettingDialog::calculateWorkTime() const
     const auto showForecast = [&]() {
         const auto forecast = AttendanceStatistics::forecast(currentRecord, m_otherDays, m_rules);
         const auto guidance =
-            AttendanceFormatter::forecastGuidance(currentRecord, forecast, m_rules, m_incompleteMonth);
+            AttendanceFormatter::forecastGuidance(currentRecord, forecast, m_rules, m_otherDays.unreadableDays != 0);
         QStringList lines;
         for (qsizetype i = 0; i < guidance.size(); i += 2) {
             lines << guidance.mid(i, 2).join(u"     "_s);
@@ -466,7 +466,7 @@ void TimeSettingDialog::setupUi()
     connect(m_nextDay, &QCheckBox::toggled, this, &TimeSettingDialog::calculateWorkTime);
     connect(m_state, &QComboBox::currentIndexChanged, this, &TimeSettingDialog::calculateWorkTime);
     const auto initialType = static_cast<DayType>(m_dayType->currentIndex());
-    connect(m_dayType, &QComboBox::currentIndexChanged, this, [this, previousType = initialType](int index) mutable {
+    auto changeDayType = [this, previousType = initialType](const int index) mutable {
         const auto type = static_cast<DayType>(index);
         auto options = record();
         // The combo already shows the new type, but the punch controls still describe the previous one.
@@ -494,7 +494,8 @@ void TimeSettingDialog::setupUi()
         m_allWorkIsOvertimeCheckBox->setChecked(options.allWorkIsOvertime);
         m_state->setCurrentIndex(static_cast<int>(options.state));
         calculateWorkTime();
-    });
+    };
+    connect(m_dayType, &QComboBox::currentIndexChanged, this, changeDayType);
 }
 
 void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
@@ -526,6 +527,9 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
     if (storedRecord) {
         m_original = *storedRecord;
     }
+    // Other legacy dates use the global fallback, not this shift's saved schedule.
+    const auto others = AttendanceSettings::loadMonth(settings, m_date, m_schedule, m_date);
+    m_otherDays = AttendanceStatistics::buildMonthlyReport(m_date, others, m_rules).totals;
     m_schedule = loadedRecord.schedule;
     auto* details = createScheduleDetails(m_schedule);
     if (!m_templates.isEmpty()) {
@@ -534,7 +538,7 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
         templates->addItem(u"原作息（仅切换本日作息，不改打卡）"_s);
         templates->addItems(m_templates.keys());
         resultLayout.addWidget(templates);
-        const auto apply = [this, templates, &resultLayout, details, original = m_schedule](int i) mutable {
+        const auto apply = [this, templates, &resultLayout, details, original = m_schedule](const int i) mutable {
             m_schedule = i ? m_templates.value(templates->currentText()) : original;
             auto* replacement = createScheduleDetails(m_schedule);
             delete resultLayout.replaceWidget(details, replacement);
@@ -543,7 +547,7 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
             calculateWorkTime();
         };
         connect(templates, &QComboBox::currentIndexChanged, this, apply);
-        connect(m_state, &QComboBox::currentIndexChanged, templates, [templates](int index) {
+        connect(m_state, &QComboBox::currentIndexChanged, templates, [templates](const int index) {
             templates->setEnabled(index != static_cast<int>(RecordState::Marker));
         });
     }
@@ -563,10 +567,6 @@ void TimeSettingDialog::loadRecord(QVBoxLayout& resultLayout)
     if (!loadedRecord.departureTime.isValid()) {
         loadedRecord.departureTime = m_schedule.workEndTime;
     }
-    const auto others = AttendanceSettings::loadMonth(settings, m_date, m_schedule, m_date);
-    m_incompleteMonth = !others.corruptDates.isEmpty();
-    m_otherDays = AttendanceStatistics::buildMonthlyReport(m_date, others.records, others.corruptDates, m_rules).totals;
-
     const QSignalBlocker arrivalBlocker(m_arrivalTimeEdit);
     const QSignalBlocker departureBlocker(m_departureTimeEdit);
     const QSignalBlocker averageBlocker(m_needAverageCalCheckBox);

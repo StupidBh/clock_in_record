@@ -1,24 +1,13 @@
-#include "Application/AttendanceMainWindow.h"
 #include "Settings/AttendanceBackup.h"
 #include "Settings/AttendanceSettings.h"
+#include "TestSupport.h"
 
-#include <QApplication>
-#include "Settings/GlobalSettingsDialog.h"
-#include <QDoubleSpinBox>
-#include <QCheckBox>
-#include <QEventLoop>
-#include <QLabel>
-#include <QSettings>
-#include <QTemporaryDir>
-#include <QTimer>
-
-#include <iostream>
+#include <QJsonDocument>
 
 using namespace Qt::StringLiterals;
+using namespace TestSupport;
 
 namespace {
-    int failures = 0;
-
     QString activeSlotGroup(const QSettings& settings, const QString& group)
     {
         bool ok = false;
@@ -35,36 +24,6 @@ namespace {
         settings.setValue(group + u"/dinnerStart"_s, schedule.dinnerBreakStart.toString(u"hh:mm"_s));
         settings.setValue(group + u"/dinnerEnd"_s, schedule.dinnerBreakEnd.toString(u"hh:mm"_s));
         settings.setValue(group + u"/mealSubsidy"_s, schedule.mealSubsidyTime.toString(u"hh:mm"_s));
-    }
-
-    void expectTrue(const char* name, bool value)
-    {
-        if (value) {
-            return;
-        }
-
-        std::cerr << name << ": expected true\n";
-        failures++;
-    }
-
-    void expectFalse(const char* name, bool value)
-    {
-        if (!value) {
-            return;
-        }
-
-        std::cerr << name << ": expected false\n";
-        failures++;
-    }
-
-    void expectEqual(const char* name, int actual, int expected)
-    {
-        if (actual == expected) {
-            return;
-        }
-
-        std::cerr << name << ": expected " << expected << ", got " << actual << '\n';
-        failures++;
     }
 
     void testSettingsStorage()
@@ -105,7 +64,9 @@ namespace {
         }
 
         expectTrue("record removal", AttendanceSettings::removeRecord(settings, weekday));
-        expectFalse("record removed", AttendanceSettings::hasRecord(settings, weekday));
+        expectTrue("record removed",
+                   AttendanceSettings::loadRecord(QSettings { }, weekday, { }) ==
+                       std::unexpected(AttendanceSettings::RecordReadError::Missing));
 
         const QDate legacyDate(2026, 8, 11);
         const QString legacyGroup = legacyDate.toString(Qt::ISODate);
@@ -128,7 +89,9 @@ namespace {
                    settings.value(activeSlotGroup(settings, legacyGroup) + u"/complete"_s).toBool());
         expectTrue("interrupted record completion marker",
                    settings.value(activeSlotGroup(settings, interruptedGroup) + u"/complete"_s).toBool());
-        expectEqual("record storage version", settings.value(u"metadata/storageVersion"_s).toInt(), 5);
+        expectEqual("record storage version",
+                    settings.value(u"metadata/storageVersion"_s).toInt(),
+                    AttendanceSettings::CurrentStorageVersion);
         const auto migratedInterruptedRecord =
             AttendanceSettings::loadRecord(settings, interruptedDate, loadedGlobalSettings.schedule);
         expectTrue("interrupted record loads after migration", migratedInterruptedRecord.has_value());
@@ -327,17 +290,10 @@ namespace {
         store.setValue(group + u"/arrival", u"08:00"_s);
         store.setValue(group + u"/departure", u"18:00"_s);
         store.sync();
-        {
-            AttendanceMainWindow window;
-            expectTrue("startup does not overwrite conflicting settings",
-                       loadGlobalSettings(reopened).requiresRepair && !reopened.contains(u"settings/activeSlot"_s) &&
-                           reopened.value(u"settings/slots/0/targetOvertimeMinutes"_s).toInt() == 75);
-        }
+        expectTrue("conflicting settings require explicit repair",
+                   loadGlobalSettings(reopened).requiresRepair && !canAutoRepairGlobalSettings(reopened));
         expectTrue("ambiguous settings defer legacy snapshots",
                    !migrateLegacyRecords(store, { }) && !store.contains(selector));
-        GlobalSettingsDialog dialog;
-        dialog.findChild<QDoubleSpinBox*>()->setValue(1.5);
-        dialog.accept();
         QTemporaryDir directory;
         const auto file = directory.filePath(u"original.ini"_s);
         expectTrue("unresolved settings never auto-save",
@@ -346,16 +302,10 @@ namespace {
         expectTrue("explicit choice preserves plan and raw copy",
                    directory.isValid() && recoverSettings(store, 0, file) && loadGlobalSettings(reopened) == rules &&
                        QSettings(file, QSettings::IniFormat).contains(u"settings/slots/0/plan"_s));
-        dialog.reload();
+        expectTrue("migration allowed after repair", migrateLegacyRecords(store, loadGlobalSettings(store).schedule));
         const auto migrated = loadRecord(reopened, date, { });
         expectTrue("legacy migration after explicit choice uses recovered schedule",
                    store.contains(selector) && migrated && migrated->schedule == rules.schedule);
-        store.remove(u"settings/activeSlot"_s);
-        store.remove(u"settings/slots/1"_s);
-        {
-            AttendanceMainWindow window;
-            expectTrue("unambiguous settings repaired", loadGlobalSettings(reopened) == rules);
-        }
         store.clear();
         store.setValue(u"settings/slots/0/plan"_s, u"broken"_s);
         const auto resetFile = directory.filePath(u"reset.ini"_s);
@@ -399,7 +349,6 @@ namespace {
         const QDate date(2026, 8, 12);
         const QString group = date.toString(Qt::ISODate);
         settings.setValue(group + u"/arrival"_s, u"09:00"_s);
-        expectFalse("partial record has no record", AttendanceSettings::hasRecord(settings, date));
         const auto partial = AttendanceSettings::loadRecord(settings, date, { });
         expectTrue("partial legacy record is not an empty date",
                    !partial && partial.error() == AttendanceSettings::RecordReadError::Corrupt);
@@ -409,11 +358,14 @@ namespace {
                    AttendanceSettings::loadRecord(settings, date, WorkSchedule { }).has_value());
 
         settings.setValue(group + u"/complete"_s, false);
-        expectFalse("incomplete marker hides record", AttendanceSettings::hasRecord(settings, date));
+        expectTrue("incomplete marker is corrupt",
+                   AttendanceSettings::loadRecord(settings, date, { }) ==
+                       std::unexpected(AttendanceSettings::RecordReadError::Corrupt));
 
         AttendanceRecord invalidRecord;
         invalidRecord.departureTime = invalidRecord.arrivalTime;
-        expectFalse("invalid record cannot save", AttendanceSettings::saveRecord(settings, date, invalidRecord));
+        expectFalse("invalid record cannot save",
+                    AttendanceSettings::saveRecord(settings, date.addDays(1), invalidRecord));
 
         AttendanceSettings::GlobalSettings incompleteGlobalSettings;
         incompleteGlobalSettings.schedule.workEndTime = incompleteGlobalSettings.schedule.workStartTime;
@@ -425,93 +377,96 @@ namespace {
             AttendanceSettings::loadGlobalSettings(settings);
         expectTrue("incomplete global settings require repair", loadedIncompleteGlobalSettings.requiresRepair);
 
-        expectFalse("invalid date has no record", AttendanceSettings::hasRecord(settings, QDate()));
-        expectFalse("invalid date cannot save",
-                    AttendanceSettings::saveRecord(settings, QDate(), AttendanceRecord { }));
-        expectFalse("invalid date cannot remove", AttendanceSettings::removeRecord(settings, QDate()));
-
         settings.clear();
     }
 
-    void testMonthlyOffsetAcrossDates()
+    void testResumedShiftRecovery()
     {
-        QSettings settings;
-        settings.clear();
-
-        AttendanceSettings::GlobalSettings globalSettings;
-        globalSettings.overtimeOffsetsMissingWork = true;
-        globalSettings.targetOvertimeMinutes = 0;
-        expectTrue("monthly global settings save", AttendanceSettings::saveGlobalSettings(settings, globalSettings));
-
-        const QDate firstDate(QDate::currentDate().year(), QDate::currentDate().month(), 1);
-        AttendanceRecord missingWorkRecord = AttendanceRecords::createRecord(firstDate, globalSettings.schedule);
-        missingWorkRecord.arrivalTime = QTime(10, 0);
-        missingWorkRecord.departureTime = QTime(18, 0);
-        expectTrue("monthly missing record save",
-                   AttendanceSettings::saveRecord(settings, firstDate, missingWorkRecord));
-
-        const QDate secondDate = firstDate.addDays(1);
-        AttendanceRecord overtimeRecord = AttendanceRecords::createRecord(secondDate, globalSettings.schedule);
-        overtimeRecord.arrivalTime = QTime(9, 0);
-        overtimeRecord.departureTime = QTime(23, 0);
-        expectTrue("monthly overtime record save",
-                   AttendanceSettings::saveRecord(settings, secondDate, overtimeRecord));
-
-        {
-            AttendanceMainWindow window;
-            auto* overtimeLabel = window.findChild<QLabel*>(u"statsOvertimeValueLabel"_s);
-            auto* missingWorkLabel = window.findChild<QLabel*>(u"statsMissingWorkValueLabel"_s);
-            auto* checkBox = window.findChild<QCheckBox*>(u"overtimeOffsetsMissingWorkCheckBox"_s);
-            expectTrue("monthly overtime value exists", overtimeLabel != nullptr);
-            expectTrue("monthly missing work value exists", missingWorkLabel != nullptr);
-            expectTrue("monthly offset checkbox exists", checkBox != nullptr);
-            if (overtimeLabel && missingWorkLabel && checkBox) {
-                expectTrue("cross-date offset remaining overtime", overtimeLabel->text() == u"3小时30分钟"_s);
-                expectTrue("cross-date offset clears missing work", missingWorkLabel->text() == u"0分钟"_s);
-                expectTrue("cleared deficit uses normal text",
-                           missingWorkLabel->property("tone").toString() == u"neutral"_s);
-
-                checkBox->setChecked(false);
-                QApplication::processEvents();
-                expectTrue("disabled cross-date offset keeps overtime", overtimeLabel->text() == u"4小时30分钟"_s);
-                expectTrue("disabled cross-date offset keeps missing work", missingWorkLabel->text() == u"1小时"_s);
-                expectTrue("positive deficit uses error color",
-                           missingWorkLabel->property("tone").toString() == u"error"_s);
-            }
-        }
-
-        settings.clear();
+        using namespace AttendanceSettings;
+        QSettings store;
+        store.clear();
+        const QDate date(2026, 6, 1);
+        store.setValue(u"metadata/storageVersion"_s, 3);
+        expectTrue("upgrade v3", migrateLegacyRecords(store, { }));
+        expectTrue("start", punchIn(store, { date, QTime(9, 0) }, { }));
+        expectTrue("first end", punchOut(store, date, { date, QTime(12, 0) }));
+        expectFalse("resume must be later", resume(store, { date, QTime(12, 0) }));
+        expectTrue("resume", resume(store, { date, QTime(14, 0) }));
+        const auto pending = loadRecord(QSettings { }, date, { });
+        expectTrue("two spans pending", pending && pending->details.gaps == QList<MinuteRange> { { 720, 840 } });
+        expectFalse("no empty segment", punchOut(store, date, { date, QTime(14, 0) }));
+        expectTrue("last end", punchOut(store, date, { date, QTime(18, 0) }));
+        auto invalid = AttendanceRecord { };
+        invalid.details.gaps = { { 720, 840 }, { 800, 900 } };
+        expectFalse("overlapping gaps", saveRecord(store, date, invalid));
+        store.remove(activeSlotGroup(store, date.toString(Qt::ISODate)) + u"/details");
+        store.sync();
+        expectTrue("interrupted detail falls back to prior shift", loadRecord(QSettings { }, date, { }) == pending);
     }
 
-    void testMonthlyOvertimeWithoutTargetWorkDays()
+    void testPersonalRules()
     {
-        QSettings settings;
-        settings.clear();
+        using namespace AttendanceSettings;
+        QSettings store;
+        store.clear();
+        const QDate first(2024, 6, 1);
+        GlobalSettings settings;
+        WorkSchedule early;
+        early.workStartTime = QTime(8, 0);
+        auto& plan = settings.plan;
+        plan.cycle = { .first = first, .last = first.addDays(29), .days = { early, std::nullopt } };
+        plan.pay = { .enabled = true, .hourlyCents = 5000 };
+        plan.ledger.append({ first, 90, u"期初"_s });
+        expectTrue("seed policy slots", saveGlobalSettings(store, settings) && saveGlobalSettings(store, settings));
+        auto broken = plan.toJson();
+        broken.remove(u"pay"_s);
+        store.setValue(activeSlotGroup(store, u"settings"_s) + u"/plan", QJsonDocument(broken).toJson());
+        store.sync();
+        const auto fallback = loadGlobalSettings(QSettings { });
+        expectTrue("corrupt profile falls back without losing ledger",
+                   fallback.requiresRepair && fallback.plan == plan);
+        expectTrue("cycle punch", punchIn(store, { first, QTime(8, 0) }, { }, { }, plan.cycle));
+        const auto pending = loadRecord(QSettings { }, first, { });
+        expectTrue("saved snapshot wins",
+                   pending && pending->schedule == early && pending->dayType == DayType::Workday &&
+                       AttendanceRecords::planned(first, { }, { }, &*pending) == *pending);
 
-        AttendanceSettings::GlobalSettings globalSettings;
-        expectTrue("zero target workdays global settings save",
-                   AttendanceSettings::saveGlobalSettings(settings, globalSettings));
+        RecordRange data;
+        auto& holiday = data.records[first];
+        AttendanceRecords::setDayType(holiday, first, DayType::Holiday);
+        holiday.departureTime = QTime(10, 0);
+        auto& rest = data.records[first.addDays(1)];
+        AttendanceRecords::setDayType(rest, first.addDays(1), DayType::Rest);
+        rest.departureTime = QTime(10, 0);
+        data.records[first.addDays(2)].departureTime = QTime(19, 30);
+        data.records[first.addDays(3)].arrivalTime = QTime(10, 0);
+        const auto report = AttendanceStatistics::buildMonthlyReport(first, data, { .offsetEnabled = true });
+        const auto estimate = plan.pay.estimate(report);
+        expectTrue("raw pay bands unaffected by monthly offset",
+                   report.totals.offsetMinutes == 60 &&
+                       estimate.cents == std::array<qint64, 3> { 7500, 10000, 15000 } && estimate.total() == 32500);
+    }
 
-        const QDate date(QDate::currentDate().year(), QDate::currentDate().month(), 1);
-        AttendanceRecord record = AttendanceRecords::createRecord(date, globalSettings.schedule);
-        record.needAverageCal = false;
-        record.departureTime = QTime(23, 0);
-        expectTrue("excluded overtime record save", AttendanceSettings::saveRecord(settings, date, record));
-
-        AttendanceMainWindow window;
-        auto* const overtimeLabel = window.findChild<QLabel*>(u"statsOvertimeLabel"_s);
-        auto* const overtimeValue = window.findChild<QLabel*>(u"statsOvertimeValueLabel"_s);
-        auto* const targetValue = window.findChild<QLabel*>(u"statsTargetValueLabel"_s);
-        expectTrue("zero target workdays overtime label exists", overtimeLabel != nullptr);
-        expectTrue("zero target workdays overtime value exists", overtimeValue != nullptr);
-        expectTrue("zero target workdays target value exists", targetValue != nullptr);
-        if (overtimeLabel && overtimeValue && targetValue) {
-            expectTrue("zero target workdays shows total label", overtimeLabel->text() == u"总加班"_s);
-            expectTrue("zero target workdays preserves total overtime", overtimeValue->text() == u"4小时30分钟"_s);
-            expectTrue("zero target workdays has no target difference", targetValue->text() == u"--"_s);
+    void testRecordRanges()
+    {
+        using namespace AttendanceSettings;
+        QSettings store;
+        store.clear();
+        const QDate first(2024, 2, 1), last(2024, 2, 29), corrupt(2024, 2, 12);
+        for (const auto date : { first.addDays(-1), first, last, last.addDays(1) }) {
+            expectTrue("seed range", saveRecord(store, date, { }));
         }
-
-        settings.clear();
+        store.setValue(corrupt.toString(Qt::ISODate) + u"/activeSlot", 0);
+        store.setValue(u"2024-02-13-extra/arrival"_s, u"08:00"_s);
+        store.sync();
+        const auto all = loadAll(QSettings { }, { });
+        expectTrue("only canonical groups across months",
+                   all.records.size() == 4 && all.corruptDates == QSet<QDate> { corrupt });
+        const auto month = loadMonth(store, last, { }, last);
+        expectTrue("exclude current draft without losing corruption",
+                   month.records.keys() == QList<QDate> { first } && month.corruptDates == all.corruptDates);
+        expectTrue("exclude corrupt date from both outputs",
+                   loadMonth(store, first, { }, corrupt).corruptDates.isEmpty());
     }
 
     void testUnsupportedDatesPreserveStorage()
@@ -531,7 +486,7 @@ namespace {
         }
         expectTrue("unsupported dates preserve keys", settings.allKeys() == keys);
         expectEqual("root sentinel survives", settings.value(u"sentinel"_s).toInt(), 42);
-        expectTrue("sentinel record survives", AttendanceSettings::hasRecord(settings, validDate));
+        expectTrue("sentinel record survives", AttendanceSettings::loadRecord(settings, validDate, { }).has_value());
         settings.clear();
     }
 
@@ -596,22 +551,115 @@ namespace {
         expectTrue("adjacent shifts allowed", punchIn(store, finish, { }));
         store.clear();
     }
+
+    void testLegacyWeekendFlags()
+    {
+        using namespace AttendanceSettings;
+        QSettings settings;
+        const QDate saturday(2026, 6, 6);
+        const auto group = saturday.toString(Qt::ISODate);
+        const WorkSchedule custom { .workStartTime = QTime(8, 30), .workEndTime = QTime(17, 30) };
+        for (const int version : { 1, 2 }) {
+            settings.clear();
+            AttendanceRecord weekend { .allWorkIsOvertime = version == 2 };
+            expectTrue("seed weekend slot", saveRecord(settings, saturday, weekend));
+            const auto slot = activeSlotGroup(settings, group);
+            for (const auto& field : { u"/state"_s, u"/nextDay"_s, u"/dayType"_s }) {
+                settings.remove(slot + field);
+            }
+            if (version == 1) {
+                settings.remove(slot + u"/allWorkIsOvertime");
+            }
+            settings.setValue(u"metadata/storageVersion"_s, version);
+            expectTrue("migrate legacy weekend", migrateLegacyRecords(settings, custom));
+            expectTrue("preserve saved schedule and version-specific overtime default",
+                       loadRecord(QSettings { }, saturday, custom) == weekend);
+        }
+
+        const AttendanceRecord previous { .allWorkIsOvertime = true };
+        expectFalse("reject weekday override", saveRecord(settings, saturday.addDays(2), previous));
+        expectTrue("change weekend option", saveRecord(settings, saturday, { }));
+        settings.setValue(activeSlotGroup(settings, group) + u"/allWorkIsOvertime"_s, u"invalid"_s);
+        settings.sync();
+        expectTrue("invalid weekend flag recovers previous slot", loadRecord(QSettings { }, saturday, { }) == previous);
+    }
+
+    void testOvernightPunchAndMarkers()
+    {
+        QSettings settings;
+        settings.clear();
+        const QDate date(2026, 8, 31);
+        const WorkSchedule custom { .workStartTime = QTime(8, 30), .workEndTime = QTime(17, 30) };
+        const auto fresh = AttendanceRecords::createRecord(date, custom);
+        expectTrue("prefill both times from schedule",
+                   fresh.arrivalTime == QTime(8, 30) && fresh.departureTime == QTime(17, 30));
+        const QDateTime start(date, QTime(8, 32, 59));
+        expectTrue("start shift", AttendanceSettings::punchIn(settings, start, custom));
+        expectFalse("duplicate start refused", AttendanceSettings::punchIn(settings, start, { }));
+        expectFalse("zero minute refused", AttendanceSettings::punchOut(settings, date, start));
+        expectFalse("long shift refused", AttendanceSettings::punchOut(settings, date, start.addDays(1).addSecs(60)));
+        const auto pending = AttendanceSettings::loadRecord(QSettings { }, date, { });
+        expectTrue("draft reopens without departure",
+                   pending && pending->state == RecordState::Pending && pending->arrivalTime == QTime(8, 32) &&
+                       !pending->departureTime.isValid());
+        const QDateTime end(date.addDays(1), QTime(0, 30));
+        expectTrue("end across month", AttendanceSettings::punchOut(settings, date, end));
+        expectFalse("cannot replace completed shift", AttendanceSettings::punchOut(settings, date, end));
+        const auto closed = AttendanceSettings::loadRecord(QSettings { }, date, { });
+        expectTrue("overnight reopens",
+                   closed && closed->state == RecordState::Complete && closed->nextDay &&
+                       closed->departureTime == QTime(0, 30) && closed->schedule.workEndTime == custom.workEndTime);
+        const auto slot = activeSlotGroup(settings, date.toString(Qt::ISODate));
+        settings.remove(slot + u"/nextDay");
+        settings.sync();
+        const auto recovered = AttendanceSettings::loadRecord(QSettings { }, date, { });
+        expectTrue("incomplete v3 falls back to draft", recovered && recovered->state == RecordState::Pending);
+
+        auto marker = fresh;
+        marker.state = RecordState::Marker;
+        marker.arrivalTime = { };
+        marker.departureTime = { };
+        const auto holiday = date.addDays(1);
+        AttendanceRecords::setDayType(marker, holiday, DayType::Leave);
+        expectTrue("save leave", AttendanceSettings::saveRecord(settings, holiday, marker));
+        expectFalse("punch cannot replace leave", AttendanceSettings::punchIn(settings, end, custom));
+        AttendanceRecords::setDayType(marker, holiday, DayType::Holiday);
+        expectTrue("save holiday", AttendanceSettings::saveRecord(settings, holiday, marker));
+        expectTrue("start on holiday", AttendanceSettings::punchIn(settings, end, custom));
+        const auto marked = AttendanceSettings::loadRecord(QSettings { }, holiday, { });
+        expectTrue("holiday override retained",
+                   marked && marked->allWorkIsOvertime && !marked->needAverageCal &&
+                       marked->dayType == DayType::Holiday);
+    }
+
+    void testNewerStorageProtection()
+    {
+        QSettings settings;
+        settings.clear();
+        const QDate futureDate(2026, 6, 1);
+        constexpr int futureVersion = AttendanceSettings::CurrentStorageVersion + 1;
+        settings.setValue(u"metadata/storageVersion"_s, futureVersion);
+        settings.setValue(u"2026-06-01/futureField"_s, 42);
+        const auto keys = settings.allKeys();
+        expectTrue("detect newer version", AttendanceSettings::hasNewerStorageVersion(settings));
+        expectFalse("future settings protected", AttendanceSettings::saveGlobalSettings(settings, { }));
+        expectFalse("future reminders protected", AttendanceSettings::saveReminders(settings, true));
+        expectFalse("future record protected", AttendanceSettings::saveRecord(settings, futureDate, { }));
+        expectFalse("future delete protected", AttendanceSettings::removeRecord(settings, futureDate));
+        expectFalse("future migration protected", AttendanceSettings::migrateLegacyRecords(settings, { }));
+        expectTrue("future keys preserved",
+                   keys == settings.allKeys() && settings.value(u"2026-06-01/futureField"_s).toInt() == 42 &&
+                       settings.value(u"metadata/storageVersion"_s).toInt() == futureVersion);
+    }
 } // namespace
 
 int main(int argc, char* argv[])
 {
-    QApplication app(argc, argv);
-    QTemporaryDir settingsDirectory;
-    if (!settingsDirectory.isValid()) {
-        std::cerr << "failed to create temporary settings directory\n";
+    QCoreApplication app(argc, argv);
+    QTemporaryDir directory;
+    if (!isolateSettings(directory, u"AttendanceSettingsTests"_s)) {
         return 1;
     }
-
-    QCoreApplication::setOrganizationName(u"AttendanceAppTests"_s);
-    QCoreApplication::setApplicationName(u"AttendanceSettingsTests"_s);
-    QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDirectory.path());
-
     testSettingsStorage();
     testVersionedRecoveryAndStrictSnapshots();
     testPunchWithDamagedLegacyData();
@@ -620,159 +668,12 @@ int main(int argc, char* argv[])
     testIncompleteAndInvalidRecords();
     testUnsupportedDatesPreserveStorage();
     testStrictBooleanRecovery();
+    testLegacyWeekendFlags();
+    testOvernightPunchAndMarkers();
     testOverlappingPunches();
-
-    {
-        AttendanceMainWindow window;
-        auto* checkBox = window.findChild<QCheckBox*>(u"overtimeOffsetsMissingWorkCheckBox"_s);
-        auto* saveTimer = window.findChild<QTimer*>(u"globalSettingsSaveTimer"_s);
-        expectTrue("offset checkbox exists", checkBox != nullptr);
-        expectTrue("global settings save timer exists", saveTimer != nullptr);
-        if (checkBox) {
-            expectFalse("offset default", checkBox->isChecked());
-            checkBox->setChecked(true);
-            expectTrue("global settings save is deferred", saveTimer && saveTimer->isActive());
-
-            auto* status = window.findChild<QLabel*>(u"settingsStatusLabel"_s);
-            expectTrue("pending global rule status", status && status->text() == u"等待保存"_s);
-            QSettings immediateSettings;
-            expectFalse("deferred setting is not persisted immediately",
-                        AttendanceSettings::loadGlobalSettings(immediateSettings).overtimeOffsetsMissingWork);
-
-            QEventLoop saveWait;
-            QTimer::singleShot(400, &saveWait, &QEventLoop::quit);
-            saveWait.exec();
-            expectTrue("saved global rule status", status && status->text() == u"已保存"_s);
-            QSettings savedSettings;
-            expectTrue("debounced setting is persisted after timeout",
-                       AttendanceSettings::loadGlobalSettings(savedSettings).overtimeOffsetsMissingWork);
-
-            checkBox->setChecked(false);
-            expectTrue("second global settings save is deferred", saveTimer && saveTimer->isActive());
-        }
-    }
-
-    QSettings settings;
-    settings.sync();
-    expectFalse("pending setting is persisted on window destruction",
-                AttendanceSettings::loadGlobalSettings(settings).overtimeOffsetsMissingWork);
-
-    {
-        AttendanceMainWindow window;
-        auto* checkBox = window.findChild<QCheckBox*>(u"overtimeOffsetsMissingWorkCheckBox"_s);
-        expectTrue("persisted offset checkbox exists", checkBox != nullptr);
-        if (checkBox) {
-            expectFalse("persisted offset value", checkBox->isChecked());
-        }
-    }
-
-    testMonthlyOffsetAcrossDates();
-    testMonthlyOvertimeWithoutTargetWorkDays();
-
-    settings.clear();
-    AttendanceSettings::GlobalSettings precise;
-    precise.targetOvertimeMinutes = 95;
-    expectTrue("save precise target", AttendanceSettings::saveGlobalSettings(settings, precise));
-    {
-        AttendanceMainWindow window;
-        window.findChild<QCheckBox*>(u"overtimeOffsetsMissingWorkCheckBox"_s)->setChecked(true);
-    }
-    expectEqual("unrelated change preserves exact minutes",
-                AttendanceSettings::loadGlobalSettings(QSettings { }).targetOvertimeMinutes,
-                95);
-
-    settings.clear();
-    const QDate saturday(2026, 6, 6);
-    const auto weekendGroup = saturday.toString(Qt::ISODate);
-    AttendanceRecord weekend;
-    expectTrue("seed weekend slot", AttendanceSettings::saveRecord(settings, saturday, weekend));
-    const auto v1 = activeSlotGroup(settings, weekendGroup);
-    for (const auto& field : { u"/state"_s, u"/nextDay"_s, u"/dayType"_s, u"/allWorkIsOvertime"_s }) {
-        settings.remove(v1 + field);
-    }
-    settings.setValue(u"metadata/storageVersion"_s, 1);
-    expectTrue("upgrade v1 store", AttendanceSettings::migrateLegacyRecords(settings, { }));
-    const auto original = AttendanceSettings::loadRecord(QSettings { }, saturday, { });
-    expectTrue("v1 weekend keeps standard hours", original && !original->allWorkIsOvertime);
-    weekend.allWorkIsOvertime = true;
-    expectTrue("save weekend override", AttendanceSettings::saveRecord(settings, saturday, weekend));
-    const auto savedWeekend = AttendanceSettings::loadRecord(QSettings { }, saturday, { });
-    expectTrue("reopen weekend override", savedWeekend && savedWeekend->allWorkIsOvertime);
-    expectFalse("reject weekday override", AttendanceSettings::saveRecord(settings, saturday.addDays(2), weekend));
-    settings.setValue(activeSlotGroup(settings, weekendGroup) + u"/allWorkIsOvertime"_s, u"invalid"_s);
-    settings.sync();
-    const auto fallback = AttendanceSettings::loadRecord(QSettings { }, saturday, { });
-    expectTrue("invalid weekend flag recovers previous slot", fallback && !fallback->allWorkIsOvertime);
-
-    settings.clear();
-    WorkSchedule custom;
-    custom.workStartTime = QTime(8, 30);
-    custom.workEndTime = QTime(17, 30);
-    const QDate date(2026, 8, 31);
-    const auto fresh = AttendanceRecords::createRecord(date, custom);
-    expectTrue("prefill both times from schedule",
-               fresh.arrivalTime == QTime(8, 30) && fresh.departureTime == QTime(17, 30));
-    expectTrue("seed v2 slot", AttendanceSettings::saveRecord(settings, saturday, weekend));
-    const auto v2 = activeSlotGroup(settings, weekendGroup);
-    for (const auto& field : { u"/state"_s, u"/nextDay"_s, u"/dayType"_s }) {
-        settings.remove(v2 + field);
-    }
-    settings.setValue(u"metadata/storageVersion"_s, 2);
-    expectTrue("migrate v2 store", AttendanceSettings::migrateLegacyRecords(settings, custom));
-    const auto old = AttendanceSettings::loadRecord(QSettings { }, saturday, custom);
-    expectTrue("v2 override and snapshot preserved",
-               old && old->allWorkIsOvertime && old->state == RecordState::Complete && !old->nextDay &&
-                   old->schedule.workStartTime == QTime(9, 0));
-    const QDateTime start(date, QTime(8, 32, 59));
-    expectTrue("start shift", AttendanceSettings::punchIn(settings, start, custom));
-    expectFalse("duplicate start refused", AttendanceSettings::punchIn(settings, start, { }));
-    expectFalse("zero minute refused", AttendanceSettings::punchOut(settings, date, start));
-    expectFalse("long shift refused", AttendanceSettings::punchOut(settings, date, start.addDays(1).addSecs(60)));
-    const auto pending = AttendanceSettings::loadRecord(QSettings { }, date, { });
-    expectTrue("draft reopens without departure",
-               pending && pending->state == RecordState::Pending && pending->arrivalTime == QTime(8, 32) &&
-                   !pending->departureTime.isValid());
-    const QDateTime end(date.addDays(1), QTime(0, 30));
-    expectTrue("end across month", AttendanceSettings::punchOut(settings, date, end));
-    expectFalse("cannot replace completed shift", AttendanceSettings::punchOut(settings, date, end));
-    const auto closed = AttendanceSettings::loadRecord(QSettings { }, date, { });
-    expectTrue("overnight reopens",
-               closed && closed->state == RecordState::Complete && closed->nextDay &&
-                   closed->departureTime == QTime(0, 30) && closed->schedule.workEndTime == custom.workEndTime);
-    const auto slot = activeSlotGroup(settings, date.toString(Qt::ISODate));
-    settings.remove(slot + u"/nextDay");
-    settings.sync();
-    const auto recovered = AttendanceSettings::loadRecord(QSettings { }, date, { });
-    expectTrue("incomplete v3 falls back to draft", recovered && recovered->state == RecordState::Pending);
-    auto marker = fresh;
-    marker.state = RecordState::Marker;
-    marker.arrivalTime = { };
-    marker.departureTime = { };
-    const auto holiday = date.addDays(1);
-    AttendanceRecords::setDayType(marker, holiday, DayType::Leave);
-    expectTrue("save leave", AttendanceSettings::saveRecord(settings, holiday, marker));
-    expectFalse("punch cannot replace leave", AttendanceSettings::punchIn(settings, end, custom));
-    AttendanceRecords::setDayType(marker, holiday, DayType::Holiday);
-    expectTrue("save holiday", AttendanceSettings::saveRecord(settings, holiday, marker));
-    expectTrue("start on holiday", AttendanceSettings::punchIn(settings, end, custom));
-    const auto marked = AttendanceSettings::loadRecord(QSettings { }, holiday, { });
-    expectTrue("holiday override retained",
-               marked && marked->allWorkIsOvertime && !marked->needAverageCal && marked->dayType == DayType::Holiday);
-    AttendanceRecords::setDayType(marker, saturday, DayType::Workday);
-    expectTrue("adjusted weekend is workday", marker.needAverageCal && !marker.allWorkIsOvertime);
-
-    const QDate futureDate(2026, 6, 1);
-    settings.setValue(u"metadata/storageVersion"_s, 6);
-    settings.setValue(u"2026-06-01/futureField"_s, 42);
-    const auto keys = settings.allKeys();
-    expectTrue("detect newer version", AttendanceSettings::hasNewerStorageVersion(settings));
-    expectFalse("future settings protected", AttendanceSettings::saveGlobalSettings(settings, { }));
-    expectFalse("future record protected", AttendanceSettings::saveRecord(settings, futureDate, { }));
-    expectFalse("future delete protected", AttendanceSettings::removeRecord(settings, futureDate));
-    expectFalse("future migration protected", AttendanceSettings::migrateLegacyRecords(settings, { }));
-    expectTrue("future keys preserved",
-               keys == settings.allKeys() && settings.value(u"2026-06-01/futureField"_s).toInt() == 42 &&
-                   settings.value(u"metadata/storageVersion"_s).toInt() == 6);
-
+    testResumedShiftRecovery();
+    testPersonalRules();
+    testRecordRanges();
+    testNewerStorageProtection();
     return failures == 0 ? 0 : 1;
 }

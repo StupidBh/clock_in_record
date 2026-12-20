@@ -1,62 +1,38 @@
 #include "Attendance/AttendanceStatistics.h"
-#include "Settings/BatchAttendance.h"
-#include <iostream>
+#include "TestSupport.h"
+
+using namespace TestSupport;
 
 namespace {
-    int failures = 0;
-
-    void expect(bool ok, const char* label)
+    void testRosterAndReview()
     {
-        if (!ok) {
-            ++failures;
-            std::cerr << label << '\n';
-        }
-    }
+        using namespace AttendanceStatistics;
+        const QDate first(2024, 6, 1);
+        const ShiftCycle cycle { .first = first,
+                                 .last = first.addDays(29),
+                                 .days = { WorkSchedule { }, std::nullopt } };
+        const auto plan = planMonth(buildMonthlyReport(first, { }, { }), first, { }, cycle);
+        expect(plan.departures.size() == 15 && plan.departures.contains(first), "alternate shifts from Saturday");
 
-    void testBatch()
-    {
-        const QDate today(2024, 2, 28);
-        BatchAttendance::Options options { .first = today.addDays(-2),
-                                           .last = today.addDays(1),
-                                           .arrival = QTime(9, 0),
-                                           .departure = QTime(18, 0) };
-        const auto safe = BatchAttendance::plan(options, today, { }, { }, { });
-        expect(safe && safe->size() == 2 && safe->lastKey() == today.addDays(-1), "exclude today and tomorrow");
-        expect(BatchAttendance::plan(options, options.first, { }, { }, { })->isEmpty(), "first day and future month");
-        options.includeTodayAndFuture = true;
-        expect(BatchAttendance::plan(options, today, { }, { }, { })->size() == 4, "opt in to future complete records");
-        options.includeTodayAndFuture = false;
-        options.mode = BatchAttendance::Mode::Mark;
-        options.marker = DayType::Holiday;
-        const auto markers = BatchAttendance::plan(options, today, { }, { }, { today });
-        expect(markers && markers->size() == 3 && markers->last().after.state == RecordState::Marker &&
-                   markers->last().after.allWorkIsOvertime && !markers->last().after.arrivalTime.isValid(),
-               "mark future holidays, protect corrupt dates");
-        AttendanceRecord original;
-        original.schedule.workStartTime = QTime(8, 30);
-        original.needAverageCal = false;
-        AttendanceRecord pending = original;
+        RecordRange data;
+        auto& pending = data.records[first.addDays(1)];
         pending.state = RecordState::Pending;
         pending.departureTime = { };
-        const QMap<QDate, AttendanceRecord> existing { { options.first, original },
-                                                       { today.addDays(-1), pending },
-                                                       { today, original } };
-        options.mode = BatchAttendance::Mode::Modify;
-        expect(BatchAttendance::plan(options, today, { }, existing, { })->isEmpty(),
-               "ignore unchanged and pending records");
-        options.departure = QTime(1, 30);
-        expect(!BatchAttendance::plan(options, today, { }, existing, { }), "reject reversed shift");
-        options.nextDay = true;
-        const auto changes = BatchAttendance::plan(options, today, { }, existing, { });
-        expect(changes && changes->size() == 1 && changes->first().before == original &&
-                   changes->first().after.nextDay && changes->first().after.schedule == original.schedule &&
-                   !changes->first().after.needAverageCal,
-               "overwrite only times and preserve options");
-        options.first = today.addDays(1);
-        options.last = today;
-        expect(!BatchAttendance::plan(options, today, { }, { }, { }), "reject reversed dates");
-        options.last = today.addDays(2);
-        expect(!BatchAttendance::plan(options, today, { }, { }, { }), "reject mixed months");
+        data.corruptDates.insert(first.addDays(2));
+        auto& workday = data.records[first.addDays(3)];
+        workday.state = RecordState::Marker;
+        workday.arrivalTime = workday.departureTime = { };
+        AttendanceRecords::setDayType(workday, first.addDays(3), DayType::Workday);
+        auto holiday = workday;
+        AttendanceRecords::setDayType(holiday, first.addDays(4), DayType::Holiday);
+        data.records.insert(first.addDays(4), holiday);
+
+        const auto today = first.addDays(6);
+        const auto review = reviewMonth(data, first, today, cycle);
+        expect(review.issues.keys() == QList<QDate> { first, first.addDays(1), first.addDays(2), first.addDays(3) },
+               "past scheduled days and manual workdays, not holidays, rest days or today");
+        expectEqual("pending and corrupt are not missing", review.missingDays, 2);
+        expect(reviewMonth(data, first.addDays(4), today, cycle).issues.isEmpty(), "review start cutoff");
     }
 
     void testShiftOverlaps()
@@ -72,6 +48,9 @@ namespace {
         expect(both.size() == 1 && both.first().date == second && both.first().start == QTime(9, 0) &&
                    both.first().end == QTime(10, 0) && !both.first().pending,
                "cross-year overlap appears once");
+        const auto review = AttendanceStatistics::reviewMonth({ .records = records }, second, second);
+        expect(review.issues.keys() == QList<QDate> { second } && !review.missingDays,
+               "review includes adjacent shift but only flags dates inside selected month");
         expect(shiftOverlaps(records, { second.addDays(1) }).isEmpty(), "ignore unchanged shifts");
         auto& day = records[second];
         day.departureTime = QTime(9, 15);
@@ -90,6 +69,21 @@ namespace {
         day.arrivalTime = QTime(9, 59);
         const auto draft = shiftOverlaps(records, { first });
         expect(draft.size() == 1 && draft.first().pending, "pending start before prior departure");
+
+        day = { .arrivalTime = QTime(0, 0), .departureTime = QTime(2, 0) };
+        auto& previous = records[first];
+        previous.details.gaps = { { 1440, 1560 } };
+        expect(shiftOverlaps(records, { first }).isEmpty(), "no conflict inside gap");
+        previous.state = RecordState::Pending;
+        previous.nextDay = false;
+        previous.departureTime = { };
+        previous.details.gaps = { { 1500, 1560 } };
+        day.arrivalTime = QTime(0, 10);
+        day.departureTime = QTime(0, 40);
+        const auto conflicts = shiftOverlaps(records, { first });
+        expect(conflicts.size() == 1 && conflicts.first().start == day.arrivalTime &&
+                   conflicts.first().end == day.departureTime && !conflicts.first().pending,
+               "closed overnight segment of an open day still conflicts");
     }
 
     void testYear()
@@ -105,10 +99,8 @@ namespace {
             { QDate(2023, 12, 31), extra }, { QDate(2024, 1, 1), extra },   { QDate(2024, 2, 29), missing },
             { QDate(2024, 3, 1), extra },   { QDate(2024, 3, 2), missing }, { QDate(2024, 12, 31), pending }
         };
-        const auto report = AttendanceStatistics::buildAnnualReport(2024,
-                                                                    records,
-                                                                    { QDate(2024, 2, 2), QDate(2025, 1, 1) },
-                                                                    { .offsetEnabled = true });
+        const RecordRange data { .records = records, .corruptDates = { QDate(2024, 2, 2), QDate(2025, 1, 1) } };
+        const auto report = AttendanceStatistics::buildAnnualReport(2024, data, { .offsetEnabled = true });
         const auto quarter = AttendanceStatistics::sumMonths(std::span(report.months).first(3));
         expect(quarter.overtimeMinutes == 60 && quarter.missingWorkMinutes == 60 && quarter.unreadableDays == 1,
                "quarter preserves monthly settlement and corrupt days");
@@ -116,7 +108,7 @@ namespace {
         expect(total.overtimeMinutes == 60 && total.missingWorkMinutes == 60 && total.offsetMinutes == 60 &&
                    report.months[2].overtimeMinutes == 0,
                "offset within month only");
-        expect(total.attendanceDays == 4 && total.workDays == 4 && total.pendingDays == 1 && report.unreadableDays == 1,
+        expect(total.attendanceDays == 4 && total.workDays == 4 && total.pendingDays == 1 && total.unreadableDays == 1,
                "year boundaries and excluded dates");
         expect(report.peakWork == 960 && report.peakOvertime == 60 && report.months[1].actualWorkMinutes == 420,
                "independent peaks and leap day");
@@ -132,8 +124,9 @@ namespace {
         marker.state = RecordState::Marker;
         marker.arrivalTime = marker.departureTime = { };
         AttendanceRecords::setDayType(marker, first.addDays(1), DayType::Holiday);
-        const QMap<QDate, AttendanceRecord> records { { first, shortDay }, { first.addDays(1), marker } };
-        const auto report = buildMonthlyReport(first, records, { }, { true, true, 60 });
+        const RecordRange data { .records = { { first, shortDay }, { first.addDays(1), marker } } };
+        const auto report =
+            buildMonthlyReport(first, data, { .mealEnabled = true, .offsetEnabled = true, .targetMinutesPerDay = 60 });
         const auto plan = planMonth(report, first, { });
         expect(plan.departures.size() == 2 && plan.targetMinutes == 180 && plan.perDay == 120 &&
                    plan.departures.last() == 1230,
@@ -146,14 +139,15 @@ namespace {
         expect(!simulate(report, first, { }, 600) && !simulate(report, first, { }, 2041), "invalid departure");
         const auto overnight = simulate(report, first, { }, 1500);
         expect(overnight && overnight->day.record.nextDay, "simulate next day");
-        const auto impossible = buildMonthlyReport(first, records, { }, { false, false, 1440 });
-        expect(!planMonth(impossible, first, { }).departures.last(), "unreachable quota");
+        const auto impossible = buildMonthlyReport(first, data, { .targetMinutesPerDay = 1440 });
+        const auto targets = planMonth(impossible, first, { }).departures;
+        expect(!targets.isEmpty() && !targets.last(), "unreachable quota");
     }
 } // namespace
 
 int main()
 {
-    testBatch();
+    testRosterAndReview();
     testShiftOverlaps();
     testYear();
     testProjections();

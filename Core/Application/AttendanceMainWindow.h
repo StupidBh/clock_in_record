@@ -1,6 +1,5 @@
 #pragma once
 #include "Attendance/AttendanceStatistics.h"
-#include "Settings/AttendanceSettings.h"
 #include "Settings/BatchAttendance.h"
 
 #include <QDate>
@@ -49,9 +48,9 @@ private:
     TodayAttendancePanel* m_today = nullptr;
     CalendarNavigationBar* m_navigation = nullptr;
     GlobalSettingsDialog* m_settings = nullptr;
-    AttendanceSettings::RecordRange m_visible;
+    RecordRange m_visible;
     MonthlyReport m_monthlyReport;
-    QMap<QDate, QStringList> m_issues;
+    MonthlyReview m_review;
     BatchAttendance m_batchAttendance;
     bool m_monthRefreshPending = false;
     bool m_statisticsRefreshPending = false;

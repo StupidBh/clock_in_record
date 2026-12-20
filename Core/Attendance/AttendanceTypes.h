@@ -1,5 +1,7 @@
 #pragma once
 #include <QDate>
+#include <QMap>
+#include <QSet>
 #include <QStringList>
 #include <QTime>
 #include <optional>
@@ -52,13 +54,13 @@ struct MinuteRange
 
 struct DayDetails
 {
-    QList<MinuteRange> gaps; // Each departure and subsequent return, in chronological order.
-    QList<MinuteRange> leave;
     static constexpr int MaxIntervals = 32;
     static constexpr int MaxNoteLength = 500;
     static constexpr int MaxTags = 16;
     static constexpr int MaxTagLength = 32;
 
+    QList<MinuteRange> gaps; // Each departure and subsequent return, in chronological order.
+    QList<MinuteRange> leave;
     QString note;
     QStringList tags;
     bool operator==(const DayDetails&) const = default;
@@ -76,6 +78,12 @@ struct AttendanceRecord
     bool nextDay = false;
     DayDetails details;
     bool operator==(const AttendanceRecord&) const = default;
+};
+
+struct RecordRange
+{
+    QMap<QDate, AttendanceRecord> records;
+    QSet<QDate> corruptDates;
 };
 
 struct ShiftCycle

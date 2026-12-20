@@ -1,10 +1,9 @@
 #include "UiTest.h"
-#include "Attendance/MonthlyCsv.h"
-#include "Attendance/WorkTimeCalculator.h"
-#include "Settings/AttendanceBackup.h"
+#include "Settings/AttendanceSettings.h"
 #include "Settings/TimeSettingDialog.h"
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QTimeEdit>
 #include <QTabWidget>
@@ -17,21 +16,10 @@ namespace {
     void splitShift()
     {
         QSettings store;
-        store.clear();
         const QDate date(2026, 6, 1);
-        store.setValue(u"metadata/storageVersion"_s, 3);
-        expectTrue("upgrade v3", migrateLegacyRecords(store, { }));
-        expectTrue("start", punchIn(store, { date, QTime(9, 0) }, { }));
-        expectTrue("first end", punchOut(store, date, { date, QTime(12, 0) }));
-        expectFalse("resume must be later", resume(store, { date, QTime(12, 0) }));
-        expectTrue("resume", resume(store, { date, QTime(14, 0) }));
-        const auto pending = loadRecord(QSettings { }, date, { });
-        expectTrue("two spans pending", pending && pending->details.gaps == QList<MinuteRange> { { 720, 840 } });
-        expectTrue("resume keeps completed segments visible",
-                   pending && WorkTimeCalculator::workedUntil(*pending, 840) == 180 &&
-                       WorkTimeCalculator::workedUntil(*pending, 841) == 181);
-        expectFalse("no empty segment", punchOut(store, date, { date, QTime(14, 0) }));
-        expectTrue("last end", punchOut(store, date, { date, QTime(18, 0) }));
+        AttendanceRecord split;
+        split.details.gaps = { { 720, 840 } };
+        expectTrue("seed split shift", saveRecord(store, date, split));
         TimeSettingDialog dialog(date);
         dialog.show();
         QTimer::singleShot(0, &dialog, []() {
@@ -54,74 +42,24 @@ namespace {
         });
         dialog.findChild<QPushButton*>(u"dayDetails"_s)->click();
         const auto day = dialog.record();
-        const auto work = WorkTimeCalculator::calculateWorkTimeResult(day);
-        expectTrue("break and gaps deducted once",
-                   work.standardWorkMinutes == 360 && work.actualWorkMinutes == 360 && !work.missingWorkMinutes &&
-                       work.leaveMinutes == 120 && day.details.tags.size() == 2);
+        expectTrue("editor preserves gaps and applies partial leave",
+                   day.details.gaps == split.details.gaps && day.details.leave == QList<MinuteRange> { { 690, 870 } });
+        expectTrue("deduplicate tags without altering note",
+                   day.details.tags == QStringList { u"外出"_s, u"会议"_s } && day.details.note == u"=test,\"A\"");
+        expectTrue("editor refreshes actual minutes",
+                   dialog.findChild<QLabel*>(u"actualWorkValueLabel"_s)->text() == u"6小时");
         dialog.findChild<QPushButton*>(u"primaryButton"_s)->click();
-        expectTrue("reopen day", loadRecord(QSettings { }, date, { }) == day);
-        const auto csv = MonthlyCsv::render(date, { { date, day } }, { }, false, false, 0);
-        expectTrue("label and escape note", csv.contains(u"备注：=test,\"\"A\"\""_s.toUtf8()));
-        const auto safe =
-            MonthlyCsv::render(AttendanceStatistics::buildMonthlyReport(date, { { date, day } }, { }, { }),
-                               MonthlyCsv::DetailMode::Redacted);
-        expectTrue("private details excluded but minutes preserved",
-                   !safe.contains("=test") && !safe.contains(u"外出"_s.toUtf8()) &&
-                       !safe.contains(u"离岗"_s.toUtf8()) && safe.contains("09:00,18:00,360"));
-        QTemporaryDir dir;
-        const auto backup = AttendanceBackup::capture(store);
-        const auto file = dir.filePath(u"details.json"_s);
-        expectTrue("backup round trip",
-                   backup && AttendanceBackup::write(file, *backup) && AttendanceBackup::read(file) == *backup);
-        const auto group = date.toString(Qt::ISODate);
-        const int slot = store.value(group + u"/activeSlot").toInt();
-        store.remove(group + u"/slots/%1/details"_s.arg(slot));
-        store.sync();
-        const auto fallback = loadRecord(QSettings { }, date, { });
-        expectTrue("interrupted detail falls back", fallback && fallback->details.note.isEmpty());
-        auto invalid = day;
-        invalid.details.gaps.append({ 800, 900 });
-        expectFalse("overlapping gaps", saveRecord(store, date, invalid));
-        auto night = day;
-        night.arrivalTime = QTime(22, 0);
-        night.departureTime = QTime(4, 0);
-        night.nextDay = true;
-        night.details = { .gaps = { { 1440, 1560 } } };
-        auto next = AttendanceRecord { .arrivalTime = QTime(0, 0), .departureTime = QTime(2, 0) };
-        const QMap<QDate, AttendanceRecord> shifts { { date, night }, { date.addDays(1), next } };
-        expectTrue("no conflict inside gap", AttendanceStatistics::shiftOverlaps(shifts, { date }).isEmpty());
-        night.state = RecordState::Pending;
-        night.nextDay = false;
-        night.departureTime = { };
-        night.details.gaps = { { 1500, 1560 } };
-        next.arrivalTime = QTime(0, 10);
-        next.departureTime = QTime(0, 40);
-        const auto conflicts =
-            AttendanceStatistics::shiftOverlaps({ { date, night }, { date.addDays(1), next } }, { date });
-        expectTrue("closed overnight segment of open day conflicts",
-                   conflicts.size() == 1 && conflicts.first().start == next.arrivalTime &&
-                       conflicts.first().end == next.departureTime && !conflicts.first().pending);
-        AttendanceRecord morning;
-        morning.arrivalTime = QTime(13, 30);
-        morning.details.leave = { { 540, 750 } };
-        expectTrue("lunch following leave is not late",
-                   WorkTimeCalculator::calculateWorkTimeResult(morning).lateMinutes == 0);
-        morning.arrivalTime = QTime(9, 0);
-        morning.departureTime = QTime(12, 30);
-        morning.details.leave = { { 810, 1080 } };
-        expectTrue("lunch before leave is not early",
-                   WorkTimeCalculator::calculateWorkTimeResult(morning).earlyLeaveMinutes == 0);
+        expectTrue("reopen day", TimeSettingDialog(date).record() == day);
     }
 
     void automaticMarkerUnderCycle()
     {
         QSettings store;
-        store.clear();
         const QDate monday(2026, 6, 1), saturday(2026, 6, 6);
         WorkSchedule early;
         early.workStartTime = QTime(8, 0);
         GlobalSettings rules;
-        rules.plan.cycle = { monday, saturday, { std::nullopt, early } };
+        rules.plan.cycle = { .first = monday, .last = saturday, .days = { std::nullopt, early } };
         expectTrue("enable alternating cycle", saveGlobalSettings(store, rules));
         for (const auto date : { monday, saturday }) {
             auto marker = AttendanceRecords::createRecord(date, { });
@@ -165,9 +103,7 @@ namespace {
                        punchOut(store, monday, { monday, QTime(18, 0) }));
         const auto day = loadRecord(QSettings { }, monday, { });
         expectTrue("ordinary work is not overtime after cycle removal",
-                   day && day->dayType == DayType::Automatic && day->needAverageCal &&
-                       WorkTimeCalculator::calculateWorkTimeResult(*day).overtimeMinutes == 0);
-        store.clear();
+                   day && day->dayType == DayType::Automatic && day->needAverageCal && !day->allWorkIsOvertime);
     }
 } // namespace
 

@@ -1,5 +1,5 @@
 #include "Widgets/AnomalyDialog.h"
-#include "Attendance/WorkTimeCalculator.h"
+#include "Attendance/AttendanceStatistics.h"
 #include "Settings/TimeSettingDialog.h"
 #include <QDateEdit>
 #include <QDialogButtonBox>
@@ -11,56 +11,7 @@
 using namespace Qt::StringLiterals;
 using namespace AttendanceSettings;
 
-QMap<QDate, QStringList>
-    AnomalyDialog::issues(const RecordRange& data, QDate first, QDate today, const ShiftCycle& cycle)
-{
-    QMap<QDate, QStringList> result;
-    QSet<QDate> dates;
-    const auto last = first.addDays(first.daysInMonth() - first.day());
-    for (auto date = first; date.isValid() && date <= last; date = date.addDays(1)) {
-        dates.insert(date);
-        const auto record = data.records.constFind(date);
-        if (data.corruptDates.contains(date)) {
-            result[date] << u"记录损坏"_s;
-        }
-        else if (record == data.records.cend() || record->state == RecordState::Marker) {
-            const auto type =
-                AttendanceRecords::planned(date, { }, cycle, record == data.records.cend() ? nullptr : &*record)
-                    .dayType;
-            if (date < today && isWorkday(date, type)) {
-                result[date] << u"漏卡：工作日没有打卡"_s;
-            }
-        }
-        else if (record->state == RecordState::Pending) {
-            if (date < today) {
-                result[date] << u"待下班（请核对跨日班次）"_s;
-            }
-        }
-        else {
-            const auto work = WorkTimeCalculator::calculateWorkTimeResult(*record);
-            if (work.actualWorkMinutes > 720) {
-                result[date] << u"工时超过 12 小时"_s;
-            }
-            if (work.missingWorkMinutes) {
-                result[date] << u"抵扣前缺口 %1 分钟"_s.arg(work.missingWorkMinutes);
-            }
-        }
-    }
-    for (const auto& overlap : AttendanceStatistics::shiftOverlaps(data.records, dates)) {
-        const auto previous = overlap.date.addDays(-1);
-        for (const auto date : { previous, overlap.date }) {
-            if (dates.contains(date)) {
-                const auto other = date == previous ? overlap.date : previous;
-                result[date] << (overlap.pending ? u"与 %1 班次可能重叠"_s : u"与 %1 班次重叠"_s)
-                                    .arg(other.toString(Qt::ISODate));
-                result[date].removeDuplicates();
-            }
-        }
-    }
-    return result;
-}
-
-bool AnomalyDialog::open(QWidget* parent, QDate month, const GlobalSettings& settings)
+bool AnomalyDialog::open(QWidget* parent, const QDate month, const GlobalSettings& settings)
 {
     QDialog dialog(parent);
     dialog.setWindowTitle(u"漏卡与考勤异常中心 · %1"_s.arg(month.toString(u"yyyy-MM"_s)));
@@ -91,7 +42,8 @@ bool AnomalyDialog::open(QWidget* parent, QDate month, const GlobalSettings& set
     bool changed = false;
     const auto refresh = [&]() {
         const auto data = loadRange(QSettings { }, month.addDays(-1), month.addMonths(1), settings.schedule);
-        const auto problems = issues(data, first->date(), QDate::currentDate(), settings.plan.cycle);
+        const auto problems =
+            AttendanceStatistics::reviewMonth(data, first->date(), QDate::currentDate(), settings.plan.cycle).issues;
         list->clear();
         for (const auto& [date, reasons] : problems.asKeyValueRange()) {
             auto* item = new QListWidgetItem(date.toString(Qt::ISODate) + u"   " + reasons.join(u"；"_s), list);

@@ -1,5 +1,5 @@
 #include "Settings/AttendanceBackup.h"
-#include "Settings/BatchAttendance.h"
+#include "TestSupport.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDataStream>
@@ -8,59 +8,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
-#include <iostream>
 
 using namespace Qt::StringLiterals;
 using namespace AttendanceBackup;
+using namespace TestSupport;
 
 namespace {
-    int failures = 0;
-
-    void expect(bool ok, const char* label)
-    {
-        if (!ok) {
-            ++failures;
-            std::cerr << label << '\n';
-        }
-    }
-
-    void testHistory()
-    {
-        QSettings store;
-        store.clear();
-        const QDate first(2024, 2, 27), second(2024, 2, 28), third(2024, 2, 29);
-        AttendanceRecord original;
-        original.schedule.lunchBreakStart = QTime(12, 15);
-        original.needAverageCal = false;
-        auto changed = original;
-        changed.departureTime = QTime(21, 0);
-        expect(AttendanceSettings::saveRecord(store, first, original), "seed custom record");
-        BatchAttendance history;
-        BatchAttendance::Plan plan { { first, { original, changed } },
-                                     { second, { std::nullopt, changed } },
-                                     { third, { std::nullopt, changed } } };
-        store.setValue(third.toString(Qt::ISODate) + u"/activeSlot", 0);
-        const auto partial = history.apply(store, plan);
-        expect(partial.written == 2 && partial.failed == third && history.latest().size() == 2,
-               "remember only committed prefix");
-        expect(history.apply(store, plan).written == 0 && history.latest().size() == 2,
-               "failed first write preserves undo");
-        expect(history.undo(store).written == 2 && history.latest().isEmpty(), "undo prefix");
-        QSettings reopened;
-        expect(AttendanceSettings::loadRecord(reopened, first, { }) == original &&
-                   !AttendanceSettings::hasRecord(reopened, second),
-               "restore original schedule and delete added date");
-        expect(AttendanceSettings::removeRecord(store, third) && history.apply(store, plan).written == 3, "new batch");
-        expect(AttendanceSettings::saveRecord(store, second, original), "manual change");
-        store.setValue(u"metadata/storageVersion"_s, 99);
-        expect(history.undo(store).failed == first && history.latest().size() == 3, "undo write failure permits retry");
-        store.setValue(u"metadata/storageVersion"_s, AttendanceSettings::CurrentStorageVersion);
-        const auto undone = history.undo(store);
-        expect(undone.written == 2 && undone.conflicts == QList<QDate> { second } &&
-                   AttendanceSettings::loadRecord(reopened, second, { }) == original,
-               "skip manual changes");
-    }
-
     int writesBeforeError = -1;
 
     bool readStore(QIODevice& file, QSettings::SettingsMap& values)
@@ -128,12 +81,20 @@ namespace {
         local.settings.schedule.workStartTime = QTime(8, 45);
         local.settings.mealSubsidyEnabled = false;
         local.settings.overtimeOffsetsMissingWork = true;
+        auto& plan = local.settings.plan;
+        plan.templates.insert(u"早班"_s, local.settings.schedule);
+        plan.ledger.append({ first, 90, u"期初"_s });
+        plan.cycle = { .first = first, .last = extra, .days = { local.settings.schedule, std::nullopt } };
+        plan.pay = { .enabled = true, .hourlyCents = 5000 };
+        plan.allowances.insert(2024, 960);
+        plan.annualLeave.append({ second, 480, u"休假"_s });
         local.reminders = true;
         AttendanceRecord night;
         night.nextDay = true;
         night.departureTime = QTime(0, 15);
         night.schedule.dinnerBreakEnd = QTime(18, 45);
         night.needAverageCal = false;
+        night.details = { .gaps = { { 720, 840 } }, .note = u"跨日"_s, .tags = { u"外出"_s } };
         auto pending = AttendanceRecords::createRecord(second, { });
         pending.state = RecordState::Pending;
         pending.departureTime = { };
@@ -144,7 +105,7 @@ namespace {
         holiday.departureTime = { };
         local.records = { { first, night }, { second, pending }, { third, holiday } };
         expect(AttendanceSettings::saveGlobalSettings(store, local.settings), "save settings");
-        store.setValue(u"tray/reminders"_s, true);
+        expect(AttendanceSettings::saveReminders(store, true), "save reminders");
         for (const auto& [date, record] : local.records.asKeyValueRange()) {
             expect(AttendanceSettings::saveRecord(store, date, record), "save backup records");
         }
@@ -204,7 +165,7 @@ namespace {
         file.write(QJsonDocument(tampered).toJson());
         file.close();
         expect(!AttendanceBackup::read(path), "checksum detects removed rows");
-        const auto reject = [&](QJsonObject object, const char* label, bool valid = false) {
+        const auto reject = [&](QJsonObject object, const char* label, const bool valid = false) {
             object.remove(u"sha256"_s);
             object.insert(
                 u"sha256"_s,
@@ -221,7 +182,18 @@ namespace {
         reject(copy, "unknown backup version");
         copy[u"backupVersion"_s] = 2;
         copy[u"storageVersion"_s] = 4;
-        reject(copy, "v2 backup accepted", true);
+        reject(copy, "v2 cannot carry v3 policies");
+        auto settings = copy[u"settings"_s].toObject();
+        auto legacyPlan = local.settings.plan;
+        legacyPlan.cycle = { };
+        legacyPlan.pay = { };
+        legacyPlan.allowances.clear();
+        legacyPlan.annualLeave.clear();
+        settings.insert(u"plan"_s, legacyPlan.toJson());
+        copy.insert(u"settings"_s, settings);
+        reject(copy, "v2 templates, ledger and day details accepted", true);
+        settings.remove(u"plan"_s);
+        copy.insert(u"settings"_s, settings);
         copy[u"backupVersion"_s] = 1;
         copy[u"storageVersion"_s] = 3;
         QJsonArray legacy;
@@ -263,14 +235,9 @@ int main(int argc, char* argv[])
 {
     QCoreApplication app(argc, argv);
     QTemporaryDir dir;
-    if (!dir.isValid()) {
+    if (!isolateSettings(dir, u"AttendanceBackupTests"_s)) {
         return 1;
     }
-    QCoreApplication::setOrganizationName(u"AttendanceAppTests"_s);
-    QCoreApplication::setApplicationName(u"AttendanceBackupTests"_s);
-    QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
-    testHistory();
     testBackup(dir);
     testRestoreWriteFailure(dir);
     return failures ? 1 : 0;

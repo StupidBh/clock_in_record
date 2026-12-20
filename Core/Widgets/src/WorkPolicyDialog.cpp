@@ -31,7 +31,7 @@ namespace {
         return label;
     }
 
-    QDateEdit* dateBox(QDate initial)
+    QDateEdit* dateBox(const QDate initial)
     {
         auto* box = new QDateEdit();
         box->setDateRange(QDate(1, 1, 1), QDate(9999, 12, 31));
@@ -58,7 +58,7 @@ namespace {
 
     class CyclePage final : public QWidget {
     public:
-        CyclePage(const GlobalSettings& settings, QDate month) :
+        CyclePage(const GlobalSettings& settings, const QDate month) :
             m_settings(settings)
         {
             auto* layout = new QVBoxLayout(this);
@@ -127,7 +127,7 @@ namespace {
             };
             connect(count, &QSpinBox::valueChanged, this, refresh);
             connect(m_first, &QDateEdit::dateChanged, this, refresh);
-            const auto enable = [this, count](bool on) {
+            const auto enable = [this, count](const bool on) {
                 m_first->setEnabled(on);
                 m_last->setEnabled(on);
                 count->setEnabled(on);
@@ -139,12 +139,12 @@ namespace {
             refresh();
         }
 
-        ShiftCycle value() const
+        [[nodiscard]] ShiftCycle value() const
         {
             if (!m_enabled->isChecked()) {
                 return { };
             }
-            ShiftCycle result { m_first->date(), m_last->date() };
+            ShiftCycle result { .first = m_first->date(), .last = m_last->date() };
             const auto templates = m_settings.plan.templates.values();
             for (int i = 0; i < m_table->rowCount(); ++i) {
                 const int index = static_cast<QComboBox*>(m_table->cellWidget(i, 2))->currentIndex();
@@ -171,7 +171,7 @@ namespace {
         QTableWidget* m_table;
     };
 
-    QString money(qint64 cents)
+    QString money(const qint64 cents)
     {
         return u"¥%1.%2"_s.arg(cents / 100).arg(cents % 100, 2, 10, u'0');
     }
@@ -189,7 +189,7 @@ namespace {
             u"按本月已完成打卡的抵扣前加班分类。各类分别汇总后四舍五入到分，餐补按月报次数。金额随当前费率重算，不写入 CSV。"_s);
         auto* form = new QFormLayout();
         layout->addLayout(form);
-        const auto currency = [&](const QString& name, int initial, int max) {
+        const auto currency = [&](const QString& name, const int initial, const int max) {
             auto* box = new QDoubleSpinBox();
             box->setRange(0, max);
             box->setDecimals(2);
@@ -250,7 +250,7 @@ namespace {
         return page;
     }
 
-    QWidget* leavePage(PersonalPlan& plan, QDate month)
+    QWidget* leavePage(PersonalPlan& plan, const QDate month)
     {
         auto* page = new QWidget();
         auto* layout = new QVBoxLayout(page);
@@ -315,12 +315,12 @@ namespace {
             }
             remove->setEnabled(false);
         };
-        const auto selectYear = [=](int y) {
+        const auto selectYear = [=](const int y) {
             date->setDateRange(QDate(y, 1, 1), QDate(y, 12, 31));
             date->setDate(y == QDate::currentDate().year() ? QDate::currentDate() : QDate(y, 1, 1));
             refresh();
         };
-        QObject::connect(quota, &QSpinBox::valueChanged, page, [=, &plan](int value) {
+        QObject::connect(quota, &QSpinBox::valueChanged, page, [=, &plan](const int value) {
             if (value) {
                 plan.allowances[year->value()] = value;
             }
@@ -354,7 +354,7 @@ namespace {
     }
 } // namespace
 
-bool WorkPolicyDialog::open(QWidget* parent, QDate month)
+bool WorkPolicyDialog::open(QWidget* parent, const QDate month)
 {
     QSettings store;
     const auto original = loadGlobalSettings(store);
@@ -364,8 +364,7 @@ bool WorkPolicyDialog::open(QWidget* parent, QDate month)
     }
     auto draft = original;
     const auto data = loadMonth(store, month, original.schedule);
-    const auto report =
-        AttendanceStatistics::buildMonthlyReport(month, data.records, data.corruptDates, original.monthlyRules());
+    const auto report = AttendanceStatistics::buildMonthlyReport(month, data, original.monthlyRules());
     QDialog dialog(parent);
     dialog.resize(610, 490);
     dialog.setWindowTitle(u"个人规则 · %1"_s.arg(month.toString(u"yyyy-MM"_s)));

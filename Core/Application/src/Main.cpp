@@ -1,6 +1,7 @@
 #include "Application/AttendanceMainWindow.h"
 #include "Application/SingleInstance.h"
 #include "Application/Theme.h"
+#include "Settings/AttendanceSettings.h"
 
 #include <QApplication>
 #include <QFont>

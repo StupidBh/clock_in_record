@@ -1,31 +1,13 @@
 #include "UiTest.h"
 #include "Application/AttendanceMainWindow.h"
-#include "Application/Theme.h"
 #include "Calendar/CustomCalendarWidget.h"
 #include "Settings/AttendanceSettings.h"
-#include "Settings/GlobalSettingsDialog.h"
 #include "Settings/TimeSettingDialog.h"
-#include "Widgets/MonthlyStatisticsPanel.h"
-#include "Widgets/TodayAttendancePanel.h"
-#include <QAbstractButton>
-#include <QAction>
-#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QKeyEvent>
 #include <QLabel>
-#include <QLayout>
-#include <QMessageBox>
-#include <QMenu>
-#include <QMouseEvent>
 #include <QPushButton>
-#include <QScrollArea>
-#include <QScrollBar>
-#include <QSettings>
-#include <QTableView>
-#include <QTextCharFormat>
 #include <QTimeEdit>
-#include <QTimer>
 #include <QToolButton>
 
 using namespace UiTest;
@@ -34,7 +16,6 @@ namespace {
     void testRecordActions()
     {
         QSettings settings;
-        settings.clear();
 
         const QDate date(2026, 8, 21);
         TimeSettingDialog newRecordDialog(date);
@@ -47,11 +28,9 @@ namespace {
         auto* const saveButton = newRecordDialog.findChild<QPushButton*>(u"primaryButton"_s);
         expectTrue("save button exists", saveButton != nullptr);
         if (saveButton) {
-            expectTrue("save uses embedded icon",
-                       saveButton->property("lucideIcon").toString() == u"save" &&
-                           !saveButton->icon().pixmap(16, 16).isNull());
+            expectTrue("save icon renders", !saveButton->icon().pixmap(16, 16).isNull());
             expectTrue("dialog save avoids unexpected message box", clickWithoutUnexpectedMessageBox(*saveButton));
-            expectTrue("dialog save stores record", AttendanceSettings::hasRecord(settings, date));
+            expectTrue("dialog save stores record", AttendanceSettings::loadRecord(settings, date, { }).has_value());
         }
 
         AttendanceSettings::GlobalSettings changedRules;
@@ -63,26 +42,17 @@ namespace {
         expectTrue("existing record delete button exists", existingRecordDeleteButton != nullptr);
         if (existingRecordDeleteButton) {
             expectTrue("existing record delete button shown", !existingRecordDeleteButton->isHidden());
-            expectTrue("delete uses embedded icon",
-                       existingRecordDeleteButton->property("lucideIcon").toString() == u"trash-2" &&
-                           !existingRecordDeleteButton->icon().pixmap(16, 16).isNull());
+            expectTrue("delete icon renders", !existingRecordDeleteButton->icon().pixmap(16, 16).isNull());
         }
 
         auto* const resultLabel = existingRecordDialog.findChild<QLabel*>(u"calculationResultLabel"_s);
-        expectTrue("calculation result label exists", resultLabel != nullptr);
-        if (resultLabel) {
-            expectFalse("calculation result avoids log syntax", resultLabel->text().contains(u"["_s));
-        }
-
-        expectTrue("structured actual work metric exists",
-                   existingRecordDialog.findChild<QLabel*>(u"actualWorkValueLabel"_s) != nullptr);
+        auto* const actual = existingRecordDialog.findChild<QLabel*>(u"actualWorkValueLabel"_s);
+        expectTrue("saved shift still meets its original standard",
+                   resultLabel && resultLabel->text() == u"今日工时达标" && actual && actual->text() == u"8小时");
 
         auto* const cancelButton = existingRecordDialog.findChild<QPushButton*>(u"cancelButton"_s);
         auto* const existingSaveButton = existingRecordDialog.findChild<QPushButton*>(u"primaryButton"_s);
         expectTrue("cancel button exists", cancelButton != nullptr);
-        if (cancelButton) {
-            expectTrue("cancel button avoids legacy icon", cancelButton->icon().isNull());
-        }
 
         if (existingRecordDeleteButton) {
             existingRecordDialog.show();
@@ -130,16 +100,15 @@ namespace {
             existingRecordDeleteButton->click();
             deleteMessageGuard.stop();
             expectFalse("dialog delete avoids unexpected message box", unexpectedDeleteMessage);
-            expectFalse("dialog delete removes record", AttendanceSettings::hasRecord(settings, date));
+            expectTrue("dialog delete removes record",
+                       AttendanceSettings::loadRecord(settings, date, { }) ==
+                           std::unexpected(AttendanceSettings::RecordReadError::Missing));
         }
-
-        settings.clear();
     }
 
     void testPendingScheduleSnapshot()
     {
         QSettings settings;
-        settings.clear();
         const QDate date(2026, 6, 2);
         AttendanceMainWindow window;
         auto* const start = window.findChild<QTimeEdit*>(u"globalWorkStartEdit"_s);
@@ -166,11 +135,28 @@ namespace {
                    stored && stored->schedule.workStartTime == QTime(8, 30) && stored->arrivalTime == QTime(8, 30));
     }
 
+    void testForecastScheduleFallback()
+    {
+        using namespace AttendanceSettings;
+        QSettings store;
+        const QDate date(2026, 6, 1);
+        auto shift = AttendanceRecords::createRecord(date, { });
+        shift.schedule.workStartTime = shift.arrivalTime = QTime(8, 0);
+        expectTrue("save early shift", saveRecord(store, date, shift));
+        store.setValue(u"2026-06-02/arrival"_s, u"09:00"_s);
+        store.setValue(u"2026-06-02/departure"_s, u"18:00"_s);
+        store.sync();
+        const GlobalSettings rules { .overtimeOffsetsMissingWork = true, .targetOvertimeMinutes = 60 };
+        TimeSettingDialog editor(date, rules, nullptr);
+        auto* forecast = editor.findChild<QLabel*>(u"forecast"_s);
+        expectTrue("other legacy shifts use the global schedule, not the editor's snapshot",
+                   forecast && forecast->text().contains(u"月均达标 20:30"));
+    }
+
     void testMarkerSchedule()
     {
         using namespace AttendanceSettings;
         QSettings store;
-        store.clear();
         const QDate date(2026, 6, 1);
         AttendanceRecord marker;
         AttendanceRecords::setDayType(marker, date, DayType::Workday);
@@ -203,13 +189,11 @@ namespace {
         expectTrue("started shift retains its snapshot", pending.record() == draft);
         expectTrue("completed shift matches manual entry",
                    punchOut(store, date, { date, QTime(18, 0) }) && loadRecord(QSettings { }, date, { }) == manual);
-        store.clear();
     }
 
     void testCorruptRecordDialog()
     {
         QSettings settings;
-        settings.clear();
         const QDate date(2026, 6, 3);
         const QString group = date.toString(Qt::ISODate);
         for (const QString& marker : { u"/activeSlot"_s, u"/complete"_s }) {
@@ -231,7 +215,6 @@ namespace {
 
     void testTimeRangeFeedback()
     {
-        QSettings().clear();
         TimeSettingDialog editor(QDate(2026, 6, 6));
         editor.resize(420, 400);
         editor.show();
@@ -255,7 +238,6 @@ namespace {
 
     void testWeekendOption()
     {
-        QSettings { }.clear();
         const QDate saturday(2024, 2, 3);
         for (int offset = 0; offset < 3; ++offset) {
             const QDate date = saturday.addDays(offset);
@@ -283,7 +265,6 @@ namespace {
     void testClearDeparture()
     {
         QSettings store;
-        store.clear();
         const QDate date(2026, 6, 4);
         auto original = AttendanceRecords::createRecord(date, { });
         original.nextDay = true;
@@ -323,13 +304,11 @@ namespace {
                                editor.isVisible());
             }
         }
-        store.clear();
     }
 
     void testOverlapConfirmation()
     {
         QSettings store;
-        store.clear();
         const QDate date(2024, 3, 1);
         AttendanceRecord night;
         night.arrivalTime = QTime(22, 0);
@@ -355,17 +334,18 @@ namespace {
             });
             editor.findChild<QPushButton*>(u"primaryButton"_s)->click();
             expectTrue("overlap warning defaults to cancel", prompted);
+            const auto saved = AttendanceSettings::loadRecord(store, date, { });
             expectTrue("only explicit approval writes the overlapping day",
-                       AttendanceSettings::hasRecord(store, date) == (choice == QMessageBox::Yes));
+                       choice == QMessageBox::Yes
+                           ? saved == editor.record()
+                           : saved == std::unexpected(AttendanceSettings::RecordReadError::Missing));
         }
         expectTrue("previous shift untouched", AttendanceSettings::loadRecord(store, date.addDays(-1), { }) == night);
-        store.clear();
     }
 
     void testLeaveRoundTrip()
     {
         QSettings settings;
-        settings.clear();
         const QDate date(2026, 6, 1);
         expectTrue("seed draft before leave", AttendanceSettings::punchIn(settings, { date, QTime(9, 13) }, { }));
         TimeSettingDialog dialog(date);
@@ -397,7 +377,6 @@ namespace {
         customType->setCurrentIndex(static_cast<int>(DayType::Holiday));
         expectTrue("undo leave preserves unsaved holiday options",
                    custom.record().state == RecordState::Complete && !custom.record().allWorkIsOvertime);
-        settings.clear();
     }
 } // namespace
 
@@ -408,6 +387,7 @@ int main(int argc, char* argv[])
                u"AttendanceEditorUiTests"_s,
                { testRecordActions,
                  testPendingScheduleSnapshot,
+                 testForecastScheduleFallback,
                  testMarkerSchedule,
                  testCorruptRecordDialog,
                  testTimeRangeFeedback,

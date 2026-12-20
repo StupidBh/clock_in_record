@@ -44,7 +44,6 @@ private:
     QLabel* m_forecast = nullptr;
     MonthlyRules m_rules;
     MonthlyStatistics m_otherDays;
-    bool m_incompleteMonth = false;
     std::optional<AttendanceRecord> m_original;
     std::optional<AttendanceRecord> m_beforeLeave;
     QCheckBox* m_needAverageCalCheckBox = nullptr;

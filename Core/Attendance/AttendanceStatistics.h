@@ -10,6 +10,12 @@
 #include <optional>
 #include <span>
 
+struct MonthlyReview
+{
+    QMap<QDate, QStringList> issues;
+    int missingDays = 0;
+};
+
 struct MonthlyStatistics
 {
     int workDays = 0;
@@ -53,7 +59,6 @@ struct AnnualStatistics
 {
     std::array<MonthlyStatistics, 12> months;
     MonthlyStatistics totals;
-    int unreadableDays = 0;
     int peakWork = 0;
     int peakOvertime = 0;
 };
@@ -94,8 +99,11 @@ namespace AttendanceStatistics {
     [[nodiscard]] bool countsMealSubsidy(const AttendanceRecord& record, bool mealSubsidyEnabled);
     [[nodiscard]] QList<ShiftOverlap> shiftOverlaps(const QMap<QDate, AttendanceRecord>& records,
                                                     const QSet<QDate>& changedDates);
+    // Include both neighboring dates in data to detect shifts across month boundaries.
+    [[nodiscard]] MonthlyReview
+        reviewMonth(const RecordRange& data, QDate first, QDate today, const ShiftCycle& cycle = { });
     [[nodiscard]] DepartureForecast
-        forecast(AttendanceRecord day, const MonthlyStatistics& otherDays, MonthlyRules rules);
+        forecast(const AttendanceRecord& day, const MonthlyStatistics& otherDays, MonthlyRules rules);
     [[nodiscard]] MonthPlan planMonth(const MonthlyReport& report,
                                       QDate first,
                                       const WorkSchedule& schedule,
@@ -105,15 +113,7 @@ namespace AttendanceStatistics {
                                                             const WorkSchedule& schedule,
                                                             int departure,
                                                             const ShiftCycle& cycle = { });
-    [[nodiscard]] MonthlyStatistics
-        calculate(std::span<const AttendanceRecord> records, bool mealSubsidyEnabled, bool overtimeOffsetsMissingWork);
-    [[nodiscard]] MonthlyReport buildMonthlyReport(const QDate& month,
-                                                   const QMap<QDate, AttendanceRecord>& visibleRecords,
-                                                   const QSet<QDate>& corruptDates,
-                                                   MonthlyRules rules);
+    [[nodiscard]] MonthlyReport buildMonthlyReport(QDate month, const RecordRange& data, MonthlyRules rules);
     [[nodiscard]] MonthlyStatistics sumMonths(std::span<const MonthlyStatistics> months);
-    [[nodiscard]] AnnualStatistics buildAnnualReport(int year,
-                                                     const QMap<QDate, AttendanceRecord>& records,
-                                                     const QSet<QDate>& corruptDates,
-                                                     MonthlyRules rules);
+    [[nodiscard]] AnnualStatistics buildAnnualReport(int year, const RecordRange& data, MonthlyRules rules);
 } // namespace AttendanceStatistics

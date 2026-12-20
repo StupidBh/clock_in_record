@@ -18,17 +18,19 @@ namespace AttendanceFormatter {
         return u"%1%2小时%3分钟"_s.arg(sign).arg(hours).arg(remainingMinutes);
     }
 
-    QString ranges(const QList<MinuteRange>& intervals)
-    {
-        const auto clock = [](int minute) {
-            return u"%1:%2"_s.arg(minute / 60, 2, 10, u'0').arg(minute % 60, 2, 10, u'0');
-        };
-        QStringList items;
-        for (const auto [start, end] : intervals) {
-            items << clock(start) + u'-' + clock(end);
+    namespace {
+        QString ranges(const QList<MinuteRange>& intervals)
+        {
+            const auto clock = [](const int minute) {
+                return u"%1:%2"_s.arg(minute / 60, 2, 10, u'0').arg(minute % 60, 2, 10, u'0');
+            };
+            QStringList items;
+            for (const auto [start, end] : intervals) {
+                items << clock(start) + u'-' + clock(end);
+            }
+            return items.join(u", "_s);
         }
-        return items.join(u", "_s);
-    }
+    } // namespace
 
     QStringList dayDetails(const DayDetails& details)
     {
@@ -48,7 +50,7 @@ namespace AttendanceFormatter {
         return result;
     }
 
-    QString dayTypeName(DayType type)
+    QString dayTypeName(const DayType type)
     {
         switch (type) {
         case DayType::Workday: return u"调班工作日"_s;
@@ -67,7 +69,7 @@ namespace AttendanceFormatter {
         return (record.nextDay ? u"次日 "_s : QString()) + record.departureTime.toString(u"HH:mm"_s);
     }
 
-    QString forecastTime(std::optional<int> minutes)
+    QString forecastTime(const std::optional<int> minutes)
     {
         if (!minutes) {
             return u"--"_s;
@@ -77,8 +79,8 @@ namespace AttendanceFormatter {
 
     QStringList forecastGuidance(const AttendanceRecord& shift,
                                  const DepartureForecast& forecast,
-                                 MonthlyRules rules,
-                                 bool incompleteMonth)
+                                 const MonthlyRules rules,
+                                 const bool incompleteMonth)
     {
         QStringList guidance;
         if (!shift.allWorkIsOvertime) {
@@ -132,39 +134,5 @@ namespace AttendanceFormatter {
         }
 
         return resultText;
-    }
-
-    QString formatMonthlySummary(const QDate& month,
-                                 const MonthlyStatistics& statistics,
-                                 const int targetMinutesPerDay,
-                                 const bool mealSubsidyEnabled)
-    {
-        QString summary = u"统计月份: %1年%2月\n"_s.arg(month.year()).arg(month.month());
-        summary += u"工作天数: %1天\n"_s.arg(statistics.workDays);
-
-        const int difference = statistics.targetDifference(targetMinutesPerDay);
-        if (targetMinutesPerDay == 0) {
-            summary += u"总加班时长: %1\n"_s.arg(formatMinutes(statistics.overtimeMinutes));
-        }
-        else {
-            if (const auto average = statistics.averageOvertimeMinutes()) {
-                summary += u"均加班时间: %1小时\n"_s.arg(*average / 60.0, 0, 'f', 3);
-            }
-            if (difference < 0) {
-                summary += u"缺加班时间: %1\n"_s.arg(formatMinutes(-difference));
-            }
-            else if (difference > 0) {
-                summary += u"余加班时间: %1\n"_s.arg(formatMinutes(difference));
-            }
-        }
-
-        if (statistics.missingWorkMinutes > 0) {
-            summary += u"缺少标准工时: %1\n"_s.arg(formatMinutes(statistics.missingWorkMinutes));
-        }
-        if (mealSubsidyEnabled) {
-            summary += u"餐补次数: %1"_s.arg(statistics.mealSubsidyCount);
-        }
-
-        return summary;
     }
 } // namespace AttendanceFormatter
