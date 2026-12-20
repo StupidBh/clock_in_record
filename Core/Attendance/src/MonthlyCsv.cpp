@@ -67,7 +67,7 @@ QByteArray MonthlyCsv::render(const QDate& month,
         { .mealEnabled = mealEnabled, .offsetEnabled = offsetEnabled, .targetMinutesPerDay = targetMinutesPerDay }));
 }
 
-QByteArray MonthlyCsv::render(const MonthlyReport& report)
+QByteArray MonthlyCsv::render(const MonthlyReport& report, DetailMode mode)
 {
     const auto& month = report.month;
     const auto& [mealEnabled, offsetEnabled, targetMinutesPerDay] = report.rules;
@@ -115,7 +115,7 @@ QByteArray MonthlyCsv::render(const MonthlyReport& report)
             row[CountsTowardTarget] = yesOrNo(day->record.needAverageCal);
             row[MealSubsidy] = yesOrNo(day->countsMeal);
         }
-        if (day && day->record.details != DayDetails { }) {
+        if (mode == DetailMode::Full && day && day->record.details != DayDetails { }) {
             auto details = AttendanceFormatter::dayDetails(day->record.details);
             if (!row[Note].isEmpty()) {
                 details.prepend(row[Note]);

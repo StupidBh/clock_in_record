@@ -26,7 +26,7 @@
 - `WorkTimeCalculator` 计算单日原始工时。[AttendanceStatistics](Attendance/AttendanceStatistics.h) 统一计算月报、年报和下班预测。
   `buildAnnualReport` 按月调用 `buildMonthlyReport`，合计各月结算后的值，分别记录实际工时和加班的峰值。
   `AttendanceFormatter` 根据计算结果生成界面文本，`MonthlyCsv` 将同一份月报写成 CSV
-  明细和合计。[Attendance/src/](Attendance/src/)
+  明细和合计。主窗口默认使用 `DetailMode::Redacted`，省略 `DayDetails`，不会消除日期、打卡时间和日期类型。[Attendance/src/](Attendance/src/)
 - `AttendanceStatistics::shiftOverlaps` 对照变更后的相邻记录，只看跨日在岗区间的交集，首尾相接或落在离岗区间不算。前班仅上班时排除开放尾段，保留已结束的时段。后班最后一段未结束时仅提示可能重叠，其余已结束时段按实际交集提示。
   `ShiftWarnings` 在打卡、编辑、批量预览、撤销和恢复时提示。确认保留后不合并区间，也不改动原有报表口径。
 

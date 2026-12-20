@@ -17,6 +17,11 @@ namespace MonthlyCsv {
                                     bool mealEnabled,
                                     bool offsetEnabled,
                                     int targetMinutesPerDay);
-    [[nodiscard]] QByteArray render(const MonthlyReport& report);
+    enum class DetailMode
+    {
+        Full,
+        Redacted
+    };
+    [[nodiscard]] QByteArray render(const MonthlyReport& report, DetailMode mode = DetailMode::Full);
     [[nodiscard]] QByteArray renderAnnual(int year, const AnnualStatistics& report, MonthlyRules rules);
 }

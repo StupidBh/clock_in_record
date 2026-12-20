@@ -61,6 +61,12 @@ namespace {
         expectTrue("reopen day", loadRecord(QSettings { }, date, { }) == day);
         const auto csv = MonthlyCsv::render(date, { { date, day } }, { }, false, false, 0);
         expectTrue("label and escape note", csv.contains(u"备注：=test,\"\"A\"\""_s.toUtf8()));
+        const auto safe =
+            MonthlyCsv::render(AttendanceStatistics::buildMonthlyReport(date, { { date, day } }, { }, { }),
+                               MonthlyCsv::DetailMode::Redacted);
+        expectTrue("private details excluded but minutes preserved",
+                   !safe.contains("=test") && !safe.contains(u"外出"_s.toUtf8()) &&
+                       !safe.contains(u"离岗"_s.toUtf8()) && safe.contains("09:00,18:00,360"));
         QTemporaryDir dir;
         const auto backup = AttendanceBackup::capture(store);
         const auto file = dir.filePath(u"details.json"_s);

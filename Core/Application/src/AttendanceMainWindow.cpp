@@ -345,15 +345,18 @@ void AttendanceMainWindow::exportMonthlyCsv()
 {
     reloadMonthData();
     const QDate month = m_monthlyReport.month;
-    const QByteArray report = MonthlyCsv::render(m_monthlyReport);
+    const auto full = u"完整 CSV（含备注、标签及分段详情） (*.csv)"_s;
     QFileDialog dialog(this, u"导出月度考勤"_s);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
-    dialog.setNameFilter(u"CSV 文件 (*.csv)"_s);
+    dialog.setNameFilters({ u"脱敏 CSV（不含备注、标签及分段详情） (*.csv)"_s, full });
     dialog.setDefaultSuffix(u"csv"_s);
     dialog.selectFile(u"考勤-%1.csv"_s.arg(month.toString(u"yyyy-MM"_s)));
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
+    const auto report = MonthlyCsv::render(m_monthlyReport,
+                                           dialog.selectedNameFilter() == full ? MonthlyCsv::DetailMode::Full
+                                                                               : MonthlyCsv::DetailMode::Redacted);
     QSaveFile file(dialog.selectedFiles().first());
     if (!file.open(QIODevice::WriteOnly) || file.write(report) != report.size() || !file.commit()) {
         QMessageBox::warning(this, u"导出失败"_s, file.errorString());

@@ -74,7 +74,11 @@ namespace {
         QSettings settings;
         settings.clear();
         const QDate day(2024, 2, 29);
-        expectTrue("seed export month", AttendanceSettings::saveRecord(settings, day, { }));
+        AttendanceRecord record;
+        record.details.note = u"客户项目"_s;
+        record.details.tags = { u"private"_s };
+        record.details.leave = { { 540, 565 } };
+        expectTrue("seed export month", AttendanceSettings::saveRecord(settings, day, record));
         AttendanceMainWindow window;
         window.resize(720, 520);
         window.show();
@@ -92,14 +96,31 @@ namespace {
             expectTrue("save dialog suggests selected month",
                        dialog && dialog->selectedFiles().value(0).endsWith(u"考勤-2024-02.csv"));
             if (dialog) {
+                expectTrue("monthly export defaults to redaction", dialog->selectedNameFilter().startsWith(u"脱敏"));
                 dialog->selectFile(path);
                 QMetaObject::invokeMethod(dialog, "accept");
             }
         });
         button->click();
         QFile file(path);
-        expectTrue("export saved to selected path",
-                   file.open(QIODevice::ReadOnly) && file.readAll().contains("2024-02-29,09:00,18:00"));
+        expectTrue("export saved to selected path", file.open(QIODevice::ReadOnly));
+        const auto redacted = file.readAll();
+        expectTrue("redacted CSV retains punches but no details",
+                   redacted.contains("2024-02-29,09:00,18:00") && !redacted.contains(record.details.note.toUtf8()) &&
+                       !redacted.contains("private") && !redacted.contains("09:25"));
+        const auto fullPath = directory.filePath(u"完整.csv"_s);
+        QTimer::singleShot(0, &window, [&] {
+            auto* dialog = window.findChild<QFileDialog*>();
+            dialog->selectNameFilter(dialog->nameFilters().last());
+            dialog->selectFile(fullPath);
+            QMetaObject::invokeMethod(dialog, "accept");
+        });
+        button->click();
+        QFile detailed(fullPath);
+        expectTrue("explicit full export", detailed.open(QIODevice::ReadOnly));
+        const auto full = detailed.readAll();
+        expectTrue("full CSV includes details",
+                   full.contains(record.details.note.toUtf8()) && full.contains("private") && full.contains("09:25"));
         QTimer::singleShot(0, &window, [&]() { window.findChild<QFileDialog*>()->reject(); });
         button->click();
         expectTrue("cancel returns to main window", !QApplication::activeModalWidget());
