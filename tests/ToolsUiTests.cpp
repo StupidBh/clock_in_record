@@ -167,9 +167,39 @@ namespace {
         window.findChild<QAction*>(u"planning"_s)->trigger();
         expectTrue("projections never write", before && AttendanceBackup::capture(store) == *before);
     }
+
+    void testSearch()
+    {
+        QSettings store;
+        store.clear();
+        const auto date = QDate::currentDate();
+        AttendanceRecord record;
+        record.details.note = u"周会"_s;
+        record.details.tags = { u"Project"_s };
+        expectTrue("seed search", saveRecord(store, date, record));
+        AttendanceMainWindow window;
+        window.show();
+        QTimer::singleShot(0, &window, [] {
+            auto* dialog = QApplication::activeModalWidget();
+            auto* table = dialog->findChild<QTableWidget*>();
+            auto* keyword = dialog->findChild<QLineEdit*>(u"searchText"_s);
+            keyword->setText(u"project"_s);
+            expectTrue("case insensitive tag match", table->rowCount() == 1);
+            keyword->setText(u"不存在"_s);
+            expectTrue("filters out irrelevant records", table->rowCount() == 0);
+            keyword->setText(u"周会"_s);
+            expectTrue("notes searchable", table->rowCount() == 1);
+            dialog->close();
+        });
+        window.findChild<QAction*>(u"searchRecords"_s)->trigger();
+        store.clear();
+    }
 } // namespace
 
 int main(int argc, char* argv[])
 {
-    return run(argc, argv, u"ToolsUiTests"_s, { testPersonalPlan, testReviewAndImport, testPlanning });
+    return run(argc,
+               argv,
+               u"ToolsUiTests"_s,
+               { testPersonalPlan, testReviewAndImport, testPlanning, testSearch });
 }

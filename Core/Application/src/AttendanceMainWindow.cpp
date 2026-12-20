@@ -15,6 +15,7 @@
 #include "Widgets/BatchEditDialog.h"
 #include "Widgets/PersonalDialog.h"
 #include "Widgets/PlanningDialog.h"
+#include "Widgets/RecordSearch.h"
 
 #include <QApplication>
 #include <QFileDialog>
@@ -187,6 +188,18 @@ void AttendanceMainWindow::setupUi()
         const QDate month(m_calendar->yearShown(), m_calendar->monthShown(), 1);
         if (AnomalyDialog::open(this, month, m_settings->settings())) {
             reloadAttendance();
+        }
+    });
+    auto* search = menu->addAction(u"搜索备注与标签…"_s);
+    search->setObjectName(u"searchRecords"_s);
+    search->setShortcut(QKeySequence::Find);
+    addAction(search);
+    connect(search, &QAction::triggered, this, [this] {
+        const auto date = RecordSearch::choose(this, m_calendar->yearShown(), m_settings->settings().schedule);
+        if (date.isValid()) {
+            m_calendar->setSelectionMode(QCalendarWidget::SingleSelection);
+            m_calendar->setSelectedDate(date);
+            onDateClicked(date);
         }
     });
     auto* holidays = menu->addAction(u"导入节假日与调班…"_s);

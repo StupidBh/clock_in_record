@@ -43,6 +43,7 @@ target_sources(attendance_core
         Widgets/src/MonthlyStatisticsPanel.cpp
         Widgets/src/PersonalDialog.cpp
         Widgets/src/PlanningDialog.cpp
+        Widgets/src/RecordSearch.cpp
         Widgets/src/ShiftWarnings.cpp
         Widgets/src/TodayAttendancePanel.cpp
         PUBLIC
@@ -72,6 +73,7 @@ target_sources(attendance_core
         Widgets/MonthlyStatisticsPanel.h
         Widgets/PersonalDialog.h
         Widgets/PlanningDialog.h
+        Widgets/RecordSearch.h
         Widgets/ShiftWarnings.h
         Widgets/TodayAttendancePanel.h
 )
