@@ -15,6 +15,16 @@ using AttendanceFormatter::formatMinutes;
 
 using AttendanceTheme::setTone;
 
+namespace {
+    QString formatAverageOvertime(const int minutes)
+    {
+        if (minutes < 60) {
+            return formatMinutes(minutes);
+        }
+        return u"%1小时%2分钟"_s.arg(minutes / 60).arg(minutes % 60, 2, 10, u'0');
+    }
+} // namespace
+
 MonthlyStatisticsPanel::MonthlyStatisticsPanel(QWidget* parent) :
     QWidget(parent)
 {
@@ -162,7 +172,7 @@ void MonthlyStatisticsPanel::setReport(const MonthlyReport& report)
     m_actual->setText(formatMinutes(stats.actualWorkMinutes));
     m_total->setText(formatMinutes(stats.overtimeMinutes));
     const auto avg = stats.averageOvertimeMinutes();
-    m_average->setText(avg ? formatMinutes(qRound(*avg)) : u"--"_s);
+    m_average->setText(avg ? formatAverageOvertime(static_cast<int>(*avg)) : u"--"_s);
     m_missing->setText(formatMinutes(stats.missingWorkMinutes));
     setTone(*m_missing, stats.missingWorkMinutes ? u"error"_s : u"neutral"_s);
     m_meals->setText(report.rules.mealEnabled ? u"%1次"_s.arg(stats.mealSubsidyCount) : u"未启用"_s);

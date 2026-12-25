@@ -31,7 +31,7 @@
 | 测试项 | 主要行为 |
 |---|---|
 | [ApplicationThemeTests](ApplicationThemeTests.cpp) | 明暗主题对比度、日历状态、图例、周末、选中项、按钮、日期链接及资源图标。 |
-| [ApplicationUiTests](ApplicationUiTests.cpp) | 切月合并刷新、闰日导航、键盘编辑、紧凑视图、跨日和午夜更新、排班与损坏日期的显示和删除权限、长列表滚动；设置预览、延迟保存、分钟精度、冲突锁定、自动修复和失败重试。 |
+| [ApplicationUiTests](ApplicationUiTests.cpp) | 切月合并刷新、闰日导航、键盘编辑、紧凑视图、跨日和午夜更新、排班与损坏日期的显示和删除权限、月报日均加班的分钟显示、长列表滚动；设置预览、延迟保存、分钟精度、冲突锁定、自动修复和失败重试。 |
 | [AttendanceEditorUiTests](AttendanceEditorUiTests.cpp) | 单日保存和删除、未保存设置与历史作息、旧记录的预测回落、标注转打卡、损坏保护、时段反馈、周末选项、清除下班和重叠确认、撤回请假。 |
 | [DayDetailsUiTests](DayDetailsUiTests.cpp) | 工作分段编辑、重叠阻止应用、部分请假、备注与标签去重、重开记录、排班下自动标注保留和手动覆盖。 |
 | [ReportUiTests](ReportUiTests.cpp) | 月报异常、抵扣预览与目标进度，月度导出默认脱敏与显式完整导出；今日预测、昨日与今日独立打卡、跨日补录、托盘可用时的打卡入口和提醒保存失败；年报、月季年对比、闰年热力图与年度导出。 |

@@ -284,6 +284,35 @@ namespace {
         }
     }
 
+    void testAverageOvertimeDisplay()
+    {
+        MonthlyStatisticsPanel panel;
+        auto* const average = panel.findChild<QLabel*>(u"statsAverageValueLabel"_s);
+        MonthlyReport report { .month = QDate(2026, 1, 1) };
+        panel.setReport(report);
+        expectTrue("no average without work days", average->text() == u"--");
+
+        report.totals = { .workDays = 22, .overtimeMinutes = 65 * 60 + 54, .attendanceDays = 24 };
+        panel.setReport(report);
+        expectTrue("average uses target days without rounding up", average->text() == u"2小时59分钟");
+        report.totals.overtimeMinutes = 66 * 60 - 1;
+        panel.setReport(report);
+        expectTrue("one minute short of three hours per day", average->text() == u"2小时59分钟");
+        report.totals.overtimeMinutes = 66 * 60;
+        panel.setReport(report);
+        expectTrue("whole-hour average keeps minutes", average->text() == u"3小时00分钟");
+
+        report.totals = { .workDays = 2, .overtimeMinutes = 369 };
+        panel.setReport(report);
+        expectTrue("average discards fractional minutes and pads the remainder", average->text() == u"3小时04分钟");
+        report.totals.overtimeMinutes = 90;
+        panel.setReport(report);
+        expectTrue("sub-hour average stays compact", average->text() == u"45分钟");
+        report.totals.overtimeMinutes = 1;
+        panel.setReport(report);
+        expectTrue("sub-minute average displays zero minutes", average->text() == u"0分钟");
+    }
+
     void testInspectorOverflow()
     {
         AttendanceMainWindow window;
@@ -651,6 +680,7 @@ int main(int argc, char* argv[])
                u"ApplicationUiTests"_s,
                { testMonthMenu,
                  testSettingsLayout,
+                 testAverageOvertimeDisplay,
                  testInspectorOverflow,
                  testCompactCalendarModes,
                  testCalendarNavigation,
